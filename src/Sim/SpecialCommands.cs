@@ -24,9 +24,18 @@ public static class SpecialCommands
     /// </summary>
     public static bool IsAvailable(World world, Aircraft aircraft, SpecialCommand command)
     {
+        if (aircraft.HandedOff)
+        {
+            return false; // 已交給區管，不在頻道上
+        }
+
         bool airborne = aircraft.Phase == FlightPhase.Airborne;
         // 跑道頭只能站一架：別人已經在進跑道或對正跑道等待，就不能再叫下一架進來。
-        bool thresholdFree = !world.Aircraft.Any(o => o != aircraft && o.Phase is FlightPhase.LiningUp or FlightPhase.LinedUp);
+        // 已經叫了、飛行員還沒動的也算（否則連點兩條進度條，兩架都會被叫進跑道）。
+        bool thresholdFree = !world.Aircraft.Any(o => o != aircraft
+            && (o.Phase is FlightPhase.LiningUp or FlightPhase.LinedUp
+                || (o.Phase == FlightPhase.Holding
+                    && (IsPending(o.Pilot.Ground, GroundClearance.LineUpAndWait) || IsPending(o.Pilot.Ground, GroundClearance.Takeoff)))));
         bool onGround = aircraft.Phase is FlightPhase.LiningUp or FlightPhase.LinedUp or FlightPhase.TakeoffRoll;
         bool onApproach = Active(aircraft.Pilot.Approach);
         return command switch

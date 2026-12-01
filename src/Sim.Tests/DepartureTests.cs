@@ -191,6 +191,99 @@ public class DepartureTests
     }
 
     [Fact]
+    public void Two_takeoff_clearances_in_a_row_never_put_two_aircraft_on_the_threshold()
+    {
+        // 選單在飛行員執行前看不出別架要進跑道，玩家可能連點兩架。第二架飛行員看到跑道頭有人就回 Unable，
+        // 留在等待點；跑道不能因此卡死。
+        var world = new World(Airport);
+        var first = Departure("KTR1");
+        var second = Departure("KTR2");
+        world.Add(first);
+        world.Add(second);
+        world.Issue(new ClearedForTakeoff("KTR1"));
+        world.Issue(new ClearedForTakeoff("KTR2"));
+        RunUntil(world, () => first.Phase == FlightPhase.Airborne, 120);
+
+        Assert.Equal(FlightPhase.Airborne, first.Phase);
+        Assert.Equal(FlightPhase.Holding, second.Phase);
+        Assert.Equal(ClearancePhase.Unable, second.Pilot.Ground?.Phase);
+        Assert.Contains(world.Radio, m => m.Callsign == "KTR2" && m.Text.StartsWith("Unable"));
+
+        world.Issue(new ClearedForTakeoff("KTR2"));
+        Assert.True(RunUntil(world, () => second.Phase == FlightPhase.Airborne, 200) >= 0, "second departure is not stuck");
+    }
+
+    [Fact]
+    public void A_rejected_takeoff_ahead_of_a_lined_up_aircraft_does_not_deadlock_the_runway()
+    {
+        // 前機滑跑中、後機進跑道等待；前機中止起飛停在跑道中段。前機在前面，可以先走，後機等它離開跑道。
+        var world = new World(Airport);
+        var first = Departure("KTR1");
+        var second = Departure("KTR2");
+        world.Add(first);
+        world.Add(second);
+        world.Issue(new ClearedForTakeoff("KTR1"));
+        RunUntil(world, () => first.Phase == FlightPhase.TakeoffRoll, 60);
+        world.Issue(new LineUpAndWait("KTR2"));
+        RunUntil(world, () => first.IasKt >= 40, 60);
+        world.Issue(new CancelTakeoff("KTR1"));
+        RunUntil(world, () => first.Phase == FlightPhase.LinedUp && second.Phase == FlightPhase.LinedUp, 60);
+        Assert.Equal((FlightPhase.LinedUp, FlightPhase.LinedUp), (first.Phase, second.Phase));
+
+        world.Issue(new ClearedForTakeoff("KTR1"));
+        world.Issue(new ClearedForTakeoff("KTR2"));
+        RunUntil(world, () => second.Phase == FlightPhase.Airborne, 300);
+
+        Assert.Equal((FlightPhase.Airborne, FlightPhase.Airborne), (first.Phase, second.Phase));
+    }
+
+    [Fact]
+    public void A_departure_vectored_off_the_sid_keeps_climbing_to_the_sid_altitude()
+    {
+        // 起飛許可本身就含 SID 頂高度：給航向不應該讓它在幾百呎改平。
+        var (world, aircraft) = Setup();
+        world.Issue(new ClearedForTakeoff("KTR1"));
+        RunUntil(world, () => aircraft.AltitudeFt > Rwy.ElevationFt + 800, 200);
+        world.Issue(new Transmit("KTR1", HeadingDeg: 90));
+        world.Advance(300);
+
+        Assert.Equal(Norta.Fixes[^1].AltFt!.Value, aircraft.AltitudeFt, 1);
+    }
+
+    [Fact]
+    public void Handed_off_aircraft_are_off_frequency_and_off_the_separation_monitor()
+    {
+        // 交接後的飛機玩家管不到：選單全停用，和別人靠近也不算失隔。
+        var (world, aircraft) = Setup();
+        world.Issue(new ClearedForTakeoff("KTR1"));
+        RunUntil(world, () => aircraft.HandedOff, 900);
+        var intruder = new Aircraft("ARR9", Catalog.AircraftTypes["B738"], aircraft.Position.Move(aircraft.HeadingDeg, 2),
+            aircraft.HeadingDeg + 180, aircraft.AltitudeFt, 250);
+        world.Add(intruder);
+        world.Advance(60);
+
+        Assert.DoesNotContain(world.Events, e => e.Kind == SimEventKind.LossOfSeparation);
+        Assert.All(SpecialCommands.MenuOrder, c => Assert.False(SpecialCommands.IsAvailable(world, aircraft, c)));
+    }
+
+    [Fact]
+    public void A_line_up_already_said_blocks_the_menu_for_the_next_aircraft()
+    {
+        // 飛行員還沒動，但已經叫了：選單不能讓玩家再叫第二架。
+        var world = new World(Airport, Catalog.Pilot with { ReadbackErrorChance = 0, SayAgainChance = 0 });
+        var first = Departure("KTR1");
+        var second = Departure("KTR2");
+        world.Add(first);
+        world.Add(second);
+        world.Issue(new LineUpAndWait("KTR1"));
+        world.Advance(World.TickSeconds);
+        Assert.Equal(FlightPhase.Holding, first.Phase);
+
+        Assert.False(SpecialCommands.IsAvailable(world, second, SpecialCommand.LineUpAndWait));
+        Assert.False(SpecialCommands.IsAvailable(world, second, SpecialCommand.ClearedForTakeoff));
+    }
+
+    [Fact]
     public void Only_one_aircraft_can_be_told_to_line_up_at_a_time()
     {
         var world = new World(Airport);

@@ -231,7 +231,7 @@ public sealed class Aircraft
     {
         _hold = null;
         AssignedHeadingDeg = Heading.Normalize(headingDeg);
-        AssignedAltitudeFt ??= AltitudeFt;
+        AssignedAltitudeFt ??= AltitudeWhenLeavingProcedure();
         _forcedTurn = turn;
     }
 
@@ -241,13 +241,14 @@ public sealed class Aircraft
     /// </summary>
     internal void ProceedDirect(string fixName, Vec2 pos)
     {
+        double leaving = AltitudeWhenLeavingProcedure(); // 先算：下面會改掉程序
         int index = _route.FindIndex(_nextIndex, p => p.Name == fixName);
         if (index < 0)
         {
             _route.RemoveRange(_nextIndex, _route.Count - _nextIndex);
             _route.Add(new RoutePoint(fixName, pos, null, null));
             index = _route.Count - 1;
-            AssignedAltitudeFt ??= AltitudeFt;
+            AssignedAltitudeFt ??= leaving;
         }
 
         _nextIndex = index;
@@ -265,13 +266,19 @@ public sealed class Aircraft
     {
         _hold = new HoldState(fix, inboundDeg);
         AssignedHeadingDeg = null;
-        AssignedAltitudeFt ??= AltitudeFt;
+        AssignedAltitudeFt ??= AltitudeWhenLeavingProcedure();
         _forcedTurn = null;
         ResetProcedureLatches();
     }
 
     /// <summary>是否正在等待（含飛向等待航點的途中）。</summary>
     public bool IsHolding => _hold is not null;
+
+    /// <summary>
+    /// 離開程序時飛行員維持的高度。到場維持當下高度；離場的起飛許可就含 SID 頂高度，被引導也繼續爬到那裡。
+    /// </summary>
+    private double AltitudeWhenLeavingProcedure() =>
+        IsDeparture ? Math.Max(AltitudeFt, LastRouteAltitude() ?? AltitudeFt) : AltitudeFt;
 
     /// <summary>恢復照程序飛：直飛 <see cref="ResumeFix"/>，程序上的高度、速度限制重新生效。</summary>
     internal void ResumeOwnNavigation()

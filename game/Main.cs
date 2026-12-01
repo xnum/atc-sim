@@ -121,7 +121,7 @@ public partial class Main : Node2D
 
             if (button == MouseButton.Left)
             {
-                if (aircraft.Phase == FlightPhase.Airborne)
+                if (aircraft is { Phase: FlightPhase.Airborne, HandedOff: false })
                 {
                     panel.Open(aircraft);
                 }

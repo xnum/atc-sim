@@ -72,6 +72,7 @@ internal sealed record PilotEnvironment(
     Func<string, Vec2?> FixPosition,
     Func<string?, Runway?> Runway,
     Func<Runway, Aircraft, bool> RunwayOccupied,
+    Func<Runway, Aircraft, bool> ThresholdOccupied,
     Action<RadioMessage> Radio,
     Action<SimEvent> Event);
 
@@ -400,6 +401,16 @@ public sealed class Pilot
 
         if (Ground is { TransmissionId: var rid, Phase: ClearancePhase.ReadBack } gnd && rid == t.Id)
         {
+            // 飛行員看得到跑道頭：已經有別架在進跑道或對正等待，就不會跟著滑進去。
+            if (gnd.ReadBack is GroundClearance.LineUpAndWait or GroundClearance.Takeoff
+                && _aircraft is { Phase: FlightPhase.Holding, DepartureRunway: { } dep }
+                && env.ThresholdOccupied(dep, _aircraft))
+            {
+                Ground = gnd with { Phase = ClearancePhase.Unable, PhaseTick = tick };
+                Say(env.Radio, tick, $"Unable, traffic lined up on the runway, {_aircraft.Callsign}");
+                return;
+            }
+
             switch (gnd.ReadBack)
             {
                 case GroundClearance.LineUpAndWait:

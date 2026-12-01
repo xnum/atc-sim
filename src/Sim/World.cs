@@ -47,7 +47,7 @@ public sealed class World
         Seed = seed;
         _rng = new Random(seed);
         _spawns = new Queue<ScheduledSpawn>(spawns.OrderBy(s => s.Tick));
-        _pilotEnv = new PilotEnvironment(pilot, _rng, FixPosition, FindRunway, IsRunwayOccupied, _radio.Add, _events.Add);
+        _pilotEnv = new PilotEnvironment(pilot, _rng, FixPosition, FindRunway, IsRunwayOccupied, IsThresholdOccupied, _radio.Add, _events.Add);
     }
 
     public AirportData? Airport { get; }
@@ -74,6 +74,21 @@ public sealed class World
     /// <summary>跑道上有沒有別的飛機（落地滑跑、進跑道、起飛滑跑中）。</summary>
     public bool IsRunwayOccupied(Runway runway, Aircraft? except = null) =>
         _aircraft.Any(a => a != except && a.OnRunway?.Id == runway.Id);
+
+    /// <summary>跑道頭有沒有別架在進跑道或對正等待（含中止起飛後停在跑道上的）。</summary>
+    public bool IsThresholdOccupied(Runway runway, Aircraft? except = null) =>
+        _aircraft.Any(a => a != except && a.OnRunway?.Id == runway.Id && a.Phase is FlightPhase.LiningUp or FlightPhase.LinedUp);
+
+    /// <summary>
+    /// 對正等待的飛機能不能開始滑跑：只看前方。落地滑跑、剛離地、或在跑道上比自己更前面的飛機都擋路；
+    /// 在自己後面進跑道或對正等待的不擋，否則中止起飛的前機和後面等待的飛機會互等。
+    /// </summary>
+    private bool IsRunwayAheadOccupied(Runway runway, Aircraft self)
+    {
+        double mine = -Ils.AlongTrackNm(runway, self.Position);
+        return _aircraft.Any(a => a != self && a.OnRunway?.Id == runway.Id
+            && (a.Phase is FlightPhase.Rollout or FlightPhase.Airborne || -Ils.AlongTrackNm(runway, a.Position) > mine + 0.01));
+    }
 
     /// <summary>依情境建立世界：飛機會在指定時間出現在到場程序的第一個航點。</summary>
     public static World FromScenario(DataCatalog catalog, string scenarioName, int seed = 0, PilotModel? pilot = null)
@@ -150,7 +165,7 @@ public sealed class World
         foreach (var aircraft in _aircraft)
         {
             var before = aircraft.Phase;
-            aircraft.Step(TickSeconds, (rwy, a) => IsRunwayOccupied(rwy, a));
+            aircraft.Step(TickSeconds, IsRunwayAheadOccupied);
             if (before == FlightPhase.LinedUp && aircraft.Phase == FlightPhase.TakeoffRoll)
             {
                 CheckDepartureWake(aircraft);

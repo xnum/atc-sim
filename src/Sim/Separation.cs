@@ -54,7 +54,8 @@ public sealed class SeparationMonitor
 
     internal void Update(long tick, IReadOnlyList<Aircraft> all, Action<SimEvent> report)
     {
-        var airborne = all.Where(a => a.Phase == FlightPhase.Airborne).ToList();
+        // 已交給區管的飛機不歸我們管，之後的衝突不算在玩家頭上。
+        var airborne = all.Where(a => a.Phase == FlightPhase.Airborne && !a.HandedOff).ToList();
         var seen = new HashSet<AircraftPair>();
         _stca.Clear();
 

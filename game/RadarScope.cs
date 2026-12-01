@@ -30,6 +30,7 @@ public partial class RadarScope : Node2D
     private static readonly Color DraftColor = new("5fd4f4");
     private static readonly Color AlertColor = new("ff4d4d");
     private static readonly Color MeasureColor = new("e8d27a");
+    private static readonly Color HandedOffColor = new("5f7690");
 
     private readonly Dictionary<string, List<RadarReturn>> _returns = new();
     private readonly Dictionary<string, Rect2> _hitAreas = new();
@@ -325,7 +326,9 @@ public partial class RadarScope : Node2D
         // STCA：標籤與目標閃紅。這是真實雷達的最後防線，預測時間短，響了通常已經很近。
         bool alert = World.Separation.IsAlerting(r.Callsign) && (long)(World.TimeSeconds * 2) % 2 == 0;
         Color target = alert ? AlertColor : Target;
-        _labelColor = alert ? AlertColor : LabelColor;
+        // 已交給區管：暗色，表示不在你的頻道上。
+        bool handedOff = World.Aircraft.FirstOrDefault(a => a.Callsign == r.Callsign)?.HandedOff == true;
+        _labelColor = alert ? AlertColor : handedOff ? HandedOffColor : LabelColor;
 
         // 速度向量線：一分鐘後的位置。
         DrawLine(pos, ToScreen(r.Pos.Move(r.HeadingDeg, r.GroundSpeedKt / 60.0)), target, 1f, true);
