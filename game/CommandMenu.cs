@@ -75,9 +75,19 @@ public partial class CommandMenu : PopupMenu
                 return;
             }
 
-            if ((SpecialCommand)id == SpecialCommand.ResumeOwnNavigation)
+            string cs = _target.Callsign;
+            string runway = _target.ApproachRunway?.Id ?? _target.Pilot.Approach?.Commanded ?? World.ActiveRunway!.Id;
+            Command? command = (SpecialCommand)id switch
             {
-                World.Issue(new ResumeOwnNavigation(_target.Callsign));
+                SpecialCommand.ResumeOwnNavigation => new ResumeOwnNavigation(cs),
+                SpecialCommand.ClearedIlsApproach => new ClearedApproach(cs, World.ActiveRunway!.Id),
+                SpecialCommand.ClearedToLand => new ClearedToLand(cs, runway),
+                SpecialCommand.GoAround => new GoAround(cs),
+                _ => null,
+            };
+            if (command is not null)
+            {
+                World.Issue(command);
             }
         };
     }

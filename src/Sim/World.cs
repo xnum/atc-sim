@@ -20,7 +20,10 @@ public sealed class World
     private readonly Queue<Command> _pending = new();
     private readonly Queue<ScheduledSpawn> _spawns;
     private readonly List<RadioMessage> _radio = new();
+    private readonly List<SimEvent> _events = new();
     private readonly Random _rng;
+    private readonly PilotEnvironment _pilotEnv;
+    private readonly TrafficGenerator? _traffic;
     private double _accumulator;
 
     /// <summary>沒給飛行員參數時，飛行員立即複誦、立即執行、永遠正確。</summary>
@@ -29,13 +32,15 @@ public sealed class World
     {
     }
 
-    private World(AirportData? airport, IEnumerable<ScheduledSpawn> spawns, PilotModel pilot, int seed)
+    private World(AirportData? airport, IEnumerable<ScheduledSpawn> spawns, PilotModel pilot, int seed, TrafficGenerator? traffic = null)
     {
+        _traffic = traffic;
         Airport = airport;
         PilotModel = pilot;
         Seed = seed;
         _rng = new Random(seed);
         _spawns = new Queue<ScheduledSpawn>(spawns.OrderBy(s => s.Tick));
+        _pilotEnv = new PilotEnvironment(pilot, _rng, FixPosition, FindRunway, IsRunwayOccupied, _radio.Add, _events.Add);
     }
 
     public AirportData? Airport { get; }
@@ -48,21 +53,53 @@ public sealed class World
     /// <summary>無線電上說過的每一句話，依時間排列。</summary>
     public IReadOnlyList<RadioMessage> Radio => _radio;
 
+    /// <summary>發生過的事件（落地、重飛、失隔……），依時間排列。</summary>
+    public IReadOnlyList<SimEvent> Events => _events;
+
+    public SeparationMonitor Separation { get; } = new();
+
+    /// <summary>目前分數，由事件算出。</summary>
+    public int Score => Scoring.Total(_events);
+
+    /// <summary>使用中的跑道。目前只有一條。</summary>
+    public Runway? ActiveRunway => Airport?.Runways.FirstOrDefault();
+
+    /// <summary>跑道上有沒有別的飛機（落地滑跑中）。</summary>
+    public bool IsRunwayOccupied(Runway runway, Aircraft? except = null) =>
+        _aircraft.Any(a => a != except && a.OnRunway?.Id == runway.Id);
+
     /// <summary>依情境建立世界：飛機會在指定時間出現在到場程序的第一個航點。</summary>
     public static World FromScenario(DataCatalog catalog, string scenarioName, int seed = 0, PilotModel? pilot = null)
     {
         var scenario = catalog.Scenarios[scenarioName];
         var airport = catalog.Airports[scenario.Airport];
-        var fixes = airport.Fixes.ToDictionary(f => f.Name, f => f.Pos);
         var stars = airport.Stars.ToDictionary(s => s.Name);
 
         var spawns = scenario.Spawns.Select(s => new ScheduledSpawn(
             (long)Math.Round(s.AtSec / TickSeconds),
             s.Callsign,
             catalog.AircraftTypes[s.Type],
-            stars[s.Star].Fixes.Select(f => new RoutePoint(f.Fix, fixes[f.Fix], f.AltFt, f.SpeedKt)).ToList()));
+            RouteOf(airport, stars[s.Star])));
 
         return new World(airport, spawns, pilot ?? catalog.Pilot, seed);
+    }
+
+    /// <summary>不斷產生交通的世界，這是正式的玩法；情境（FromScenario）留給除錯與測試。</summary>
+    public static World WithTraffic(DataCatalog catalog, string airportIcao, TrafficLevel level, int seed, PilotModel? pilot = null)
+    {
+        var airport = catalog.Airports[airportIcao];
+        return new World(airport, Array.Empty<ScheduledSpawn>(), pilot ?? catalog.Pilot, seed,
+            new TrafficGenerator(catalog, airport, TrafficSettings.For(level), seed));
+    }
+
+    internal static IReadOnlyList<RoutePoint> RouteOf(AirportData airport, Star star) =>
+        star.Fixes.Select(f => new RoutePoint(f.Fix, airport.Fixes.First(x => x.Name == f.Fix).Pos, f.AltFt, f.SpeedKt)).ToList();
+
+    /// <summary>到場飛機在程序第一個航點出現，用該點的高度與速度，朝第二個航點飛。</summary>
+    internal static Aircraft CreateArrival(string callsign, AircraftType type, IReadOnlyList<RoutePoint> route)
+    {
+        var entry = route[0];
+        return new Aircraft(callsign, type, entry.Pos, entry.Pos.BearingTo(route[1].Pos), entry.AltFt!.Value, entry.SpeedKt!.Value, route);
     }
 
     public void Add(Aircraft aircraft) => _aircraft.Add(aircraft);
@@ -85,7 +122,12 @@ public sealed class World
         while (_spawns.TryPeek(out var spawn) && spawn.Tick <= Tick)
         {
             _spawns.Dequeue();
-            _aircraft.Add(spawn.Create());
+            _aircraft.Add(CreateArrival(spawn.Callsign, spawn.Type, spawn.Route));
+        }
+
+        if (_traffic is not null)
+        {
+            _aircraft.AddRange(_traffic.Spawn(TimeSeconds, _aircraft).ToList());
         }
 
         while (_pending.TryDequeue(out var command))
@@ -95,7 +137,7 @@ public sealed class World
 
         foreach (var aircraft in _aircraft)
         {
-            aircraft.Pilot.Step(Tick, _radio.Add);
+            aircraft.Pilot.Step(Tick, _pilotEnv);
         }
 
         foreach (var aircraft in _aircraft)
@@ -103,19 +145,35 @@ public sealed class World
             aircraft.Step(TickSeconds);
         }
 
-        _aircraft.RemoveAll(a => a.Position.Length > RemovalRangeNm);
+        foreach (var aircraft in _aircraft)
+        {
+            if (aircraft.Vacated)
+            {
+                _events.Add(new SimEvent(Tick, SimEventKind.Landed, aircraft.Callsign));
+            }
+            else if (aircraft.Position.Length > RemovalRangeNm)
+            {
+                _events.Add(new SimEvent(Tick, SimEventKind.LeftAirspace, aircraft.Callsign));
+            }
+        }
+
+        _aircraft.RemoveAll(a => a.Vacated || a.Position.Length > RemovalRangeNm);
+        Separation.Update(Tick, _aircraft, _events.Add);
         Tick++;
     }
 
     private void Apply(Command command)
     {
-        var aircraft = _aircraft.Find(a => a.Callsign == command.Callsign)
-            ?? throw new InvalidOperationException($"No aircraft with callsign {command.Callsign}");
+        // 畫面看到的是最多 4 秒前的雷達回波，玩家可能點到剛落地或剛離開的飛機：安靜略過。
+        if (_aircraft.Find(a => a.Callsign == command.Callsign) is not { } aircraft)
+        {
+            return;
+        }
 
         switch (command)
         {
-            case Transmit or ProceedDirect or ResumeOwnNavigation:
-                aircraft.Pilot.Receive(command, Tick, PilotModel, _rng, FixPosition, _radio.Add);
+            case Transmit or ProceedDirect or ResumeOwnNavigation or ClearedApproach or ClearedToLand or GoAround:
+                aircraft.Pilot.Receive(command, Tick, _pilotEnv);
                 break;
             case AssignHeading c:
                 aircraft.AssignHeading(c.HeadingDeg, c.Turn);
@@ -133,19 +191,8 @@ public sealed class World
 
     private Vec2? FixPosition(string name) => Airport?.Fixes.FirstOrDefault(f => f.Name == name)?.Pos;
 
-    private sealed record ScheduledSpawn(long Tick, string Callsign, AircraftType Type, IReadOnlyList<RoutePoint> Route)
-    {
-        public Aircraft Create()
-        {
-            var entry = Route[0];
-            return new Aircraft(
-                Callsign,
-                Type,
-                entry.Pos,
-                entry.Pos.BearingTo(Route[1].Pos),
-                entry.AltFt!.Value,
-                entry.SpeedKt!.Value,
-                Route);
-        }
-    }
+    /// <summary>依編號找跑道；null 表示使用中的跑道。</summary>
+    private Runway? FindRunway(string? id) => id is null ? ActiveRunway : Airport?.Runways.FirstOrDefault(r => r.Id == id);
+
+    private sealed record ScheduledSpawn(long Tick, string Callsign, AircraftType Type, IReadOnlyList<RoutePoint> Route);
 }

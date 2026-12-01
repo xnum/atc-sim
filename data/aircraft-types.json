@@ -7,7 +7,9 @@
     "accelKtPerSec": 1.5,
     "decelKtPerSec": 1.0,
     "minSpeedKt": 160,
-    "maxSpeedKt": 340
+    "maxSpeedKt": 340,
+    "approachSpeedKt": 145,
+    "rotateSpeedKt": 150
   },
   {
     "icao": "A333",
@@ -17,7 +19,9 @@
     "accelKtPerSec": 1.2,
     "decelKtPerSec": 0.8,
     "minSpeedKt": 160,
-    "maxSpeedKt": 330
+    "maxSpeedKt": 330,
+    "approachSpeedKt": 140,
+    "rotateSpeedKt": 155
   },
   {
     "icao": "AT72",
@@ -27,6 +31,8 @@
     "accelKtPerSec": 1.0,
     "decelKtPerSec": 1.0,
     "minSpeedKt": 120,
-    "maxSpeedKt": 250
+    "maxSpeedKt": 250,
+    "approachSpeedKt": 110,
+    "rotateSpeedKt": 110
   }
 ]

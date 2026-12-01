@@ -41,6 +41,9 @@ public sealed record DirectClearance(string Fix) : LateralClearance;
 
 public sealed record OwnNavigationClearance(string Fix) : LateralClearance;
 
+/// <summary>管制員下令重飛。執行後側向欄位換成跑道航向。</summary>
+public sealed record GoAroundClearance(string Runway) : LateralClearance;
+
 /// <summary>
 /// 一個欄位（側向、高度或速度）目前的指令狀態，給畫面呈現複誦動畫用。
 /// Commanded 是管制員說的值；ReadBack 是飛行員複誦的值，複誦前等於 Commanded。
@@ -56,6 +59,16 @@ public enum Speaker { Controller, Pilot }
 
 public sealed record RadioMessage(long Tick, string Callsign, Speaker Speaker, string Text);
 
+/// <summary>飛行員需要知道的外界資訊，由 World 提供。</summary>
+internal sealed record PilotEnvironment(
+    PilotModel Model,
+    Random Rng,
+    Func<string, Vec2?> FixPosition,
+    Func<string?, Runway?> Runway,
+    Func<Runway, Aircraft, bool> RunwayOccupied,
+    Action<RadioMessage> Radio,
+    Action<SimEvent> Event);
+
 /// <summary>
 /// 一架飛機的飛行員：收到通話，延遲後複誦，再延遲後操作自動駕駛。
 /// 亂數只在收到通話時抽，由 World 依指令順序呼叫，所以同樣的種子加同樣的指令得到同樣的結果。
@@ -66,6 +79,7 @@ public sealed class Pilot
     private readonly Aircraft _aircraft;
     private readonly List<PendingTransmission> _pending = new();
     private int _nextId = 1;
+    private bool _gateChecked;
 
     internal Pilot(Aircraft aircraft) => _aircraft = aircraft;
 
@@ -73,11 +87,19 @@ public sealed class Pilot
     public Clearance<double>? Altitude { get; private set; }
     public Clearance<double>? Speed { get; private set; }
 
+    /// <summary>許可進場的跑道。</summary>
+    public Clearance<string>? Approach { get; private set; }
+
+    /// <summary>許可落地的跑道。</summary>
+    public Clearance<string>? Landing { get; private set; }
+
     /// <summary>飛行員最近一次開口的時間（步數），畫面用來做飛機脈衝。</summary>
     public long? LastTransmissionTick { get; private set; }
 
-    internal void Receive(Command command, long tick, PilotModel model, Random rng, Func<string, Vec2?> fixPosition, Action<RadioMessage> radio)
+    internal void Receive(Command command, long tick, PilotEnvironment env)
     {
+        var model = env.Model;
+        var rng = env.Rng;
         string callsign = _aircraft.Callsign;
         int id = _nextId++;
         var t = new PendingTransmission(id)
@@ -90,6 +112,8 @@ public sealed class Pilot
         LateralClearance? lateral = null;
         double? altitude = null;
         double? speed = null;
+        string? approach = null;
+        string? landing = null;
         switch (command)
         {
             case Transmit c:
@@ -103,7 +127,7 @@ public sealed class Pilot
                 break;
             case ProceedDirect c:
                 lateral = new DirectClearance(c.Fix);
-                t.FixPos = fixPosition(c.Fix)
+                t.FixPos = env.FixPosition(c.Fix)
                     ?? _aircraft.Route.FirstOrDefault(p => p.Name == c.Fix)?.Pos
                     ?? throw new InvalidOperationException($"Unknown fix {c.Fix}");
                 break;
@@ -111,10 +135,19 @@ public sealed class Pilot
                 lateral = new OwnNavigationClearance(_aircraft.ResumeFix?.Name
                     ?? throw new InvalidOperationException($"{callsign} has no procedure to resume"));
                 break;
+            case ClearedApproach c:
+                approach = c.Runway;
+                break;
+            case ClearedToLand c:
+                landing = c.Runway;
+                break;
+            case GoAround:
+                lateral = new GoAroundClearance(_aircraft.ApproachRunway?.Id ?? Approach?.Commanded ?? env.Runway(null)!.Id);
+                break;
         }
 
-        radio(new RadioMessage(tick, callsign, Speaker.Controller,
-            Phraseology.Instruction(_aircraft, lateral, altitude, speed)));
+        env.Radio(new RadioMessage(tick, callsign, Speaker.Controller,
+            Phraseology.Instruction(_aircraft, new(lateral, altitude, speed, approach, landing))));
 
         if (lateral is not null)
         {
@@ -137,6 +170,18 @@ public sealed class Pilot
                 || (spd > Aircraft.SpeedLimitBelow10000Kt && lowestAltitude < 10000);
         }
 
+        if (approach is not null)
+        {
+            Approach = Supersede(Approach, approach, tick, id);
+            t.Approach = approach;
+        }
+
+        if (landing is not null)
+        {
+            Landing = Supersede(Landing, landing, tick, id);
+            t.Landing = landing;
+        }
+
         if (!t.SayAgain && rng.NextDouble() < model.ReadbackErrorChance)
         {
             PlanReadbackError(t, rng);
@@ -145,31 +190,115 @@ public sealed class Pilot
         _pending.Add(t);
     }
 
-    /// <summary>處理到期的複誦與執行。在指令套用之後、飛機移動之前呼叫。</summary>
-    internal void Step(long tick, Action<RadioMessage> radio)
+    /// <summary>處理到期的複誦與執行，再看進場狀況決定要不要自己重飛。在指令套用之後、飛機移動之前呼叫。</summary>
+    internal void Step(long tick, PilotEnvironment env)
     {
         foreach (var t in _pending.ToList())
         {
             if (!t.ReadBackDone && t.ReadbackTick <= tick)
             {
                 t.ReadBackDone = true;
-                ReadBack(t, tick, radio);
+                ReadBack(t, tick, env.Radio);
             }
 
             if (t.ReadBackDone && t.ExecuteTick <= tick)
             {
-                Execute(t, tick);
+                Execute(t, tick, env);
                 _pending.Remove(t);
             }
         }
+
+        MonitorApproach(tick, env);
     }
+
+    /// <summary>
+    /// 飛行員自己的判斷，不抽亂數：
+    /// 截獲後不再飛指定航向、高度；五海浬內自己減速；1000 呎（約 3 海浬）不穩定就重飛；
+    /// 決斷高度沒有落地許可、或跑道上有飛機就重飛。
+    /// </summary>
+    private void MonitorApproach(long tick, PilotEnvironment env)
+    {
+        var a = _aircraft;
+        if (a.Phase != FlightPhase.Airborne || a.ApproachRunway is not { } rwy || !a.LocalizerCaptured)
+        {
+            return;
+        }
+
+        // 截獲後畫面不再顯示已經不飛的航向、高度、速度（還在通話中的新指令除外）。
+        if (Lateral is { Phase: ClearancePhase.Executing } && Lateral.ReadBack is HeadingClearance or DirectClearance or OwnNavigationClearance)
+        {
+            Lateral = null;
+        }
+
+        if (a.GlideslopeCaptured && Altitude is { Phase: ClearancePhase.Executing })
+        {
+            Altitude = null;
+        }
+
+        if (a.AssignedSpeedKt is null && Speed is { Phase: ClearancePhase.Executing })
+        {
+            Speed = null;
+        }
+
+        double along = Ils.AlongTrackNm(rwy, a.Position);
+        if (!_gateChecked && along <= Ils.StabilizationGateNm)
+        {
+            _gateChecked = true;
+            string? unstable = !a.GlideslopeCaptured
+                    ? a.AltitudeFt > Ils.GlidepathFt(rwy, along) ? "too high" : "not established"
+                : Math.Abs(Ils.CrossTrackNm(rwy, a.Position)) > 0.25 ? "not established"
+                : a.IasKt > a.Type.ApproachSpeedKt + 20 ? "too fast"
+                : null;
+            if (unstable is not null)
+            {
+                InitiateGoAround(rwy, tick, env, $"unstable approach, {unstable}");
+                return;
+            }
+        }
+
+        if (along <= Ils.DecisionDistanceNm)
+        {
+            if (Landing is not { Phase: ClearancePhase.ReadBack or ClearancePhase.Executing } || !a.LandingCleared)
+            {
+                InitiateGoAround(rwy, tick, env, "no landing clearance");
+            }
+            else if (env.RunwayOccupied(rwy, a))
+            {
+                InitiateGoAround(rwy, tick, env, "runway occupied");
+            }
+        }
+    }
+
+    private void InitiateGoAround(Runway rwy, long tick, PilotEnvironment env, string reason)
+    {
+        _aircraft.GoAround(rwy);
+        ShowMissedApproach(rwy, tick, _nextId++);
+        Say(env.Radio, tick, $"Going around, {reason}, {_aircraft.Callsign}");
+        env.Event(new SimEvent(tick, SimEventKind.GoAround, _aircraft.Callsign, Detail: reason));
+    }
+
+    /// <summary>重飛後欄位顯示飛行員實際在飛的值：跑道航向、重飛高度、重飛速度。</summary>
+    private void ShowMissedApproach(Runway rwy, long tick, int id)
+    {
+        Lateral = Confirmed<LateralClearance>(new HeadingClearance(rwy.CourseDeg, null), tick, id);
+        Altitude = Confirmed(_aircraft.AssignedAltitudeFt!.Value, tick, id);
+        Speed = Confirmed(_aircraft.AssignedSpeedKt!.Value, tick, id);
+        Approach = null;
+        Landing = null;
+    }
+
+    private static Clearance<T> Confirmed<T>(T value, long tick, int id)
+        where T : notnull =>
+        new(value, value, ClearancePhase.Executing, tick, null) { TransmissionId = id };
 
     private void ReadBack(PendingTransmission t, long tick, Action<RadioMessage> radio)
     {
         bool ownsLateral = Lateral?.TransmissionId == t.Id;
         bool ownsAltitude = Altitude?.TransmissionId == t.Id;
         bool ownsSpeed = Speed?.TransmissionId == t.Id;
-        if (!ownsLateral && !ownsAltitude && !ownsSpeed)
+        bool ownsApproach = Approach?.TransmissionId == t.Id;
+        bool ownsLanding = Landing?.TransmissionId == t.Id;
+        if (!ownsLateral && !ownsAltitude && !ownsSpeed && !ownsApproach && !ownsLanding)
         {
             return; // 整句都被後來的通話取代，飛行員只回最新的那句。
         }
@@ -179,6 +308,8 @@ public sealed class Pilot
             if (ownsLateral) Lateral = Lateral! with { Phase = ClearancePhase.SayAgain, PhaseTick = tick };
             if (ownsAltitude) Altitude = Altitude! with { Phase = ClearancePhase.SayAgain, PhaseTick = tick };
             if (ownsSpeed) Speed = Speed! with { Phase = ClearancePhase.SayAgain, PhaseTick = tick };
+            if (ownsApproach) Approach = Approach! with { Phase = ClearancePhase.SayAgain, PhaseTick = tick };
+            if (ownsLanding) Landing = Landing! with { Phase = ClearancePhase.SayAgain, PhaseTick = tick };
             Say(radio, tick, Phraseology.SayAgain(_aircraft));
             return;
         }
@@ -197,15 +328,55 @@ public sealed class Pilot
                 : Speed! with { ReadBack = speed!.Value, Phase = ClearancePhase.ReadBack, PhaseTick = tick };
         }
 
-        Say(radio, tick, Phraseology.Readback(_aircraft, lateral, altitude, speed, unableSpeed));
+        if (ownsApproach) Approach = Approach! with { Phase = ClearancePhase.ReadBack, PhaseTick = tick };
+        if (ownsLanding) Landing = Landing! with { Phase = ClearancePhase.ReadBack, PhaseTick = tick };
+
+        Say(radio, tick, Phraseology.Readback(_aircraft,
+            new(lateral, altitude, speed, ownsApproach ? t.Approach : null, ownsLanding ? t.Landing : null), unableSpeed));
     }
 
-    private void Execute(PendingTransmission t, long tick)
+    private void Execute(PendingTransmission t, long tick, PilotEnvironment env)
     {
+        if (Approach is { TransmissionId: var pid, Phase: ClearancePhase.ReadBack } app && pid == t.Id
+            && env.Runway(app.ReadBack) is { } approachRunway)
+        {
+            _aircraft.ClearForApproach(approachRunway);
+            _gateChecked = false;
+            Approach = app with { Phase = ClearancePhase.Executing, PhaseTick = tick };
+        }
+
+        if (Landing is { TransmissionId: var gid, Phase: ClearancePhase.ReadBack } land && gid == t.Id)
+        {
+            _aircraft.ClearToLand();
+            Landing = land with { Phase = ClearancePhase.Executing, PhaseTick = tick };
+        }
+
+        // 截獲 localizer 後再給航向或高度，就是中斷進場。
+        bool breaksOff(bool owns) => owns && _aircraft.LocalizerCaptured;
+        bool ownsLateralNow = Lateral is { Phase: ClearancePhase.ReadBack } && Lateral.TransmissionId == t.Id;
+        bool ownsAltitudeNow = Altitude is { Phase: ClearancePhase.ReadBack } && Altitude.TransmissionId == t.Id;
+        if (breaksOff(ownsLateralNow && Lateral!.ReadBack is not GoAroundClearance) || breaksOff(ownsAltitudeNow))
+        {
+            bool wasOnGlideslope = _aircraft.GlideslopeCaptured;
+            _aircraft.CancelApproach();
+            Approach = null;
+            Landing = null;
+            if (wasOnGlideslope && !ownsAltitudeNow)
+            {
+                Altitude = Confirmed(_aircraft.AssignedAltitudeFt!.Value, tick, t.Id);
+            }
+        }
+
         if (Lateral is { TransmissionId: var lid, Phase: ClearancePhase.ReadBack } lat && lid == t.Id)
         {
             switch (lat.ReadBack)
             {
+                case GoAroundClearance g:
+                    var rwy = env.Runway(g.Runway)!;
+                    _aircraft.GoAround(rwy);
+                    ShowMissedApproach(rwy, tick, t.Id);
+                    env.Event(new SimEvent(tick, SimEventKind.GoAround, _aircraft.Callsign));
+                    return;
                 case HeadingClearance h:
                     _aircraft.AssignHeading(h.HeadingDeg, h.Turn);
                     break;
@@ -332,5 +503,7 @@ public sealed class Pilot
         public LateralClearance? LateralReadBack { get; set; }
         public double? AltitudeReadBack { get; set; }
         public double? SpeedReadBack { get; set; }
+        public string? Approach { get; set; }
+        public string? Landing { get; set; }
     }
 }

@@ -5,7 +5,7 @@ namespace AtcSim.Sim.Tests;
 public class DataCatalogTests
 {
     private const string Types = """
-        [{ "icao": "B738", "wake": "Medium", "climbFpm": 2200, "descentFpm": 2000, "accelKtPerSec": 1.5, "decelKtPerSec": 1.0, "minSpeedKt": 160, "maxSpeedKt": 340 }]
+        [{ "icao": "B738", "wake": "Medium", "climbFpm": 2200, "descentFpm": 2000, "accelKtPerSec": 1.5, "decelKtPerSec": 1.0, "minSpeedKt": 160, "maxSpeedKt": 340, "approachSpeedKt": 145, "rotateSpeedKt": 150 }]
         """;
 
     private static string Airport(string runwayId, string starFix) => $$"""

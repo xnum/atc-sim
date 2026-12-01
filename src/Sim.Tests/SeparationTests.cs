@@ -1,0 +1,89 @@
+using AtcSim.Sim.Data;
+using static AtcSim.Sim.Tests.TestAircraft;
+
+namespace AtcSim.Sim.Tests;
+
+public class SeparationTests
+{
+    private static Aircraft Plane(string callsign, Vec2 pos, double heading, double alt, double ias = 250, AircraftType? type = null) =>
+        new(callsign, type ?? Jet, pos, heading, alt, ias);
+
+    [Fact]
+    public void Converging_aircraft_trigger_stca_before_losing_separation_and_count_one_loss()
+    {
+        // 對頭飛、同高度：STCA 要在失隔之前響，失隔只記一次，不是每一步都記。
+        var world = new World();
+        world.Add(Plane("AAA1", new Vec2(0, 0), 90, 5000));
+        world.Add(Plane("BBB2", new Vec2(14, 0), 270, 5000));
+
+        double stcaAt = -1;
+        double lossAt = -1;
+        while (world.TimeSeconds < 180)
+        {
+            world.Advance(World.TickSeconds);
+            if (stcaAt < 0 && world.Separation.StcaAlerts.Count > 0) stcaAt = world.TimeSeconds;
+            if (lossAt < 0 && world.Separation.Conflicts.Count > 0) lossAt = world.TimeSeconds;
+        }
+
+        Assert.InRange(lossAt - stcaAt, 30, SeparationMonitor.StcaLookaheadSec + 1);
+        Assert.Single(world.Events, e => e.Kind == SimEventKind.LossOfSeparation);
+    }
+
+    [Fact]
+    public void Levelling_off_1000ft_apart_is_not_an_stca_alert()
+    {
+        // 一架從 8000 下到 4000，另一架在 3000 平飛、在它正下方：預測要停在許可高度，不能預測穿過去。
+        var world = new World();
+        var high = Plane("HIGH1", new Vec2(0, 0), 90, 8000, ias: 200);
+        var low = Plane("LOW22", new Vec2(0, 0.5), 90, 3000, ias: 200);
+        world.Add(high);
+        world.Add(low);
+        world.Issue(new AssignAltitude(high.Callsign, 4000));
+
+        world.Advance(1);
+        Assert.True(high.VerticalSpeedFpm < 0);
+        bool alerted = false;
+        while (world.TimeSeconds < 200)
+        {
+            world.Advance(World.TickSeconds);
+            alerted |= world.Separation.StcaAlerts.Count > 0;
+        }
+
+        Assert.False(alerted);
+        Assert.DoesNotContain(world.Events, e => e.Kind == SimEventKind.LossOfSeparation);
+    }
+
+    [Fact]
+    public void A_medium_four_miles_behind_a_heavy_on_final_violates_wake_separation()
+    {
+        // 4 海浬已經超過一般的 3 海浬，但 Heavy 後面的 Medium 要 5 海浬。
+        var catalog = DataCatalog.LoadEmbedded();
+        var airport = catalog.Airports["ZKES"];
+        var rwy = airport.Runways[0];
+        Vec2 OnFinal(double nm) => rwy.Threshold.Move(rwy.CourseDeg + 180, nm);
+
+        var world = new World(airport);
+        var heavy = new Aircraft("HVY1", catalog.AircraftTypes["A333"], OnFinal(8), rwy.CourseDeg, Ils.GlidepathFt(rwy, 8), 160);
+        var medium = new Aircraft("MED1", catalog.AircraftTypes["B738"], OnFinal(12), rwy.CourseDeg, Ils.GlidepathFt(rwy, 12), 160);
+        world.Add(heavy);
+        world.Add(medium);
+        world.Issue(new ClearedApproach("HVY1", "05"));
+        world.Issue(new ClearedApproach("MED1", "05"));
+
+        world.Advance(10);
+
+        var wake = Assert.Single(world.Events, e => e.Kind == SimEventKind.WakeViolation);
+        Assert.Equal(("MED1", "HVY1"), (wake.Callsign, wake.Other));
+        Assert.DoesNotContain(world.Events, e => e.Kind == SimEventKind.LossOfSeparation);
+    }
+
+    [Fact]
+    public void Pilot_initiated_go_arounds_cost_more_than_ordered_ones()
+    {
+        // 飛行員自己重飛代表管制員沒處理好；管制員主動下令重飛是補救。
+        int pilot = Scoring.Points(new SimEvent(0, SimEventKind.GoAround, "A", Detail: "runway occupied"));
+        int ordered = Scoring.Points(new SimEvent(0, SimEventKind.GoAround, "A"));
+
+        Assert.True(pilot < ordered && ordered < 0);
+    }
+}

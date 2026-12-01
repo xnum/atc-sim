@@ -29,6 +29,8 @@ public partial class RadarScope : Node2D
     private static readonly Color Hud = new("7d93ab");
     private static readonly Color DraftColor = new("5fd4f4");
     private static readonly Color UnableColor = new("ff5a5a");
+    private static readonly Color AlertColor = new("ff4d4d");
+    private static readonly Color MeasureColor = new("e8d27a");
 
     private readonly Dictionary<string, List<RadarReturn>> _returns = new();
     private readonly Dictionary<string, Rect2> _hitAreas = new();
@@ -36,9 +38,11 @@ public partial class RadarScope : Node2D
     private long _lastSweep = -1;
     private float _pxPerNm;
     private Vec2 _centerNm = new(-4, 0);
+    private Vector2? _panFrom;
+    private Vec2? _measureFrom;
+    private Vec2 _measureTo;
 
     public World World { get; init; } = null!;
-    public double SimSpeed { get; init; } = 1;
     public CommandPanel? Panel { get; set; }
 
     /// <summary>點到飛機（目標或標籤）：呼號、按鍵、點擊位置。</summary>
@@ -76,7 +80,46 @@ public partial class RadarScope : Node2D
             if (hit is not null)
             {
                 AircraftClicked?.Invoke(hit, click.ButtonIndex, click.Position);
-                GetViewport().SetInputAsHandled();
+            }
+            else if (click.ButtonIndex == MouseButton.Left)
+            {
+                _panFrom = click.Position; // 拖曳空白處平移地圖
+            }
+            else
+            {
+                _measureFrom = _measureTo = ToNm(click.Position); // 右鍵拖曳量距離方位
+            }
+
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+
+        if (@event is InputEventMouseButton { Pressed: false, ButtonIndex: MouseButton.Left or MouseButton.Right } release)
+        {
+            if (release.ButtonIndex == MouseButton.Left)
+            {
+                _panFrom = null;
+            }
+            else
+            {
+                _measureFrom = null;
+            }
+
+            return;
+        }
+
+        if (@event is InputEventMouseMotion motion)
+        {
+            if (_panFrom is { } from)
+            {
+                Vector2 d = (motion.Position - from) / _pxPerNm;
+                _centerNm = new Vec2(_centerNm.X - d.X, _centerNm.Y + d.Y);
+                _panFrom = motion.Position;
+            }
+
+            if (_measureFrom is not null)
+            {
+                _measureTo = ToNm(motion.Position);
             }
 
             return;
@@ -108,9 +151,38 @@ public partial class RadarScope : Node2D
             DrawTrack(history);
         }
 
+        DrawConflictLines();
         DrawHeadingPreview();
+        DrawMeasure();
+    }
 
-        DrawHud();
+    /// <summary>失隔的兩機之間畫紅線（STCA 只讓標籤閃，不畫線）。</summary>
+    private void DrawConflictLines()
+    {
+        foreach (var pair in World.Separation.Conflicts)
+        {
+            if (ScreenPositionOf(pair.A) is { } a && ScreenPositionOf(pair.B) is { } b)
+            {
+                DrawLine(a, b, AlertColor, 1.5f, true);
+            }
+        }
+    }
+
+    /// <summary>量測線：方位與距離，和真實雷達的 range/bearing line 一樣。</summary>
+    private void DrawMeasure()
+    {
+        if (_measureFrom is not { } from)
+        {
+            return;
+        }
+
+        Vector2 a = ToScreen(from);
+        Vector2 b = ToScreen(_measureTo);
+        DrawLine(a, b, MeasureColor, 1.5f, true);
+        DrawCircle(a, 2.5f, MeasureColor);
+        double bearing = Math.Round(from.BearingTo(_measureTo));
+        string text = $"{(bearing == 0 ? 360 : bearing):000}° {Vec2.Distance(from, _measureTo):0.0}nm";
+        DrawString(_font, b + new Vector2(10, -6), text, fontSize: 13, modulate: MeasureColor);
     }
 
     private void Sweep()
@@ -194,51 +266,62 @@ public partial class RadarScope : Node2D
         var r = history[^1];
         Vector2 pos = ToScreen(r.Pos);
 
+        // STCA：標籤與目標閃紅。這是真實雷達的最後防線，預測時間短，響了通常已經很近。
+        bool alert = World.Separation.IsAlerting(r.Callsign) && (long)(World.TimeSeconds * 2) % 2 == 0;
+        Color target = alert ? AlertColor : Target;
+        _labelColor = alert ? AlertColor : LabelColor;
+
         // 速度向量線：一分鐘後的位置。
-        DrawLine(pos, ToScreen(r.Pos.Move(r.HeadingDeg, r.GroundSpeedKt / 60.0)), Target, 1f, true);
-        DrawRect(new Rect2(pos - new Vector2(3, 3), new Vector2(6, 6)), Target, filled: false, width: 1.5f);
+        DrawLine(pos, ToScreen(r.Pos.Move(r.HeadingDeg, r.GroundSpeedKt / 60.0)), target, 1f, true);
+        DrawRect(new Rect2(pos - new Vector2(3, 3), new Vector2(6, 6)), target, filled: false, width: 1.5f);
 
         Vector2 label = pos + new Vector2(14, -30);
-        DrawLine(pos + new Vector2(4, -4), label + new Vector2(-2, 10), Target with { A = 0.6f }, 1f, true);
+        DrawLine(pos + new Vector2(4, -4), label + new Vector2(-2, 10), target with { A = 0.6f }, 1f, true);
 
         // 標籤上的指令欄位讀即時狀態，不等雷達掃描：這是管制員自己輸入的資料，複誦動畫要立刻看得到。
         var aircraft = World.Aircraft.FirstOrDefault(a => a.Callsign == r.Callsign);
         var pilot = aircraft?.Pilot;
         string trend = r.VerticalSpeedFpm < -300 ? "↓" : r.VerticalSpeedFpm > 300 ? "↑" : " ";
-        DrawString(_font, label, r.Callsign, fontSize: FontSize, modulate: LabelColor);
+        DrawString(_font, label, r.Callsign, fontSize: FontSize, modulate: _labelColor);
 
         Vector2 line2 = label + new Vector2(0, LineHeight);
-        line2.X += DrawText(line2, $"{Hundreds(r.AltitudeFt)}{trend}", LabelColor);
+        line2.X += DrawText(line2, $"{Hundreds(r.AltitudeFt)}{trend}", _labelColor);
         // 沒有指定高度（或 Unable / Say again 後沒有可退回的值）就顯示程序上的許可高度。
         float shown = pilot?.Altitude is { } alt ? DrawClearance(line2, alt, Hundreds) : 0;
         if (shown == 0 && Math.Abs(r.ClearedAltitudeFt - r.AltitudeFt) > 50)
         {
-            DrawText(line2, Hundreds(r.ClearedAltitudeFt), LabelColor);
+            DrawText(line2, Hundreds(r.ClearedAltitudeFt), _labelColor);
         }
 
-        DrawString(_font, label + new Vector2(0, LineHeight * 2), $"{r.TypeIcao} {r.Wake} {r.IasKt:000}", fontSize: FontSize, modulate: LabelColor);
+        DrawString(_font, label + new Vector2(0, LineHeight * 2), $"{r.TypeIcao} {r.Wake} {r.IasKt:000}", fontSize: FontSize, modulate: _labelColor);
 
         Vector2 line4 = label + new Vector2(0, LineHeight * 3);
-        if (pilot?.Lateral is { } lateral)
+        void Field<T>(Clearance<T>? c, Func<T, string> format)
+            where T : notnull
         {
-            line4.X += DrawClearance(line4, lateral, LateralText) + 8;
+            if (c is not null && DrawClearance(line4, c, format) is var w and > 0)
+            {
+                line4.X += w + 8;
+            }
         }
 
-        if (pilot?.Speed is { } speed)
-        {
-            DrawClearance(line4, speed, v => $"S{v:0}");
-        }
+        Field(pilot?.Lateral, LateralText);
+        Field(pilot?.Speed, v => $"S{v:0}");
+        Field(pilot?.Approach, rwy => $"ILS{rwy}");
+        Field(pilot?.Landing, _ => "LAND");
 
         // 飛行員開口：目標脈衝。
         if (pilot?.LastTransmissionTick is { } said && World.TimeSeconds - said * World.TickSeconds is var age and < 0.8)
         {
             float t = (float)(age / 0.8);
-            DrawArc(pos, 6 + 18 * t, 0, Mathf.Tau, 32, LabelColor with { A = 1 - t }, 2f, true);
+            DrawArc(pos, 6 + 18 * t, 0, Mathf.Tau, 32, _labelColor with { A = 1 - t }, 2f, true);
         }
 
         _hitAreas[r.Callsign] = new Rect2(pos - new Vector2(10, 10), new Vector2(20, 20))
-            .Merge(new Rect2(label - new Vector2(0, LineHeight), new Vector2(90, LineHeight * 4.3f)));
+            .Merge(new Rect2(label - new Vector2(0, LineHeight), new Vector2(Math.Max(90, line4.X - label.X), LineHeight * 4.3f)));
     }
+
+    private Color _labelColor = LabelColor;
 
     private const int FontSize = 12;
     private const float LineHeight = 14;
@@ -269,13 +352,13 @@ public partial class RadarScope : Node2D
         switch (c.Phase)
         {
             case ClearancePhase.Sent:
-                return DrawText(at, format(c.Commanded), LabelColor, hollow: true);
+                return DrawText(at, format(c.Commanded), _labelColor, hollow: true);
             case ClearancePhase.ReadBack or ClearancePhase.Executing:
-                return DrawText(at, format(c.ReadBack), age < 1 ? Colors.White : LabelColor);
+                return DrawText(at, format(c.ReadBack), age < 1 ? Colors.White : _labelColor);
             case ClearancePhase.Unable when age < 2:
                 return DrawText(at + new Vector2(3 * MathF.Sin((float)age * 40), 0), format(c.Commanded), UnableColor);
             case ClearancePhase.SayAgain when age < 1.5:
-                return DrawText(at, format(c.Commanded), LabelColor with { A = (float)(1 - age / 1.5) }, hollow: true);
+                return DrawText(at, format(c.Commanded), _labelColor with { A = (float)(1 - age / 1.5) }, hollow: true);
             default:
                 return c.Previous is { } p ? DrawClearance(at, p, format) : 0;
         }
@@ -286,6 +369,7 @@ public partial class RadarScope : Node2D
         HeadingClearance h => $"H{(h.HeadingDeg == 0 ? 360 : h.HeadingDeg):000}",
         DirectClearance d => $">{d.Fix}",
         OwnNavigationClearance o => $">{o.Fix}",
+        GoAroundClearance => "GA",
         _ => "",
     };
 
@@ -300,14 +384,6 @@ public partial class RadarScope : Node2D
 
         Vec2 from = h[^1].Pos;
         DrawDashedLine(ToScreen(from), ToScreen(from.Move(heading, 15)), DraftColor, 1.5f, 8f);
-    }
-
-    private void DrawHud()
-    {
-        string name = World.Airport is { } a ? $"{a.Icao} {a.Name}" : "";
-        var t = TimeSpan.FromSeconds(World.TimeSeconds);
-        string speed = SimSpeed != 1 ? $"   DEBUG x{SimSpeed:0.#}" : "";
-        DrawString(_font, new Vector2(16, 24), $"{name}   {(int)t.TotalMinutes:00}:{t.Seconds:00}{speed}", fontSize: 13, modulate: Hud);
     }
 
     private static string Hundreds(double ft) => ((int)Math.Round(ft / 100)).ToString("000");

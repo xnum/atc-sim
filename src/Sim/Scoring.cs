@@ -1,0 +1,21 @@
+namespace AtcSim.Sim;
+
+/// <summary>
+/// 計分。數值是暫定，待試玩調整。
+/// 原則：把飛機安全送到是本分（加分小），出事扣很多；飛行員自己重飛代表管制失誤，扣得比管制員下令重飛多。
+/// </summary>
+public static class Scoring
+{
+    public static int Points(SimEvent e) => e.Kind switch
+    {
+        SimEventKind.Landed => 10,
+        SimEventKind.Departed => 10,
+        SimEventKind.GoAround => e.Detail is null ? -5 : -15,
+        SimEventKind.LossOfSeparation => -50,
+        SimEventKind.WakeViolation => -25,
+        SimEventKind.LeftAirspace => -30,
+        _ => 0,
+    };
+
+    public static int Total(IEnumerable<SimEvent> events) => events.Sum(Points);
+}

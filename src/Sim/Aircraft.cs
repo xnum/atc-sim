@@ -2,6 +2,15 @@ using AtcSim.Sim.Data;
 
 namespace AtcSim.Sim;
 
+/// <summary>飛機在哪個階段。到場飛機一出現就是 Airborne。</summary>
+public enum FlightPhase
+{
+    Airborne,
+
+    /// <summary>落地後在跑道上減速，減到滑行速度就脫離跑道、離開模擬。</summary>
+    Rollout,
+}
+
 /// <summary>航路上的一個點，已經把航點名稱解析成座標。</summary>
 public sealed record RoutePoint(string Name, Vec2 Pos, double? AltFt, double? SpeedKt);
 
@@ -20,6 +29,15 @@ public sealed class Aircraft
     /// <summary>10,000 呎以下限速 250 節，飛行員會自行遵守。</summary>
     public const double SpeedLimitBelow10000Kt = 250.0;
 
+    /// <summary>LOC 追蹤：每偏一海浬修正幾度，最多修正幾度。截獲後用轉率有限的轉彎回到中線，切入角太大就會衝過頭。</summary>
+    private const double LocGainDegPerNm = 100;
+    private const double LocMaxCorrectionDeg = 30;
+
+    /// <summary>落地滑跑的減速率與脫離跑道的速度。</summary>
+    private const double RolloutDecelKtPerSec = 3;
+    private const double VacateSpeedKt = 30;
+    private const double LandingConfigDecelKtPerSec = 1.5;
+
     private const double GravityMps2 = 9.80665;
     private const double MpsPerKt = 0.514444;
 
@@ -28,6 +46,7 @@ public sealed class Aircraft
     private int _descendingToIndex = -1;
     private int _slowingToIndex = -1;
     private TurnDirection? _forcedTurn;
+    private double? _previousGlidepathDelta;
 
     public Aircraft(
         string callsign,
@@ -73,6 +92,36 @@ public sealed class Aircraft
 
     public IReadOnlyList<RoutePoint> Route => _route;
 
+    public FlightPhase Phase { get; private set; } = FlightPhase.Airborne;
+
+    /// <summary>許可進場的跑道（LOC 已預位）；沒有許可為 null。</summary>
+    public Runway? ApproachRunway { get; private set; }
+
+    /// <summary>已截獲 localizer，沿延長線飛。管制員看不到這個狀態，只能從雷達上判斷。</summary>
+    public bool LocalizerCaptured { get; private set; }
+
+    /// <summary>已截獲下滑道，沿下滑道下降。</summary>
+    public bool GlideslopeCaptured { get; private set; }
+
+    /// <summary>飛行員已收到落地許可。</summary>
+    public bool LandingCleared { get; private set; }
+
+    /// <summary>占用中的跑道：落地滑跑中。</summary>
+    public Runway? OnRunway { get; private set; }
+
+    /// <summary>落地滑跑完成、已脫離跑道，下一步就離開模擬。</summary>
+    public bool Vacated { get; private set; }
+
+    /// <summary>到跑道頭的距離（沿延長線）；沒有許可進場為 null。</summary>
+    public double? DistanceToThresholdNm => ApproachRunway is { } r ? Ils.AlongTrackNm(r, Position) : null;
+
+    /// <summary>截獲 LOC 後、五海浬前，沒有速度指示時飛行員自己飛的速度。</summary>
+    public double InitialApproachSpeedKt => Math.Max(Type.MinSpeedKt, Type.ApproachSpeedKt + 30);
+
+    /// <summary>重飛後的速度：比進場速度快 30 節，不低於機型能接受的最低速度，對齊面板格子。</summary>
+    public double GoAroundSpeedKt =>
+        Math.Ceiling(Math.Max(Type.MinSpeedKt, Type.ApproachSpeedKt + 30) / ClearanceGrid.SpeedStepKt) * ClearanceGrid.SpeedStepKt;
+
     /// <summary>下一個要飛往的航點；不在程序上時為 null。</summary>
     public RoutePoint? NextFix => AssignedHeadingDeg is null && _nextIndex < _route.Count ? _route[_nextIndex] : null;
 
@@ -98,8 +147,10 @@ public sealed class Aircraft
         }
     }
 
-    /// <summary>標籤上顯示的許可高度：指定高度，或程序上最後的高度限制。</summary>
-    public double ClearedAltitudeFt => AssignedAltitudeFt ?? LastRouteAltitude() ?? AltitudeFt;
+    /// <summary>標籤上顯示的許可高度：指定高度，或程序上最後的高度限制。沿下滑道下降時沒有許可高度，等於目前高度。</summary>
+    public double ClearedAltitudeFt => GlideslopeCaptured || Phase != FlightPhase.Airborne
+        ? AltitudeFt
+        : AssignedAltitudeFt ?? LastRouteAltitude() ?? AltitudeFt;
 
     /// <summary>
     /// 雷達引導會讓飛機離開程序，程序上的高度限制也隨之失效。
@@ -153,18 +204,145 @@ public sealed class Aircraft
 
     internal void AssignSpeed(double speedKt) => AssignedSpeedKt = speedKt;
 
+    /// <summary>許可 ILS 進場：LOC 預位，飛機繼續照目前的航向或程序飛，直到進入 localizer 訊號範圍。</summary>
+    internal void ClearForApproach(Runway runway)
+    {
+        ApproachRunway = runway;
+        LocalizerCaptured = false;
+        GlideslopeCaptured = false;
+        _previousGlidepathDelta = null;
+    }
+
+    internal void ClearToLand() => LandingCleared = true;
+
+    /// <summary>
+    /// 中斷進場（截獲後又收到航向或高度指令）。已在下滑道上就鎖定目前高度（往上對齊千呎），
+    /// 不會爬回原本的指定高度。
+    /// </summary>
+    internal void CancelApproach()
+    {
+        if (GlideslopeCaptured)
+        {
+            AssignedAltitudeFt = MaintainAfterGlideslope();
+        }
+
+        if (LocalizerCaptured)
+        {
+            AssignedHeadingDeg ??= HeadingDeg;
+        }
+
+        ApproachRunway = null;
+        LocalizerCaptured = false;
+        GlideslopeCaptured = false;
+        LandingCleared = false;
+    }
+
+    internal double MaintainAfterGlideslope() =>
+        Math.Max(ClearanceGrid.MinAltitudeFt, Math.Ceiling(AltitudeFt / ClearanceGrid.AltitudeStepFt) * ClearanceGrid.AltitudeStepFt);
+
+    /// <summary>重飛：沿跑道航向爬升到重飛高度，程序作廢，等管制員引導。</summary>
+    internal void GoAround(Runway runway)
+    {
+        CancelApproach();
+        AssignedHeadingDeg = runway.CourseDeg;
+        AssignedAltitudeFt = Math.Max(runway.MissedApproachAltFt, Math.Ceiling(AltitudeFt / ClearanceGrid.AltitudeStepFt) * ClearanceGrid.AltitudeStepFt);
+        AssignedSpeedKt = GoAroundSpeedKt;
+        _forcedTurn = null;
+        _nextIndex = _route.Count;
+        ResetProcedureLatches();
+    }
+
     internal void Step(double dt)
     {
+        if (Phase == FlightPhase.Rollout)
+        {
+            StepRollout(dt);
+            return;
+        }
+
+        UpdateApproachCapture();
         StepLateral(dt);
         StepVertical(dt);
         StepSpeed(dt);
         Position = Position.Move(HeadingDeg, GroundSpeedKt * dt / 3600.0);
+
+        if (GlideslopeCaptured && LandingCleared && ApproachRunway is { } rwy && Ils.AlongTrackNm(rwy, Position) <= 0)
+        {
+            Touchdown(rwy);
+        }
+    }
+
+    private void Touchdown(Runway rwy)
+    {
+        Phase = FlightPhase.Rollout;
+        OnRunway = rwy;
+        AltitudeFt = rwy.ElevationFt;
+        VerticalSpeedFpm = 0;
+        HeadingDeg = rwy.CourseDeg;
+        AssignedHeadingDeg = null;
+        AssignedAltitudeFt = null;
+        AssignedSpeedKt = null;
+    }
+
+    private void StepRollout(double dt)
+    {
+        IasKt = Math.Max(0, IasKt - RolloutDecelKtPerSec * dt);
+        Position = Position.Move(HeadingDeg, IasKt * dt / 3600.0);
+        if (IasKt <= VacateSpeedKt)
+        {
+            Vacated = true;
+            OnRunway = null;
+        }
+    }
+
+    /// <summary>
+    /// LOC 只在跑道前方、朝跑道飛、偏離角在訊號半寬內時截獲。用角度判斷，所以離跑道越近訊號越窄，
+    /// 近距離大角度切入更容易衝過頭。下滑道在 LOC 截獲後，飛機高度穿過或貼近下滑道時截獲。
+    /// </summary>
+    private void UpdateApproachCapture()
+    {
+        if (ApproachRunway is not { } rwy)
+        {
+            return;
+        }
+
+        double along = Ils.AlongTrackNm(rwy, Position);
+        if (!LocalizerCaptured)
+        {
+            bool inFront = along > 1 && along < Ils.MaxCaptureRangeNm;
+            bool inbound = Math.Abs(Heading.ShortestDelta(HeadingDeg, rwy.CourseDeg)) <= 110; // 90° 切入也要能截獲
+            if (inFront && inbound && Math.Abs(Ils.LocalizerDeviationDeg(rwy, Position)) <= Ils.LocalizerHalfWidthDeg)
+            {
+                LocalizerCaptured = true;
+                AssignedHeadingDeg = null;
+                _forcedTurn = null;
+                _nextIndex = _route.Count;
+                ResetProcedureLatches();
+            }
+        }
+
+        if (LocalizerCaptured && !GlideslopeCaptured && along > Ils.DecisionDistanceNm)
+        {
+            double delta = AltitudeFt - Ils.GlidepathFt(rwy, along);
+            bool crossed = _previousGlidepathDelta is { } previous && Math.Sign(previous) != Math.Sign(delta);
+            if (Math.Abs(delta) <= 30 || crossed)
+            {
+                GlideslopeCaptured = true;
+            }
+
+            _previousGlidepathDelta = delta;
+        }
     }
 
     private void StepLateral(double dt)
     {
         double targetHeading;
-        if (AssignedHeadingDeg is { } assigned)
+        if (LocalizerCaptured && ApproachRunway is { } rwy)
+        {
+            double correction = Ils.CrossTrackNm(rwy, Position) * LocGainDegPerNm;
+            targetHeading = Heading.Normalize(rwy.CourseDeg - Math.Clamp(correction, -LocMaxCorrectionDeg, LocMaxCorrectionDeg));
+        }
+        else if (AssignedHeadingDeg is { } assigned)
         {
             targetHeading = assigned;
         }
@@ -236,8 +414,18 @@ public sealed class Aircraft
     private void StepVertical(double dt)
     {
         double target = AssignedAltitudeFt ?? RouteAltitudeTarget();
+        double rateFpm;
+        if (GlideslopeCaptured && ApproachRunway is { } rwy)
+        {
+            target = Ils.GlidepathFt(rwy, Ils.AlongTrackNm(rwy, Position));
+            rateFpm = 2500; // 下滑道上依地速調整下降率，不受一般下降率限制
+        }
+        else
+        {
+            rateFpm = target > AltitudeFt ? Type.ClimbFpm : Type.DescentFpm;
+        }
+
         double diff = target - AltitudeFt;
-        double rateFpm = diff > 0 ? Type.ClimbFpm : Type.DescentFpm;
         double maxChange = rateFpm / 60.0 * dt;
         double change = Math.Clamp(diff, -maxChange, maxChange);
         AltitudeFt += change;
@@ -274,14 +462,25 @@ public sealed class Aircraft
 
     private void StepSpeed(double dt)
     {
-        double target = AssignedSpeedKt ?? RouteSpeedTarget();
+        // 五海浬內飛行員自己減到進場速度，管制員指定的速度到此為止。
+        bool shortFinal = LocalizerCaptured && ApproachRunway is { } rwy && Ils.AlongTrackNm(rwy, Position) <= Ils.SpeedReductionNm;
+        if (shortFinal)
+        {
+            AssignedSpeedKt = null;
+        }
+
+        // 截獲 LOC 後沒有速度指示，飛行員自己減到進場階段的速度（進場速度 + 30），不會一直維持高速。
+        double target = shortFinal ? Type.ApproachSpeedKt
+            : AssignedSpeedKt ?? (LocalizerCaptured ? Math.Min(IasKt, InitialApproachSpeedKt) : RouteSpeedTarget());
         if (AltitudeFt < 10000)
         {
             target = Math.Min(target, SpeedLimitBelow10000Kt);
         }
 
+        // 五邊上放襟翼、放輪子，減速比平飛快。
+        double decel = shortFinal ? Math.Max(Type.DecelKtPerSec, LandingConfigDecelKtPerSec) : Type.DecelKtPerSec;
         double diff = target - IasKt;
-        double maxChange = (diff > 0 ? Type.AccelKtPerSec : Type.DecelKtPerSec) * dt;
+        double maxChange = (diff > 0 ? Type.AccelKtPerSec : decel) * dt;
         IasKt += Math.Clamp(diff, -maxChange, maxChange);
     }
 

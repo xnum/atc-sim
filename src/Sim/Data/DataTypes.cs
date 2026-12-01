@@ -5,6 +5,8 @@ public enum WakeCategory { Light, Medium, Heavy }
 /// <summary>
 /// 機型性能。數值是近似值，用來呈現機型差異，不是真實性能手冊。
 /// MinSpeedKt / MaxSpeedKt 是飛行員能接受的指定速度範圍，超出就回 Unable。
+/// ApproachSpeedKt 是最後進場速度，低於 MinSpeedKt：只有飛行員在五邊自己減速時才會用到，管制員不能指定。
+/// RotateSpeedKt 是起飛滑跑時離地的速度。
 /// </summary>
 public sealed record AircraftType(
     string Icao,
@@ -14,7 +16,9 @@ public sealed record AircraftType(
     double AccelKtPerSec,
     double DecelKtPerSec,
     double MinSpeedKt,
-    double MaxSpeedKt);
+    double MaxSpeedKt,
+    double ApproachSpeedKt,
+    double RotateSpeedKt);
 
 /// <summary>
 /// 飛行員反應的參數。延遲以秒為單位，在最小與最大值之間均勻取亂數；機率是每次通話的機率。
@@ -32,7 +36,12 @@ public sealed record PilotModel(
     public static readonly PilotModel Instant = new(0, 0, 0, 0, 0, 0);
 }
 
-public sealed record Runway(string Id, Vec2 Threshold, double CourseDeg, double LengthNm, double ElevationFt);
+/// <summary>跑道。MissedApproachAltFt 是重飛後爬升到的高度。</summary>
+public sealed record Runway(string Id, Vec2 Threshold, double CourseDeg, double LengthNm, double ElevationFt, double MissedApproachAltFt = 3000)
+{
+    /// <summary>跑道另一端。</summary>
+    public Vec2 End => Threshold.Move(CourseDeg, LengthNm);
+}
 
 public sealed record Fix(string Name, Vec2 Pos);
 

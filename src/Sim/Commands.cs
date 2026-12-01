@@ -25,6 +25,15 @@ public sealed record ProceedDirect(string Callsign, string Fix) : Command(Callsi
 /// <summary>恢復照程序飛：直飛程序上的下一個航點，並恢復程序上的高度與速度限制。</summary>
 public sealed record ResumeOwnNavigation(string Callsign) : Command(Callsign);
 
+/// <summary>許可 ILS 進場。飛機繼續照目前的航向飛，進入 localizer 訊號範圍才截獲。</summary>
+public sealed record ClearedApproach(string Callsign, string Runway) : Command(Callsign);
+
+/// <summary>許可落地。沒有這個許可，飛行員到決斷高度就自行重飛。</summary>
+public sealed record ClearedToLand(string Callsign, string Runway) : Command(Callsign);
+
+/// <summary>重飛：沿跑道航向爬升到重飛高度。</summary>
+public sealed record GoAround(string Callsign) : Command(Callsign);
+
 // ── 直接設定自動駕駛，繞過飛行員、立即生效。
 //    給飛行性能測試與飛行員執行指令用，遊戲輸入不應使用。
 

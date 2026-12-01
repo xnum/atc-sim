@@ -8,8 +8,12 @@ namespace AtcSim.Sim;
 /// </summary>
 internal static class Phraseology
 {
-    public static string Instruction(Aircraft aircraft, LateralClearance? lateral, double? altitudeFt, double? speedKt)
+    /// <summary>一句通話的內容，沒說的欄位為 null。</summary>
+    public sealed record Content(LateralClearance? Lateral, double? AltitudeFt, double? SpeedKt, string? Approach, string? Landing);
+
+    public static string Instruction(Aircraft aircraft, Content content)
     {
+        var (lateral, altitudeFt, speedKt, approach, landing) = content;
         var parts = new List<string> { aircraft.Callsign };
         switch (lateral)
         {
@@ -27,6 +31,9 @@ internal static class Phraseology
             case OwnNavigationClearance o:
                 parts.Add($"resume own navigation direct {o.Fix}, descend via the arrival");
                 break;
+            case GoAroundClearance:
+                parts.Add("go around");
+                break;
         }
 
         if (altitudeFt is { } alt)
@@ -43,11 +50,22 @@ internal static class Phraseology
                 : $"maintain {spd:0} knots");
         }
 
+        if (approach is not null)
+        {
+            parts.Add($"cleared ILS approach runway {approach}");
+        }
+
+        if (landing is not null)
+        {
+            parts.Add($"runway {landing}, cleared to land");
+        }
+
         return string.Join(", ", parts);
     }
 
-    public static string Readback(Aircraft aircraft, LateralClearance? lateral, double? altitudeFt, double? speedKt, double? unableSpeedKt)
+    public static string Readback(Aircraft aircraft, Content content, double? unableSpeedKt)
     {
+        var (lateral, altitudeFt, speedKt, approach, landing) = content;
         var parts = new List<string>();
         switch (lateral)
         {
@@ -65,6 +83,9 @@ internal static class Phraseology
             case OwnNavigationClearance o:
                 parts.Add($"own navigation direct {o.Fix}, descend via");
                 break;
+            case GoAroundClearance:
+                parts.Add("going around");
+                break;
         }
 
         if (altitudeFt is { } alt)
@@ -75,6 +96,16 @@ internal static class Phraseology
         if (speedKt is { } spd)
         {
             parts.Add($"speed {spd:0}");
+        }
+
+        if (approach is not null)
+        {
+            parts.Add($"cleared ILS approach runway {approach}");
+        }
+
+        if (landing is not null)
+        {
+            parts.Add($"cleared to land runway {landing}");
         }
 
         if (unableSpeedKt is { } unable)

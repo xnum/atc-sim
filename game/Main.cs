@@ -9,9 +9,11 @@ using Godot;
 namespace AtcSim.Game;
 
 /// <summary>
-/// 組裝點：載入資料、建立模擬世界、推進時間，畫面交給 RadarScope 與各 UI 節點。
+/// 組裝點：開始畫面選交通量，再建立模擬世界與各畫面節點，推進時間。
 ///
-/// 除錯用啟動參數（不是已定案的遊戲功能），放在 `--` 之後：
+/// 除錯用啟動參數（不是已定案的遊戲功能），放在 `--` 之後。帶了任何一個就跳過開始畫面：
+///   --level=medium                直接開始，交通量 light / medium / heavy
+///   --scenario=demo               用固定情境而不是交通產生器（--clicks、--screenshots 沒指定時的預設）
 ///   --sim-speed=8                 模擬時間快轉
 ///   --screenshots=60,300,600      在這些模擬秒數截圖，截完後結束程式
 ///   --screenshot-dir=/some/path   截圖存放位置
@@ -21,12 +23,17 @@ namespace AtcSim.Game;
 ///   --say-again=0                 覆寫 Say again 機率
 ///   --clicks=240:KTR101;242:~0,-150;243:~0,0;250:KTR101:right
 ///                                 在模擬秒數注入滑鼠事件。目標是呼號（飛機顯示位置）、
-///                                 @x,y（畫面座標）或 ~dx,dy（相對畫面中心）；可加 :right 或 :move。
+///                                 @x,y（畫面座標）、~dx,dy（相對畫面中心）或 呼號+dx,dy（相對飛機，點選單用）；
+///                                 可加 :right 或 :move。選單項目在右鍵點擊處 +36, 36+20×順序（0 = 許可 ILS 進場）。
 /// </summary>
 public partial class Main : Node2D
 {
-    private World _world = null!;
-    private double _simSpeed = 1;
+    private readonly GameClock _clock = new();
+    private string[] _args = Array.Empty<string>();
+    private DataCatalog _catalog = null!;
+    private World? _world;
+    private Node? _game;
+    private StartScreen? _start;
     private Queue<double> _screenshots = new();
     private Queue<(double At, string Target, string Kind)> _clicks = new();
     private string _screenshotDir = "";
@@ -37,36 +44,81 @@ public partial class Main : Node2D
         // 羅盤要追蹤游標掃過的路徑，不能讓同一幀的多個滑鼠移動被合併成一個跳躍。
         Input.UseAccumulatedInput = false;
 
-        string[] args = OS.GetCmdlineUserArgs();
-        var catalog = DataCatalog.LoadEmbedded();
-        var pilot = catalog.Pilot with
-        {
-            ReadbackErrorChance = Number(args, "--readback-error=") ?? catalog.Pilot.ReadbackErrorChance,
-            SayAgainChance = Number(args, "--say-again=") ?? catalog.Pilot.SayAgainChance,
-        };
-        int seed = (int?)Number(args, "--seed=") ?? Random.Shared.Next();
-        GD.Print($"seed {seed}");
-        _world = World.FromScenario(catalog, "demo", seed, pilot);
+        _args = OS.GetCmdlineUserArgs();
+        _catalog = DataCatalog.LoadEmbedded();
+        AddChild(new DisplaySettings { UiScaleOverride = Arg("--ui-scale=") });
 
-        _simSpeed = Number(args, "--sim-speed=") ?? 1;
-        _screenshots = new Queue<double>((Arg(args, "--screenshots=") ?? "")
+        _screenshots = new Queue<double>((Arg("--screenshots=") ?? "")
             .Split(',', StringSplitOptions.RemoveEmptyEntries)
             .Select(t => double.Parse(t, CultureInfo.InvariantCulture)));
-        _clicks = new Queue<(double, string, string)>((Arg(args, "--clicks=") ?? "")
+        _clicks = new Queue<(double, string, string)>((Arg("--clicks=") ?? "")
             .Split(';', StringSplitOptions.RemoveEmptyEntries)
             .Select(c => c.Split(':'))
             .Select(p => (double.Parse(p[0], CultureInfo.InvariantCulture), p[1], p.Length > 2 ? p[2] : "left")));
-        _screenshotDir = Arg(args, "--screenshot-dir=") ?? OS.GetUserDataDir();
+        _screenshotDir = Arg("--screenshot-dir=") ?? OS.GetUserDataDir();
 
-        var panel = new CommandPanel { World = _world };
-        var menu = new CommandMenu { World = _world };
-        _radar = new RadarScope { World = _world, SimSpeed = _simSpeed, Panel = panel };
+        if (Arg("--level=") is { } level)
+        {
+            StartGame(Enum.Parse<TrafficLevel>(level, ignoreCase: true));
+        }
+        else if (Arg("--scenario=") is not null || _screenshots.Count > 0 || _clicks.Count > 0)
+        {
+            StartGame(null);
+        }
+        else
+        {
+            ShowStartScreen();
+        }
+    }
+
+    private void ShowStartScreen()
+    {
+        _game?.QueueFree();
+        _game = null;
+        _world = null;
+        _start = new StartScreen { AirportName = _catalog.Airports["ZKES"] is var a ? $"{a.Icao} {a.Name}" : "" };
+        _start.Chosen += level =>
+        {
+            _start.QueueFree();
+            _start = null;
+            StartGame(level);
+        };
+        AddChild(_start);
+    }
+
+    /// <summary>level 為 null 時用固定情境（除錯與截圖驗證用）。</summary>
+    private void StartGame(TrafficLevel? level)
+    {
+        var pilot = _catalog.Pilot with
+        {
+            ReadbackErrorChance = Number("--readback-error=") ?? _catalog.Pilot.ReadbackErrorChance,
+            SayAgainChance = Number("--say-again=") ?? _catalog.Pilot.SayAgainChance,
+        };
+        int seed = (int?)Number("--seed=") ?? Random.Shared.Next();
+        GD.Print($"seed {seed}");
+        _world = level is { } l
+            ? World.WithTraffic(_catalog, "ZKES", l, seed, pilot)
+            : World.FromScenario(_catalog, Arg("--scenario=") ?? "demo", seed, pilot);
+        _clock.Scale = Number("--sim-speed=") ?? 1;
+        var world = _world;
+
+        var panel = new CommandPanel { World = world };
+        var menu = new CommandMenu { World = world };
+        _radar = new RadarScope { World = world, Panel = panel };
         _radar.AircraftClicked += (callsign, button, at) =>
         {
-            var aircraft = _world.Aircraft.First(a => a.Callsign == callsign);
+            // 雷達回波最多晚 4 秒：飛機可能已經落地離開。
+            if (world.Aircraft.FirstOrDefault(a => a.Callsign == callsign) is not { } aircraft)
+            {
+                return;
+            }
+
             if (button == MouseButton.Left)
             {
-                panel.Open(aircraft);
+                if (aircraft.Phase == FlightPhase.Airborne)
+                {
+                    panel.Open(aircraft);
+                }
             }
             else
             {
@@ -74,16 +126,23 @@ public partial class Main : Node2D
             }
         };
 
-        AddChild(new DisplaySettings { UiScaleOverride = Arg(args, "--ui-scale=") });
-        AddChild(_radar);
-        AddChild(new RadioSubtitles { World = _world });
-        AddChild(panel); // 在雷達之後：先收到輸入，也畫在上層
-        AddChild(menu);
+        _game = new Node2D { Name = "Game" };
+        _game.AddChild(_radar);
+        _game.AddChild(new RadioSubtitles { World = world });
+        _game.AddChild(panel); // 在雷達之後：先收到輸入，也畫在上層
+        _game.AddChild(new Hud { World = world, Clock = _clock, OnQuit = ShowStartScreen }); // 再之後：面板開著時仍可按暫停
+        _game.AddChild(menu);
+        AddChild(_game);
     }
 
     public override void _Process(double delta)
     {
-        _world.Advance(delta * _simSpeed);
+        if (_world is null)
+        {
+            return;
+        }
+
+        _world.Advance(delta * _clock.Scale);
 
         while (_clicks.TryPeek(out var click) && _world.TimeSeconds >= click.At)
         {
@@ -111,6 +170,7 @@ public partial class Main : Node2D
         {
             '@' => Point(target[1..]),
             '~' => center + Point(target[1..]),
+            _ when target.IndexOf('+') is var plus and > 0 => _radar.ScreenPositionOf(target[..plus]) + Point(target[(plus + 1)..]),
             _ => _radar.ScreenPositionOf(target),
         };
         if (logical is not { } p)
@@ -138,9 +198,9 @@ public partial class Main : Node2D
         return new Vector2(parts[0], parts[1]);
     }
 
-    private static double? Number(string[] args, string prefix) =>
-        Arg(args, prefix) is { } s ? double.Parse(s, CultureInfo.InvariantCulture) : null;
+    private double? Number(string prefix) =>
+        Arg(prefix) is { } s ? double.Parse(s, CultureInfo.InvariantCulture) : null;
 
-    private static string? Arg(string[] args, string prefix) =>
-        args.FirstOrDefault(a => a.StartsWith(prefix, StringComparison.Ordinal))?[prefix.Length..];
+    private string? Arg(string prefix) =>
+        _args.FirstOrDefault(a => a.StartsWith(prefix, StringComparison.Ordinal))?[prefix.Length..];
 }

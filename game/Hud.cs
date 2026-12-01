@@ -1,0 +1,186 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using AtcSim.Sim;
+using Godot;
+
+namespace AtcSim.Game;
+
+/// <summary>
+/// 上方資訊列：時間、暫停與倍速、說明、分數與統計；右側列出最近的得分事件。
+/// 得分事件是遊戲回饋，不是管制輔助：它只說發生了什麼，不提示該怎麼做。
+/// </summary>
+public partial class Hud : Node2D
+{
+    public const float BarHeight = 40;
+    private const double FeedSeconds = 12;
+
+    private static readonly Color BarColor = new(0.02f, 0.04f, 0.07f, 0.9f);
+    private static readonly Color Text = new("9fb4c9");
+    private static readonly Color Good = new("8fe39a");
+    private static readonly Color Bad = new("ff7a6b");
+
+    private readonly Font _font = Fonts.Sans;
+    private readonly Font _mono = Fonts.Mono;
+    private readonly List<(UiButton Button, Action OnClick)> _buttons = new();
+    private bool _help;
+
+    public World World { get; init; } = null!;
+    public GameClock Clock { get; init; } = null!;
+
+    /// <summary>結束這一局，回到開始畫面。</summary>
+    public Action? OnQuit { get; init; }
+
+    public override void _Process(double delta) => QueueRedraw();
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (@event is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left or MouseButton.Right } click)
+        {
+            return;
+        }
+
+        if (_help)
+        {
+            _help = false; // 說明視窗開著時，點哪裡都是關閉
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+
+        if (click.Position.Y > BarHeight)
+        {
+            return;
+        }
+
+        if (click.ButtonIndex == MouseButton.Left && _buttons.FirstOrDefault(b => b.Button.Rect.HasPoint(click.Position)) is { OnClick: { } act })
+        {
+            act();
+        }
+
+        GetViewport().SetInputAsHandled();
+    }
+
+    public override void _Draw()
+    {
+        Vector2 size = GetViewportRect().Size;
+        DrawRect(new Rect2(0, 0, size.X, BarHeight), BarColor);
+
+        string name = World.Airport is { } a ? $"{a.Icao} {a.Name}" : "";
+        var t = TimeSpan.FromSeconds(World.TimeSeconds);
+        DrawString(_mono, new Vector2(16, 26), $"{name}   {(int)t.TotalHours:0}:{t.Minutes:00}:{t.Seconds:00}", fontSize: 15, modulate: Text);
+
+        _buttons.Clear();
+        float x = 300;
+        AddButton(ref x, Clock.Scale == 0 ? "繼續" : "暫停", Clock.Scale == 0, () => Clock.Scale = Clock.Scale == 0 ? 1 : 0, 64);
+        foreach (double speed in GameClock.Speeds)
+        {
+            AddButton(ref x, $"{speed:0}×", Clock.Scale == speed, () => Clock.Scale = speed, 44);
+        }
+
+        x += 12;
+        AddButton(ref x, "說明", _help, () => _help = true, 64);
+        if (OnQuit is { } quit)
+        {
+            AddButton(ref x, "結束", false, () => CallDeferred(MethodName.Quit), 64);
+        }
+        foreach (var (button, _) in _buttons)
+        {
+            button.Draw(this, _font, 15);
+        }
+
+        if (Clock.Scale == 0)
+        {
+            DrawString(_font, new Vector2(x + 16, 26), "暫停中", fontSize: 15, modulate: Bad);
+        }
+
+        DrawStats(size);
+        DrawFeed(size);
+        if (_help)
+        {
+            DrawHelp(size);
+        }
+    }
+
+    private void Quit() => OnQuit?.Invoke();
+
+    private void AddButton(ref float x, string label, bool active, Action onClick, float width)
+    {
+        _buttons.Add((new UiButton(new Rect2(x, 6, width, BarHeight - 12), label, active), onClick));
+        x += width + 6;
+    }
+
+    private void DrawStats(Vector2 size)
+    {
+        int Count(SimEventKind k) => World.Events.Count(e => e.Kind == k);
+        string stats = $"落地 {Count(SimEventKind.Landed)}   離場 {Count(SimEventKind.Departed)}   重飛 {Count(SimEventKind.GoAround)}   " +
+            $"失隔 {Count(SimEventKind.LossOfSeparation)}   尾流 {Count(SimEventKind.WakeViolation)}";
+        string score = $"分數 {World.Score}";
+        float scoreWidth = _font.GetStringSize(score, HorizontalAlignment.Left, -1, 17).X;
+        float statsWidth = _font.GetStringSize(stats, HorizontalAlignment.Left, -1, 15).X;
+        DrawString(_font, new Vector2(size.X - 16 - scoreWidth, 27), score, fontSize: 17, modulate: Colors.White);
+        DrawString(_font, new Vector2(size.X - 40 - scoreWidth - statsWidth, 26), stats, fontSize: 15, modulate: Text);
+    }
+
+    private void DrawFeed(Vector2 size)
+    {
+        var recent = World.Events
+            .Where(e => World.TimeSeconds - e.Tick * World.TickSeconds < FeedSeconds)
+            .TakeLast(6)
+            .ToList();
+        float y = BarHeight + 24;
+        foreach (var e in recent)
+        {
+            double age = World.TimeSeconds - e.Tick * World.TickSeconds;
+            int points = Scoring.Points(e);
+            string text = $"{(points > 0 ? "+" : "")}{points}  {Describe(e)}";
+            float w = _font.GetStringSize(text, HorizontalAlignment.Left, -1, 15).X;
+            float alpha = (float)Math.Clamp((FeedSeconds - age) / 3, 0, 1);
+            DrawString(_font, new Vector2(size.X - 16 - w, y), text, fontSize: 15, modulate: (points >= 0 ? Good : Bad) with { A = alpha });
+            y += 22;
+        }
+    }
+
+    public static string Describe(SimEvent e) => e.Kind switch
+    {
+        SimEventKind.Landed => $"{e.Callsign} 落地",
+        SimEventKind.Departed => $"{e.Callsign} 已交給區管",
+        SimEventKind.GoAround => $"{e.Callsign} 重飛：{GoAroundReason(e.Detail)}",
+        SimEventKind.LossOfSeparation => $"失隔 {e.Callsign} / {e.Other}",
+        SimEventKind.WakeViolation => $"尾流間隔不足 {e.Callsign} 跟 {e.Other}（需 {e.Detail}）",
+        SimEventKind.LeftAirspace => $"{e.Callsign} 飛出管制範圍",
+        _ => e.Kind.ToString(),
+    };
+
+    private static string GoAroundReason(string? detail) => detail switch
+    {
+        null => "管制員指示",
+        "no landing clearance" => "沒有落地許可",
+        "runway occupied" => "跑道上有飛機",
+        "unstable approach, too high" => "進場不穩定，太高",
+        "unstable approach, too fast" => "進場不穩定，太快",
+        "unstable approach, not established" => "進場不穩定，沒對準",
+        _ => detail,
+    };
+
+    private void DrawHelp(Vector2 size)
+    {
+        const float width = 900;
+        float height = 120 + (HelpText.Controls.Length + HelpText.Rules.Length) * 26;
+        var rect = new Rect2((size.X - width) / 2, (size.Y - height) / 2, width, height);
+        DrawStyleBox(UiButton.Box(new Color(0.03f, 0.06f, 0.1f, 0.96f), new Color("3a536e"), 12), rect);
+        float y = rect.Position.Y + 40;
+        void Line(string s, Color c, int fontSize = 15)
+        {
+            DrawString(_font, new Vector2(rect.Position.X + 32, y), s, fontSize: fontSize, modulate: c);
+            y += 26;
+        }
+
+        Line("操作", Colors.White, 17);
+        foreach (string s in HelpText.Controls) Line(s, Text);
+        y += 10;
+        Line("規則", Colors.White, 17);
+        foreach (string s in HelpText.Rules) Line(s, Text);
+        y += 4;
+        Line("點任意處關閉", new Color("5f7690"), 13);
+    }
+}

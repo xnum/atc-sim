@@ -14,16 +14,21 @@
 ```bash
 dotnet test atc-sim.slnx          # 跑模擬核心的測試
 dotnet build atc-sim.slnx         # 編譯核心與遊戲
-/Applications/Godot_mono.app/Contents/MacOS/Godot --path game   # 執行遊戲
+dotnet build game/AtcSim.csproj && /Applications/Godot_mono.app/Contents/MacOS/Godot --path game   # 執行遊戲
 ```
+
+直接用 Godot 執行不會重新編譯 C#，改過程式要先 `dotnet build`。執行後在開始畫面選交通量。
 
 用編輯器開啟：Godot 啟動後匯入 `game/project.godot`。
 
 介面大小：遊戲中按 ⌘= 放大、⌘- 縮小、⌘0 還原，設定存在 `~/Library/Application Support/Godot/app_userdata/ATC Sim/settings.cfg`。
 
-除錯用啟動參數（放在 `--` 之後，不是遊戲功能，完整清單見 `game/Main.cs`）：
+除錯用啟動參數（放在 `--` 之後，不是遊戲功能，完整清單見 `game/Main.cs`）。帶了就跳過開始畫面；
+沒指定 `--level` 時用固定的 `demo` 情境：
 
 ```bash
+# 直接開始中等交通量
+/Applications/Godot_mono.app/Contents/MacOS/Godot --path game -- --level=medium
 # 30 倍速執行，在模擬第 240、780 秒截圖後結束
 /Applications/Godot_mono.app/Contents/MacOS/Godot --path game -- --sim-speed=30 --screenshots=240,780 --screenshot-dir=/tmp
 # 暫時以 1.5 倍介面大小執行，不寫回設定檔
