@@ -1,0 +1,155 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using AtcSim.Sim;
+using Godot;
+
+namespace AtcSim.Game;
+
+/// <summary>
+/// 左側的離場進度條：等待點的排隊順序、跑道上的飛機、跑道是否淨空、上一架起飛是誰、多久前。
+/// 地面上的離場飛機不在雷達上，所有跑道指令都從這裡下（點進度條開右鍵選單）。
+/// </summary>
+public partial class StripBay : Node2D
+{
+    private const float Left = 16;
+    private const float Width = 280;
+    private const float StripHeight = 46;
+    private const float Gap = 6;
+
+    private static readonly Color Text = new("c4d4e4");
+    private static readonly Color Dim = new("6f86a0");
+    private static readonly Color StripBg = new(0.05f, 0.09f, 0.14f, 0.9f);
+    private static readonly Color HoverBg = new(0.1f, 0.18f, 0.27f, 0.95f);
+    private static readonly Color Waiting = new("6f86a0");
+    private static readonly Color OnRunway = new("f0c060");
+    private static readonly Color Rolling = new("8fe39a");
+    private static readonly Color Busy = new("ff7a6b");
+
+    private readonly Font _sans = Fonts.Sans;
+    private readonly Font _mono = Fonts.Mono;
+    private readonly Dictionary<string, Rect2> _hitAreas = new();
+    private Vector2 _mouse = new(-1, -1);
+    private (string Callsign, string Type, char Wake, double AtSeconds)? _lastTakeoff;
+
+    public World World { get; init; } = null!;
+
+    /// <summary>點到進度條：呼號、按鍵、點擊位置。</summary>
+    public event Action<string, MouseButton, Vector2>? StripClicked;
+
+    public override void _Process(double delta)
+    {
+        foreach (var a in World.Aircraft.Where(a => a is { IsDeparture: true, Phase: FlightPhase.TakeoffRoll, TakeoffCleared: true }))
+        {
+            if (_lastTakeoff?.Callsign != a.Callsign)
+            {
+                _lastTakeoff = (a.Callsign, a.Type.Icao, a.Type.Wake.ToString()[0], World.TimeSeconds);
+            }
+        }
+
+        QueueRedraw();
+    }
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (@event is InputEventMouseMotion motion)
+        {
+            _mouse = motion.Position;
+            return;
+        }
+
+        if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left or MouseButton.Right } click
+            && _hitAreas.FirstOrDefault(kv => kv.Value.HasPoint(click.Position)).Key is { } callsign)
+        {
+            GetViewport().SetInputAsHandled();
+            StripClicked?.Invoke(callsign, click.ButtonIndex, click.Position);
+        }
+    }
+
+    public override void _Draw()
+    {
+        _hitAreas.Clear();
+        var runway = World.ActiveRunway;
+        if (runway is null)
+        {
+            return;
+        }
+
+        float y = Hud.BarHeight + 28;
+        DrawString(_sans, new Vector2(Left, y), $"離場　跑道 {runway.Id}", fontSize: 16, modulate: Colors.White);
+        y += 24;
+
+        var occupant = World.Aircraft.FirstOrDefault(a => a.OnRunway?.Id == runway.Id);
+        string runwayText = occupant is null ? "跑道淨空" : $"跑道占用：{occupant.Callsign} {PhaseText(occupant)}";
+        DrawString(_sans, new Vector2(Left, y), runwayText, fontSize: 14, modulate: occupant is null ? Rolling : Busy);
+        y += 20;
+
+        if (_lastTakeoff is var (cs, type, wake, at))
+        {
+            var ago = TimeSpan.FromSeconds(World.TimeSeconds - at);
+            DrawString(_sans, new Vector2(Left, y), $"上一架起飛：{cs} {type} {wake}　{(int)ago.TotalMinutes}:{ago.Seconds:00} 前",
+                fontSize: 14, modulate: Dim);
+            y += 20;
+        }
+
+        y += 8;
+        // 跑道上的排最前面，等待點的照排隊順序。
+        var strips = World.Aircraft
+            .Where(a => a.IsDeparture && a.Phase != FlightPhase.Airborne)
+            .OrderBy(a => a.Phase == FlightPhase.Holding)
+            .ToList();
+        if (strips.Count == 0)
+        {
+            DrawString(_sans, new Vector2(Left, y + 18), "沒有等待離場的飛機", fontSize: 14, modulate: Dim);
+        }
+
+        foreach (var a in strips)
+        {
+            DrawStrip(a, new Rect2(Left, y, Width, StripHeight));
+            y += StripHeight + Gap;
+        }
+    }
+
+    private void DrawStrip(Aircraft a, Rect2 rect)
+    {
+        _hitAreas[a.Callsign] = rect;
+        DrawRect(rect, rect.HasPoint(_mouse) ? HoverBg : StripBg);
+        Color status = a.Phase switch
+        {
+            FlightPhase.Holding => Waiting,
+            FlightPhase.TakeoffRoll when a.TakeoffCleared => Rolling,
+            _ => OnRunway,
+        };
+        DrawRect(new Rect2(rect.Position, new Vector2(5, rect.Size.Y)), status);
+
+        float x = rect.Position.X + 14;
+        float line1 = rect.Position.Y + 19;
+        float line2 = rect.Position.Y + 38;
+        DrawString(_mono, new Vector2(x, line1), a.Callsign, fontSize: 15, modulate: Colors.White);
+        DrawString(_mono, new Vector2(x + 88, line1), $"{a.Type.Icao} {a.Type.Wake.ToString()[0]}", fontSize: 13, modulate: Text);
+        DrawString(_mono, new Vector2(x + 160, line1), a.Procedure ?? "", fontSize: 13, modulate: Text);
+
+        DrawString(_sans, new Vector2(x, line2), PhaseText(a), fontSize: 13, modulate: status);
+        if (a.Pilot.Ground is { } ground)
+        {
+            ClearanceText.Draw(this, _sans, 13, World.TimeSeconds, new Vector2(x + 140, line2), ground, GroundText, Text);
+        }
+    }
+
+    private static string GroundText(GroundClearance g) => g switch
+    {
+        GroundClearance.LineUpAndWait => "進跑道等待",
+        GroundClearance.Takeoff => "許可起飛",
+        _ => "取消起飛",
+    };
+
+    private static string PhaseText(Aircraft a) => a.Phase switch
+    {
+        FlightPhase.Holding => "等待點",
+        FlightPhase.LiningUp => "進跑道中",
+        FlightPhase.LinedUp => "跑道上等待",
+        FlightPhase.TakeoffRoll => a.TakeoffCleared ? $"起飛滑跑 {a.IasKt:0}kt" : $"中止起飛 {a.IasKt:0}kt",
+        FlightPhase.Rollout => "落地滑跑",
+        _ => "起飛爬升",
+    };
+}

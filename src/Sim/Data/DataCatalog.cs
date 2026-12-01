@@ -120,6 +120,24 @@ public sealed class DataCatalog
             }
         }
 
+        foreach (var sid in airport.Departures)
+        {
+            if (!airport.Runways.Any(r => r.Id == sid.Runway))
+            {
+                errors.Add($"{airport.Icao} {sid.Name}: unknown runway {sid.Runway}");
+            }
+
+            foreach (var fix in sid.Fixes.Where(f => !fixNames.Contains(f.Fix)))
+            {
+                errors.Add($"{airport.Icao} {sid.Name}: unknown fix {fix.Fix}");
+            }
+
+            if (sid.Fixes.Count == 0 || sid.Fixes[^1].AltFt is null)
+            {
+                errors.Add($"{airport.Icao} {sid.Name}: last fix needs the top altitude");
+            }
+        }
+
         foreach (var star in airport.Stars)
         {
             if (star.Fixes.Count < 2)

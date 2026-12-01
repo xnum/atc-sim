@@ -7,6 +7,18 @@ public enum FlightPhase
 {
     Airborne,
 
+    /// <summary>離場飛機在跑道頭的等待點排隊，雷達上看不到，只在進度條上。</summary>
+    Holding,
+
+    /// <summary>正在滑進跑道（約 20 秒），跑道已被占用。</summary>
+    LiningUp,
+
+    /// <summary>在跑道頭對正跑道等待。</summary>
+    LinedUp,
+
+    /// <summary>起飛滑跑中（或中止起飛減速中）。</summary>
+    TakeoffRoll,
+
     /// <summary>落地後在跑道上減速，減到滑行速度就脫離跑道、離開模擬。</summary>
     Rollout,
 }
@@ -38,6 +50,15 @@ public sealed class Aircraft
     private const double VacateSpeedKt = 30;
     private const double LandingConfigDecelKtPerSec = 1.5;
 
+    /// <summary>起飛：滑進跑道的時間、地面加速率、中止起飛的減速率、之後還能中止的最高速度。</summary>
+    private const double LineUpSeconds = 20;
+    private const double GroundAccelKtPerSec = 4.5; // B738 約 35 秒到 Vr
+    private const double RejectDecelKtPerSec = 4;
+    public const double MaxRejectSpeedKt = 80;
+
+    /// <summary>起飛後這個高度（離地）以下不轉彎，沿跑道航向爬升。</summary>
+    private const double MinTurnHeightFt = 400;
+
     private const double GravityMps2 = 9.80665;
     private const double MpsPerKt = 0.514444;
 
@@ -47,6 +68,7 @@ public sealed class Aircraft
     private int _slowingToIndex = -1;
     private TurnDirection? _forcedTurn;
     private double? _previousGlidepathDelta;
+    private double _lineUpRemainingSec;
 
     public Aircraft(
         string callsign,
@@ -72,6 +94,19 @@ public sealed class Aircraft
         }
     }
 
+    /// <summary>離場飛機：在跑道頭旁的等待點，停在地面。</summary>
+    public static Aircraft Departure(string callsign, AircraftType type, Runway runway, IReadOnlyList<RoutePoint> route, string sid)
+    {
+        var holdingPoint = runway.Threshold.Move(runway.CourseDeg - 90, 0.15);
+        return new Aircraft(callsign, type, holdingPoint, runway.CourseDeg + 90, runway.ElevationFt, 0, route)
+        {
+            Phase = FlightPhase.Holding,
+            IsDeparture = true,
+            DepartureRunway = runway,
+            Procedure = sid,
+        };
+    }
+
     public string Callsign { get; }
     public Pilot Pilot { get; }
     public AircraftType Type { get; }
@@ -94,6 +129,24 @@ public sealed class Aircraft
 
     public FlightPhase Phase { get; private set; } = FlightPhase.Airborne;
 
+    /// <summary>離場飛機：照 SID 爬升，交給區管後就不歸玩家管。</summary>
+    public bool IsDeparture { get; private init; }
+
+    /// <summary>飛機的程序名稱（STAR 或 SID），進度條上顯示。</summary>
+    public string? Procedure { get; init; }
+
+    /// <summary>離場飛機起飛的跑道。</summary>
+    public Runway? DepartureRunway { get; private init; }
+
+    /// <summary>已許可起飛（還沒離地）。</summary>
+    public bool TakeoffCleared { get; private set; }
+
+    /// <summary>離場飛機已交給區管。</summary>
+    public bool HandedOff { get; internal set; }
+
+    /// <summary>程序上的航點都飛過了。</summary>
+    public bool RouteComplete => _nextIndex >= _route.Count;
+
     /// <summary>許可進場的跑道（LOC 已預位）；沒有許可為 null。</summary>
     public Runway? ApproachRunway { get; private set; }
 
@@ -106,7 +159,7 @@ public sealed class Aircraft
     /// <summary>飛行員已收到落地許可。</summary>
     public bool LandingCleared { get; private set; }
 
-    /// <summary>占用中的跑道：落地滑跑中。</summary>
+    /// <summary>占用中的跑道：進跑道、起飛滑跑、剛離地還沒飛過跑道尾或 400 呎、落地滑跑。</summary>
     public Runway? OnRunway { get; private set; }
 
     /// <summary>落地滑跑完成、已脫離跑道，下一步就離開模擬。</summary>
@@ -114,6 +167,9 @@ public sealed class Aircraft
 
     /// <summary>到跑道頭的距離（沿延長線）；沒有許可進場為 null。</summary>
     public double? DistanceToThresholdNm => ApproachRunway is { } r ? Ils.AlongTrackNm(r, Position) : null;
+
+    /// <summary>離場爬升速度。</summary>
+    public double DepartureSpeedKt => Math.Min(SpeedLimitBelow10000Kt, Type.MaxSpeedKt - 20);
 
     /// <summary>截獲 LOC 後、五海浬前，沒有速度指示時飛行員自己飛的速度。</summary>
     public double InitialApproachSpeedKt => Math.Max(Type.MinSpeedKt, Type.ApproachSpeedKt + 30);
@@ -252,12 +308,62 @@ public sealed class Aircraft
         ResetProcedureLatches();
     }
 
-    internal void Step(double dt)
+    /// <summary>進跑道等待。已經在跑道上就只是取消起飛許可前的狀態。</summary>
+    internal void LineUp()
     {
-        if (Phase == FlightPhase.Rollout)
+        if (Phase == FlightPhase.Holding)
         {
-            StepRollout(dt);
-            return;
+            Phase = FlightPhase.LiningUp;
+            _lineUpRemainingSec = LineUpSeconds;
+            OnRunway = DepartureRunway;
+        }
+    }
+
+    /// <summary>許可起飛：還在等待點就先滑進跑道，對正後跑道淨空就開始滑跑。</summary>
+    internal void ClearForTakeoff()
+    {
+        LineUp();
+        TakeoffCleared = true;
+    }
+
+    /// <summary>取消起飛許可。滑跑中就中止起飛（是否還能停由飛行員複誦時判斷）。</summary>
+    internal void CancelTakeoff() => TakeoffCleared = false;
+
+    internal void Step(double dt, Func<Runway, Aircraft, bool>? runwayOccupied = null)
+    {
+        switch (Phase)
+        {
+            case FlightPhase.Rollout:
+                StepRollout(dt);
+                return;
+            case FlightPhase.Holding:
+                return;
+            case FlightPhase.LiningUp:
+                _lineUpRemainingSec -= dt;
+                if (_lineUpRemainingSec <= 0)
+                {
+                    Phase = FlightPhase.LinedUp;
+                    Position = DepartureRunway!.Threshold;
+                    HeadingDeg = DepartureRunway.CourseDeg;
+                }
+
+                return;
+            case FlightPhase.LinedUp:
+                // 飛行員看得到跑道：前面有飛機還沒離開跑道就不會開始滑跑。
+                if (TakeoffCleared && runwayOccupied?.Invoke(DepartureRunway!, this) != true)
+                {
+                    Phase = FlightPhase.TakeoffRoll;
+                }
+
+                return;
+            case FlightPhase.TakeoffRoll:
+                StepTakeoffRoll(dt);
+                return;
+        }
+
+        if (OnRunway is { } rwy0 && (AltitudeFt >= rwy0.ElevationFt + MinTurnHeightFt || Ils.AlongTrackNm(rwy0, Position) < -rwy0.LengthNm))
+        {
+            OnRunway = null;
         }
 
         UpdateApproachCapture();
@@ -270,6 +376,28 @@ public sealed class Aircraft
         {
             Touchdown(rwy);
         }
+    }
+
+    private void StepTakeoffRoll(double dt)
+    {
+        if (TakeoffCleared)
+        {
+            IasKt += GroundAccelKtPerSec * dt;
+            if (IasKt >= Type.RotateSpeedKt)
+            {
+                Phase = FlightPhase.Airborne; // 離地，之後照一般飛行邏輯爬升
+            }
+        }
+        else
+        {
+            IasKt = Math.Max(0, IasKt - RejectDecelKtPerSec * dt);
+            if (IasKt == 0)
+            {
+                Phase = FlightPhase.LinedUp; // 停在跑道上，等新的許可
+            }
+        }
+
+        Position = Position.Move(HeadingDeg, IasKt * dt / 3600.0);
     }
 
     private void Touchdown(Runway rwy)
@@ -345,6 +473,10 @@ public sealed class Aircraft
         else if (AssignedHeadingDeg is { } assigned)
         {
             targetHeading = assigned;
+        }
+        else if (IsDeparture && DepartureRunway is { } dep && AltitudeFt < dep.ElevationFt + MinTurnHeightFt)
+        {
+            targetHeading = dep.CourseDeg;
         }
         else if (_nextIndex < _route.Count)
         {
@@ -438,6 +570,12 @@ public sealed class Aircraft
     /// </summary>
     private double RouteAltitudeTarget()
     {
+        if (IsDeparture)
+        {
+            // 照 SID 爬升到頂高度；程序飛完或被引導時維持目前高度。
+            return AssignedHeadingDeg is null && !RouteComplete ? Math.Max(AltitudeFt, LastRouteAltitude() ?? AltitudeFt) : AltitudeFt;
+        }
+
         if (FindNextConstraint(p => p.AltFt) is not var (constraintAlt, distanceNm, index))
         {
             return LastRouteAltitude() ?? AltitudeFt;
@@ -487,6 +625,11 @@ public sealed class Aircraft
     /// <summary>照程序減速：在通過有速度限制的航點前減到該速度。</summary>
     private double RouteSpeedTarget()
     {
+        if (IsDeparture)
+        {
+            return Math.Max(IasKt, DepartureSpeedKt); // 離場一路加速到 250 節（機型較慢就低一點）
+        }
+
         if (FindNextConstraint(p => p.SpeedKt) is not var (constraintSpeed, distanceNm, index))
         {
             return IasKt;

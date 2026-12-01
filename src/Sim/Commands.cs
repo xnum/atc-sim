@@ -34,6 +34,15 @@ public sealed record ClearedToLand(string Callsign, string Runway) : Command(Cal
 /// <summary>重飛：沿跑道航向爬升到重飛高度。</summary>
 public sealed record GoAround(string Callsign) : Command(Callsign);
 
+/// <summary>進跑道等待。</summary>
+public sealed record LineUpAndWait(string Callsign) : Command(Callsign);
+
+/// <summary>許可起飛。還在等待點就直接滑進跑道起飛。</summary>
+public sealed record ClearedForTakeoff(string Callsign) : Command(Callsign);
+
+/// <summary>取消起飛許可。滑跑速度太快時飛行員會回 Unable。</summary>
+public sealed record CancelTakeoff(string Callsign) : Command(Callsign);
+
 // ── 直接設定自動駕駛，繞過飛行員、立即生效。
 //    給飛行性能測試與飛行員執行指令用，遊戲輸入不應使用。
 

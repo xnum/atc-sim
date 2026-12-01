@@ -9,12 +9,27 @@ namespace AtcSim.Sim;
 internal static class Phraseology
 {
     /// <summary>一句通話的內容，沒說的欄位為 null。</summary>
-    public sealed record Content(LateralClearance? Lateral, double? AltitudeFt, double? SpeedKt, string? Approach, string? Landing);
+    public sealed record Content(
+        LateralClearance? Lateral, double? AltitudeFt, double? SpeedKt, string? Approach, string? Landing, GroundClearance? Ground = null);
 
     public static string Instruction(Aircraft aircraft, Content content)
     {
-        var (lateral, altitudeFt, speedKt, approach, landing) = content;
+        var (lateral, altitudeFt, speedKt, approach, landing, ground) = content;
         var parts = new List<string> { aircraft.Callsign };
+        string rwy = aircraft.DepartureRunway?.Id ?? "";
+        switch (ground)
+        {
+            case GroundClearance.LineUpAndWait:
+                parts.Add($"runway {rwy}, line up and wait");
+                break;
+            case GroundClearance.Takeoff:
+                parts.Add($"runway {rwy}, cleared for takeoff");
+                break;
+            case GroundClearance.CancelTakeoff:
+                parts.Add("hold position, cancel takeoff clearance");
+                break;
+        }
+
         switch (lateral)
         {
             case HeadingClearance h:
@@ -65,8 +80,22 @@ internal static class Phraseology
 
     public static string Readback(Aircraft aircraft, Content content, double? unableSpeedKt)
     {
-        var (lateral, altitudeFt, speedKt, approach, landing) = content;
+        var (lateral, altitudeFt, speedKt, approach, landing, ground) = content;
         var parts = new List<string>();
+        string rwy = aircraft.DepartureRunway?.Id ?? "";
+        switch (ground)
+        {
+            case GroundClearance.LineUpAndWait:
+                parts.Add($"line up and wait runway {rwy}");
+                break;
+            case GroundClearance.Takeoff:
+                parts.Add($"cleared for takeoff runway {rwy}");
+                break;
+            case GroundClearance.CancelTakeoff:
+                parts.Add("holding position");
+                break;
+        }
+
         switch (lateral)
         {
             case HeadingClearance h:

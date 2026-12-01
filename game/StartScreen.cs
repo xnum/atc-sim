@@ -11,9 +11,9 @@ public partial class StartScreen : Node2D
 {
     private static readonly (TrafficLevel Level, string Label, string Detail)[] Levels =
     {
-        (TrafficLevel.Light, "輕", "約 3 分鐘一架到場、4 分鐘一架離場"),
-        (TrafficLevel.Medium, "中", "約 2 分鐘一架到場、3 分鐘一架離場"),
-        (TrafficLevel.Heavy, "重", "約 1.5 分鐘一架到場、2 分鐘一架離場"),
+        (TrafficLevel.Light, "輕", "約 4 分鐘一架到場、5 分鐘一架離場"),
+        (TrafficLevel.Medium, "中", "約 3 分鐘一架到場、3.5 分鐘一架離場"),
+        (TrafficLevel.Heavy, "重", "約 2 分鐘一架到場、2.5 分鐘一架離場（超過單跑道容量）"),
     };
 
     private static readonly Color Text = new("9fb4c9");

@@ -248,15 +248,15 @@ public class ApproachTests
     public void Landing_clearance_is_only_offered_once_cleared_for_the_approach()
     {
         var (world, aircraft) = Setup(OnApproach(14), Rwy.CourseDeg, 3000, 180);
-        Assert.False(SpecialCommands.IsAvailable(aircraft, SpecialCommand.ClearedToLand));
-        Assert.True(SpecialCommands.IsAvailable(aircraft, SpecialCommand.ClearedIlsApproach));
+        Assert.False(SpecialCommands.IsAvailable(world, aircraft, SpecialCommand.ClearedToLand));
+        Assert.True(SpecialCommands.IsAvailable(world, aircraft, SpecialCommand.ClearedIlsApproach));
 
         world.Issue(new ClearedApproach(aircraft.Callsign, "05"));
         world.Advance(1);
 
-        Assert.True(SpecialCommands.IsAvailable(aircraft, SpecialCommand.ClearedToLand));
-        Assert.True(SpecialCommands.IsAvailable(aircraft, SpecialCommand.GoAround));
-        Assert.False(SpecialCommands.IsAvailable(aircraft, SpecialCommand.ClearedIlsApproach));
+        Assert.True(SpecialCommands.IsAvailable(world, aircraft, SpecialCommand.ClearedToLand));
+        Assert.True(SpecialCommands.IsAvailable(world, aircraft, SpecialCommand.GoAround));
+        Assert.False(SpecialCommands.IsAvailable(world, aircraft, SpecialCommand.ClearedIlsApproach));
     }
 
     [Fact]

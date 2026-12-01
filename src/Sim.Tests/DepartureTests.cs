@@ -1,0 +1,235 @@
+using AtcSim.Sim.Data;
+
+namespace AtcSim.Sim.Tests;
+
+public class DepartureTests
+{
+    private static readonly DataCatalog Catalog = DataCatalog.LoadEmbedded();
+    private static readonly AirportData Airport = Catalog.Airports["ZKES"];
+    private static readonly Runway Rwy = Airport.Runways[0];
+    private static readonly Sid Norta = Airport.Departures.First(s => s.Name == "NORTA1D");
+
+    private static Aircraft Departure(string callsign, string type = "B738") =>
+        Aircraft.Departure(callsign, Catalog.AircraftTypes[type], Rwy,
+            Norta.Fixes.Select(f => new RoutePoint(f.Fix, Airport.Fixes.First(x => x.Name == f.Fix).Pos, f.AltFt, f.SpeedKt)).ToList(),
+            Norta.Name);
+
+    private static (World, Aircraft) Setup(string type = "B738")
+    {
+        var world = new World(Airport);
+        var aircraft = Departure("KTR1", type);
+        world.Add(aircraft);
+        return (world, aircraft);
+    }
+
+    /// <summary>每一步跑一次 check，直到條件成立或時間到；回傳經過的秒數（沒成立回傳 -1）。</summary>
+    private static double RunUntil(World world, Func<bool> condition, double maxSeconds)
+    {
+        double start = world.TimeSeconds;
+        while (world.TimeSeconds - start < maxSeconds)
+        {
+            if (condition())
+            {
+                return world.TimeSeconds - start;
+            }
+
+            world.Advance(World.TickSeconds);
+        }
+
+        return -1;
+    }
+
+    [Fact]
+    public void Cleared_for_takeoff_from_the_holding_point_flies_the_sid_and_is_handed_off()
+    {
+        // 完整的離場：滑進跑道、滑跑、離地、跑道航向爬到 400 呎才轉、照 SID 爬升、出 30 海浬交給區管。
+        var (world, aircraft) = Setup();
+        world.Issue(new ClearedForTakeoff("KTR1"));
+
+        Assert.True(RunUntil(world, () => aircraft.Phase == FlightPhase.TakeoffRoll, 60) > 15, "lines up before rolling");
+        Assert.True(RunUntil(world, () => aircraft.Phase == FlightPhase.Airborne, 120) > 0);
+        world.Advance(World.TickSeconds); // 飛行員下一步才發現已離地
+        Assert.Null(world.Aircraft.Single().Pilot.Ground);
+
+        double headingBelowTurnHeight = 0;
+        RunUntil(world, () =>
+        {
+            if (aircraft.AltitudeFt < Rwy.ElevationFt + 350)
+            {
+                headingBelowTurnHeight = Math.Max(headingBelowTurnHeight, Math.Abs(Heading.ShortestDelta(aircraft.HeadingDeg, Rwy.CourseDeg)));
+            }
+
+            return aircraft.HandedOff;
+        }, 900);
+
+        Assert.True(headingBelowTurnHeight < 1, $"turned {headingBelowTurnHeight:F0}° below 400ft");
+        Assert.True(aircraft.HandedOff);
+        Assert.Equal(Norta.Fixes[^1].AltFt!.Value, aircraft.AltitudeFt, 1);
+        Assert.Single(world.Events, e => e is { Kind: SimEventKind.Departed, Callsign: "KTR1" });
+        Assert.Equal(10, world.Score);
+
+        // 交給區管後不在頻道上：指令不生效，飛出範圍也不算管制員的錯。
+        world.Issue(new Transmit("KTR1", HeadingDeg: 180));
+        RunUntil(world, () => !world.Aircraft.Contains(aircraft), 1200);
+        Assert.DoesNotContain(world.Radio, m => m.Text.Contains("180"));
+        Assert.DoesNotContain(world.Events, e => e.Kind == SimEventKind.LeftAirspace);
+    }
+
+    [Fact]
+    public void Line_up_and_wait_holds_on_the_runway_until_cleared()
+    {
+        var (world, aircraft) = Setup();
+        world.Issue(new LineUpAndWait("KTR1"));
+        world.Advance(120);
+
+        Assert.Equal(FlightPhase.LinedUp, aircraft.Phase);
+        Assert.Equal(0, aircraft.IasKt);
+        Assert.Contains(world.Radio, m => m.Text == "Line up and wait runway 05, KTR1");
+        Assert.True(world.IsRunwayOccupied(Rwy));
+
+        world.Issue(new ClearedForTakeoff("KTR1"));
+        Assert.True(RunUntil(world, () => aircraft.Phase == FlightPhase.TakeoffRoll, 5) >= 0, "rolls at once when already lined up");
+    }
+
+    [Fact]
+    public void A_lined_up_aircraft_does_not_roll_until_the_previous_departure_leaves_the_runway()
+    {
+        // 進跑道等待在前一架起飛滑跑的後面：第二架就算拿到起飛許可，也要等前一架離開跑道（400 呎或跑道尾）。
+        var world = new World(Airport);
+        var first = Departure("KTR1");
+        var second = Departure("KTR2");
+        world.Add(first);
+        world.Add(second);
+        world.Issue(new ClearedForTakeoff("KTR1"));
+        RunUntil(world, () => first.Phase == FlightPhase.TakeoffRoll, 60);
+        world.Issue(new ClearedForTakeoff("KTR2"));
+
+        bool rolledWhileOccupied = false;
+        RunUntil(world, () =>
+        {
+            rolledWhileOccupied |= second.Phase == FlightPhase.TakeoffRoll && first.OnRunway is not null;
+            return second.Phase == FlightPhase.Airborne;
+        }, 300);
+
+        Assert.False(rolledWhileOccupied);
+        Assert.Equal(FlightPhase.Airborne, second.Phase);
+    }
+
+    [Fact]
+    public void Cancelling_takeoff_early_stops_on_the_runway()
+    {
+        var (world, aircraft) = Setup();
+        world.Issue(new ClearedForTakeoff("KTR1"));
+        RunUntil(world, () => aircraft.IasKt >= 40, 120);
+        world.Issue(new CancelTakeoff("KTR1"));
+        world.Advance(60);
+
+        Assert.Equal(FlightPhase.LinedUp, aircraft.Phase);
+        Assert.Equal(0, aircraft.IasKt);
+        Assert.Contains(world.Radio, m => m.Text == "Holding position, KTR1");
+    }
+
+    [Fact]
+    public void Cancelling_takeoff_above_80_knots_is_refused_and_the_aircraft_gets_airborne()
+    {
+        // 高速中止起飛比繼續起飛危險，飛行員拒絕；玩家要看得到「沒停下來」。
+        var (world, aircraft) = Setup();
+        world.Issue(new ClearedForTakeoff("KTR1"));
+        RunUntil(world, () => aircraft.IasKt >= 100, 120);
+        world.Issue(new CancelTakeoff("KTR1"));
+        world.Advance(60);
+
+        Assert.Equal(FlightPhase.Airborne, aircraft.Phase);
+        Assert.Contains(world.Radio, m => m.Text == "Unable to stop, continuing takeoff, KTR1");
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(150, false)]
+    public void A_medium_rolling_less_than_two_minutes_after_a_heavy_is_a_wake_violation(double clearAfterSec, bool violation)
+    {
+        // 第二架在 Heavy 滑跑後就進跑道等待；起飛許可在 Heavy 開始滑跑後 clearAfterSec 秒才給。
+        // 馬上給的話，它一等跑道淨空就滑跑，離 Heavy 滑跑不到兩分鐘。
+        var world = new World(Airport);
+        var heavy = Departure("HVY1", "A333");
+        var medium = Departure("MED1", "B738");
+        world.Add(heavy);
+        world.Add(medium);
+        world.Issue(new ClearedForTakeoff("HVY1"));
+        RunUntil(world, () => heavy.Phase == FlightPhase.TakeoffRoll, 60);
+        world.Issue(new LineUpAndWait("MED1"));
+        RunUntil(world, () => false, clearAfterSec);
+        world.Issue(new ClearedForTakeoff("MED1"));
+        RunUntil(world, () => medium.Phase == FlightPhase.Airborne, 300);
+        Assert.Equal(FlightPhase.Airborne, medium.Phase);
+
+        var wake = world.Events.Where(e => e.Kind == SimEventKind.WakeViolation).ToList();
+        Assert.Equal(violation, wake.Count == 1);
+        if (violation)
+        {
+            Assert.Equal(("MED1", "HVY1", "2min"), (wake[0].Callsign, wake[0].Other, wake[0].Detail));
+        }
+    }
+
+    [Fact]
+    public void A_departure_lifting_off_ahead_of_an_arrival_on_short_final_is_not_a_loss_of_separation()
+    {
+        // 短五邊和剛起飛的飛機是塔台的跑道間隔，不套用雷達 3 海浬／1000 呎。
+        var (world, departure) = Setup();
+        world.Issue(new ClearedForTakeoff("KTR1"));
+        RunUntil(world, () => departure.Phase == FlightPhase.TakeoffRoll, 60);
+
+        var arrivalPos = Rwy.Threshold.Move(Rwy.CourseDeg + 180, 4.5);
+        var arrival = new Aircraft("ARR1", Catalog.AircraftTypes["B738"], arrivalPos, Rwy.CourseDeg, Ils.GlidepathFt(Rwy, 4.5), 150);
+        world.Add(arrival);
+        world.Issue(new ClearedApproach("ARR1", "05"));
+        world.Issue(new ClearedToLand("ARR1", "05"));
+        RunUntil(world, () => arrival.Phase == FlightPhase.Rollout, 300);
+
+        Assert.True(Vec2.Distance(departure.Position, arrival.Position) < SeparationMonitor.LateralNm + 3, "test must bring them close");
+        Assert.DoesNotContain(world.Events, e => e.Kind == SimEventKind.LossOfSeparation);
+    }
+
+    [Fact]
+    public void Only_one_aircraft_can_be_told_to_line_up_at_a_time()
+    {
+        var world = new World(Airport);
+        var first = Departure("KTR1");
+        var second = Departure("KTR2");
+        world.Add(first);
+        world.Add(second);
+        Assert.True(SpecialCommands.IsAvailable(world, second, SpecialCommand.LineUpAndWait));
+        Assert.False(SpecialCommands.IsAvailable(world, first, SpecialCommand.CancelTakeoffClearance));
+
+        world.Issue(new LineUpAndWait("KTR1"));
+        world.Advance(1);
+
+        Assert.False(SpecialCommands.IsAvailable(world, second, SpecialCommand.LineUpAndWait));
+        Assert.False(SpecialCommands.IsAvailable(world, second, SpecialCommand.ClearedForTakeoff));
+        Assert.True(SpecialCommands.IsAvailable(world, first, SpecialCommand.ClearedForTakeoff));
+        Assert.False(SpecialCommands.IsAvailable(world, first, SpecialCommand.ClearedIlsApproach));
+    }
+
+    [Fact]
+    public void The_departure_queue_never_grows_past_its_cap_when_nobody_is_cleared()
+    {
+        var world = World.WithTraffic(Catalog, "ZKES", TrafficLevel.Heavy, seed: 4);
+        int most = 0;
+        int departures = 0;
+        var seen = new HashSet<string>();
+        while (world.TimeSeconds < 3600)
+        {
+            world.Advance(5);
+            most = Math.Max(most, world.Aircraft.Count(a => a.Phase == FlightPhase.Holding));
+            foreach (var a in world.Aircraft.Where(a => a.IsDeparture && seen.Add(a.Callsign)))
+            {
+                departures++;
+                Assert.Equal(Rwy.Id, a.DepartureRunway!.Id);
+                Assert.Contains(a.Procedure, Airport.Departures.Select(s => s.Name));
+            }
+        }
+
+        Assert.Equal(TrafficSettings.MaxDepartureQueue, most);
+        Assert.Equal(TrafficSettings.MaxDepartureQueue, departures);
+    }
+}

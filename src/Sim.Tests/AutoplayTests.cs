@@ -21,6 +21,7 @@ public class AutoplayTests(ITestOutputHelper output)
         var world = World.WithTraffic(Catalog, "ZKES", level, seed);
         var bot = new Bot(world);
         var firstSeen = new Dictionary<string, double>();
+        var departures = new HashSet<string>();
 
         while (world.TimeSeconds < 3600)
         {
@@ -29,19 +30,28 @@ public class AutoplayTests(ITestOutputHelper output)
             foreach (var a in world.Aircraft)
             {
                 firstSeen.TryAdd(a.Callsign, world.TimeSeconds);
+                if (a.IsDeparture)
+                {
+                    departures.Add(a.Callsign);
+                }
             }
         }
 
         int Count(SimEventKind k) => world.Events.Count(e => e.Kind == k);
-        output.WriteLine($"{level}: spawned {firstSeen.Count}, landed {Count(SimEventKind.Landed)}, " +
+        int arrivals = firstSeen.Count - departures.Count;
+        output.WriteLine($"{level}: arrivals {arrivals}, landed {Count(SimEventKind.Landed)}, " +
+            $"departures {departures.Count}, departed {Count(SimEventKind.Departed)}, " +
             $"go-arounds {Count(SimEventKind.GoAround)}, LoS {Count(SimEventKind.LossOfSeparation)}, " +
             $"wake {Count(SimEventKind.WakeViolation)}, left {Count(SimEventKind.LeftAirspace)}, score {world.Score}");
+        output.WriteLine("  pending departures: " + string.Join(", ", world.Aircraft.Where(a => a.IsDeparture && !a.HandedOff)
+            .Select(a => $"{a.Callsign} {a.Phase} since {firstSeen[a.Callsign]:F0}s")));
         foreach (var g in world.Events.Where(e => e.Kind == SimEventKind.GoAround).GroupBy(e => e.Detail ?? "ordered"))
         {
             output.WriteLine($"  go-around {g.Key}: {g.Count()}");
         }
 
-        Assert.True(Count(SimEventKind.Landed) >= firstSeen.Count * 0.4, "most arrivals should land");
+        Assert.True(Count(SimEventKind.Landed) >= arrivals * 0.4, "most arrivals should land");
+        Assert.True(Count(SimEventKind.Departed) >= departures.Count * 0.6, "most departures should be handed off");
         Assert.Equal(0, Count(SimEventKind.LeftAirspace));
         // 卡住 = 很久沒落地、也從沒試過進場（沒有重飛紀錄）：被模擬遺忘在空中。
         // 笨管制員排序差，反覆重飛的飛機不算卡住。
@@ -52,16 +62,21 @@ public class AutoplayTests(ITestOutputHelper output)
         Assert.True(stuck.Count == 0, "stuck: " + string.Join(", ", stuck));
     }
 
-    /// <summary>把每架到場飛機引導到 14 海浬的五邊上，30° 切入，許可進場，建立後許可落地。</summary>
+    /// <summary>
+    /// 把每架到場飛機引導到 14 海浬的五邊上，30° 切入，許可進場，建立後許可落地。
+    /// 離場：五邊 4 海浬內沒有到場、離上一架起飛許可超過兩分鐘（尾流），就許可隊首起飛，之後讓它自己飛 SID。
+    /// </summary>
     private sealed class Bot(World world)
     {
         private readonly Runway _rwy = world.ActiveRunway!;
+        private double _lastTakeoffClearance = double.NegativeInfinity;
 
         private Vec2 Gate => _rwy.Threshold.Move(_rwy.CourseDeg + 180, 14);
 
         public void Act()
         {
-            foreach (var a in world.Aircraft.Where(a => a.Phase == FlightPhase.Airborne).ToList())
+            ReleaseDeparture();
+            foreach (var a in world.Aircraft.Where(a => a.Phase == FlightPhase.Airborne && !a.IsDeparture).ToList())
             {
                 if (a.Pilot.Approach is null or { Phase: ClearancePhase.SayAgain })
                 {
@@ -81,6 +96,24 @@ public class AutoplayTests(ITestOutputHelper output)
                 {
                     world.Issue(new ClearedToLand(a.Callsign, _rwy.Id));
                 }
+            }
+        }
+
+        private void ReleaseDeparture()
+        {
+            if (world.TimeSeconds - _lastTakeoffClearance < World.DepartureWakeSec
+                || world.Aircraft.FirstOrDefault(a => a.Phase == FlightPhase.Holding) is not { } next
+                || !SpecialCommands.IsAvailable(world, next, SpecialCommand.ClearedForTakeoff))
+            {
+                return;
+            }
+
+            bool arrivalClose = world.Aircraft.Any(a => a.OnRunway is not null
+                || (a.LocalizerCaptured && Ils.AlongTrackNm(_rwy, a.Position) < 4));
+            if (!arrivalClose)
+            {
+                world.Issue(new ClearedForTakeoff(next.Callsign));
+                _lastTakeoffClearance = world.TimeSeconds;
             }
         }
 

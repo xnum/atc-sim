@@ -70,7 +70,7 @@ public partial class CommandMenu : PopupMenu
         IdPressed += id =>
         {
             // 選單開著時模擬照跑，打開時能用的項目現在不一定還能用。
-            if (_target is null || !World.Aircraft.Contains(_target) || !SpecialCommands.IsAvailable(_target, (SpecialCommand)id))
+            if (_target is null || !World.Aircraft.Contains(_target) || !SpecialCommands.IsAvailable(World, _target, (SpecialCommand)id))
             {
                 return;
             }
@@ -83,6 +83,9 @@ public partial class CommandMenu : PopupMenu
                 SpecialCommand.ClearedIlsApproach => new ClearedApproach(cs, World.ActiveRunway!.Id),
                 SpecialCommand.ClearedToLand => new ClearedToLand(cs, runway),
                 SpecialCommand.GoAround => new GoAround(cs),
+                SpecialCommand.LineUpAndWait => new LineUpAndWait(cs),
+                SpecialCommand.ClearedForTakeoff => new ClearedForTakeoff(cs),
+                SpecialCommand.CancelTakeoffClearance => new CancelTakeoff(cs),
                 _ => null,
             };
             if (command is not null)
@@ -99,7 +102,7 @@ public partial class CommandMenu : PopupMenu
         SetItemAsSeparator(0, true);
         foreach (var command in SpecialCommands.MenuOrder)
         {
-            SetItemDisabled(GetItemIndex((int)command), !SpecialCommands.IsAvailable(aircraft, command));
+            SetItemDisabled(GetItemIndex((int)command), !SpecialCommands.IsAvailable(World, aircraft, command));
         }
 
         Popup(new Rect2I((Vector2I)at, Vector2I.Zero));

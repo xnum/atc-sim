@@ -13,6 +13,12 @@ public sealed class World
     /// <summary>飛出這個距離（以機場為中心）就離開模擬範圍。</summary>
     public const double RemovalRangeNm = 60;
 
+    /// <summary>離場飛機飛完 SID，或離機場超過這個距離，就交給區管。</summary>
+    public const double HandoffRangeNm = 30;
+
+    /// <summary>Heavy 起飛後，後面的 Medium / Light 要等這麼久才能開始滑跑（ICAO 起飛尾流間隔）。</summary>
+    public const double DepartureWakeSec = 120;
+
     // 吸收浮點累加誤差：1/60 秒累加 600 次會略小於 10 秒，不能因此少走一步。
     private const double Epsilon = 1e-9;
 
@@ -25,6 +31,7 @@ public sealed class World
     private readonly PilotEnvironment _pilotEnv;
     private readonly TrafficGenerator? _traffic;
     private double _accumulator;
+    private (long Tick, Aircraft Aircraft)? _lastTakeoff;
 
     /// <summary>沒給飛行員參數時，飛行員立即複誦、立即執行、永遠正確。</summary>
     public World(AirportData? airport = null, PilotModel? pilot = null, int seed = 0)
@@ -64,7 +71,7 @@ public sealed class World
     /// <summary>使用中的跑道。目前只有一條。</summary>
     public Runway? ActiveRunway => Airport?.Runways.FirstOrDefault();
 
-    /// <summary>跑道上有沒有別的飛機（落地滑跑中）。</summary>
+    /// <summary>跑道上有沒有別的飛機（落地滑跑、進跑道、起飛滑跑中）。</summary>
     public bool IsRunwayOccupied(Runway runway, Aircraft? except = null) =>
         _aircraft.Any(a => a != except && a.OnRunway?.Id == runway.Id);
 
@@ -142,7 +149,12 @@ public sealed class World
 
         foreach (var aircraft in _aircraft)
         {
-            aircraft.Step(TickSeconds);
+            var before = aircraft.Phase;
+            aircraft.Step(TickSeconds, (rwy, a) => IsRunwayOccupied(rwy, a));
+            if (before == FlightPhase.LinedUp && aircraft.Phase == FlightPhase.TakeoffRoll)
+            {
+                CheckDepartureWake(aircraft);
+            }
         }
 
         foreach (var aircraft in _aircraft)
@@ -151,9 +163,15 @@ public sealed class World
             {
                 _events.Add(new SimEvent(Tick, SimEventKind.Landed, aircraft.Callsign));
             }
-            else if (aircraft.Position.Length > RemovalRangeNm)
+            else if (aircraft.Position.Length > RemovalRangeNm && !aircraft.HandedOff)
             {
                 _events.Add(new SimEvent(Tick, SimEventKind.LeftAirspace, aircraft.Callsign));
+            }
+            else if (aircraft is { IsDeparture: true, HandedOff: false, Phase: FlightPhase.Airborne }
+                && (aircraft.RouteComplete || aircraft.Position.Length > HandoffRangeNm))
+            {
+                aircraft.HandedOff = true; // 交給區管後就不在我們的頻道上，指令不再生效
+                _events.Add(new SimEvent(Tick, SimEventKind.Departed, aircraft.Callsign));
             }
         }
 
@@ -162,17 +180,32 @@ public sealed class World
         Tick++;
     }
 
+    /// <summary>開始起飛滑跑時，前一架起飛的是 Heavy、這架是 Medium / Light，且不到兩分鐘，就是尾流間隔不足。</summary>
+    private void CheckDepartureWake(Aircraft aircraft)
+    {
+        if (_lastTakeoff is var (tick, leader) && leader != aircraft
+            && leader.Type.Wake == WakeCategory.Heavy && aircraft.Type.Wake != WakeCategory.Heavy
+            && (Tick - tick) * TickSeconds < DepartureWakeSec)
+        {
+            _events.Add(new SimEvent(Tick, SimEventKind.WakeViolation, aircraft.Callsign, leader.Callsign, "2min"));
+        }
+
+        _lastTakeoff = (Tick, aircraft);
+    }
+
     private void Apply(Command command)
     {
         // 畫面看到的是最多 4 秒前的雷達回波，玩家可能點到剛落地或剛離開的飛機：安靜略過。
-        if (_aircraft.Find(a => a.Callsign == command.Callsign) is not { } aircraft)
+        // 已交給區管的飛機不在頻道上，也一樣略過。
+        if (_aircraft.Find(a => a.Callsign == command.Callsign) is not { HandedOff: false } aircraft)
         {
             return;
         }
 
         switch (command)
         {
-            case Transmit or ProceedDirect or ResumeOwnNavigation or ClearedApproach or ClearedToLand or GoAround:
+            case Transmit or ProceedDirect or ResumeOwnNavigation or ClearedApproach or ClearedToLand or GoAround
+                or LineUpAndWait or ClearedForTakeoff or CancelTakeoff:
                 aircraft.Pilot.Receive(command, Tick, _pilotEnv);
                 break;
             case AssignHeading c:

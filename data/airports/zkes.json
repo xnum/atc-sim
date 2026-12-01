@@ -19,7 +19,10 @@
     { "name": "MIRRA", "pos": { "x": -14, "y": 4 } },
     { "name": "VOLKA", "pos": { "x": 22, "y": -32 } },
     { "name": "BRISK", "pos": { "x": 12, "y": -22 } },
-    { "name": "TALON", "pos": { "x": 3, "y": -14 } }
+    { "name": "TALON", "pos": { "x": 3, "y": -14 } },
+    { "name": "KEWIN", "pos": { "x": 6, "y": 7 } },
+    { "name": "NORTA", "pos": { "x": 14, "y": 36 } },
+    { "name": "ESKER", "pos": { "x": 38, "y": 4 } }
   ],
   "stars": [
     {
@@ -44,6 +47,24 @@
         { "fix": "VOLKA", "altFt": 11000, "speedKt": 250 },
         { "fix": "BRISK", "altFt": 8000 },
         { "fix": "TALON", "altFt": 6000, "speedKt": 210 }
+      ]
+    }
+  ],
+  "sids": [
+    {
+      "name": "NORTA1D",
+      "runway": "05",
+      "fixes": [
+        { "fix": "KEWIN" },
+        { "fix": "NORTA", "altFt": 7000 }
+      ]
+    },
+    {
+      "name": "ESKER1D",
+      "runway": "05",
+      "fixes": [
+        { "fix": "KEWIN" },
+        { "fix": "ESKER", "altFt": 7000 }
       ]
     }
   ],

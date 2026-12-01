@@ -50,13 +50,20 @@ public sealed record StarFix(string Fix, double? AltFt = null, double? SpeedKt =
 
 public sealed record Star(string Name, IReadOnlyList<StarFix> Fixes);
 
+/// <summary>離場程序：從跑道起飛後依序飛過的航點。高度是「爬升到」，最後一點的高度是程序的頂高度。</summary>
+public sealed record Sid(string Name, string Runway, IReadOnlyList<StarFix> Fixes);
+
 public sealed record AirportData(
     string Icao,
     string Name,
     IReadOnlyList<Runway> Runways,
     IReadOnlyList<Fix> Fixes,
     IReadOnlyList<Star> Stars,
-    IReadOnlyList<Vec2> Coastline);
+    IReadOnlyList<Vec2> Coastline,
+    IReadOnlyList<Sid>? Sids = null)
+{
+    public IReadOnlyList<Sid> Departures => Sids ?? Array.Empty<Sid>();
+}
 
 public sealed record Spawn(double AtSec, string Callsign, string Type, string Star);
 

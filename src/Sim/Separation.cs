@@ -69,7 +69,9 @@ public sealed class SeparationMonitor
                 double horizontal = Vec2.Distance(a.Position, b.Position);
                 double vertical = Math.Abs(Reported(a.AltitudeFt) - Reported(b.AltitudeFt));
 
-                bool lost = horizontal < LateralNm && vertical < VerticalFt;
+                // 兩架都在跑道附近（短五邊、剛起飛）時是塔台的跑道間隔，不用雷達隔離；尾流照算。
+                bool runwayEnvironment = InRunwayEnvironment(a) && InRunwayEnvironment(b);
+                bool lost = !runwayEnvironment && horizontal < LateralNm && vertical < VerticalFt;
                 if (lost && _conflicts.Add(pair))
                 {
                     report(new SimEvent(tick, SimEventKind.LossOfSeparation, pair.A, pair.B));
@@ -81,7 +83,7 @@ public sealed class SeparationMonitor
 
                 UpdateWake(tick, a, b, pair, horizontal, report);
 
-                if (lost || PredictsConflict(a, b))
+                if (lost || (!runwayEnvironment && PredictsConflict(a, b)))
                 {
                     _stca.Add(pair);
                 }
@@ -117,6 +119,17 @@ public sealed class SeparationMonitor
             _wake.Remove(pair);
         }
     }
+
+    /// <summary>短五邊（已截獲 LOC、4 海浬內）或剛起飛（離地 1500 呎內、離跑道頭 5 海浬內）。</summary>
+    public const double FinalEnvironmentNm = 4;
+    public const double DepartureEnvironmentNm = 5;
+    public const double DepartureEnvironmentFt = 1500;
+
+    private static bool InRunwayEnvironment(Aircraft a) =>
+        (a.LocalizerCaptured && a.ApproachRunway is { } arr && Ils.AlongTrackNm(arr, a.Position) < FinalEnvironmentNm)
+        || (a.IsDeparture && a.DepartureRunway is { } dep
+            && a.AltitudeFt < dep.ElevationFt + DepartureEnvironmentFt
+            && Vec2.Distance(a.Position, dep.Threshold) < DepartureEnvironmentNm);
 
     /// <summary>直線外推位置；高度照目前升降率外推，但停在許可高度，不會預測穿過去。</summary>
     private static bool PredictsConflict(Aircraft a, Aircraft b)

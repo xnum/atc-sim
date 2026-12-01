@@ -28,7 +28,6 @@ public partial class RadarScope : Node2D
     private static readonly Color LabelColor = new("c4f0c9");
     private static readonly Color Hud = new("7d93ab");
     private static readonly Color DraftColor = new("5fd4f4");
-    private static readonly Color UnableColor = new("ff5a5a");
     private static readonly Color AlertColor = new("ff4d4d");
     private static readonly Color MeasureColor = new("e8d27a");
 
@@ -188,7 +187,8 @@ public partial class RadarScope : Node2D
     private void Sweep()
     {
         var alive = new HashSet<string>();
-        foreach (var a in World.Aircraft)
+        // 等待點上排隊的離場飛機擠在同一點，只在進度條上顯示。
+        foreach (var a in World.Aircraft.Where(a => a.Phase != FlightPhase.Holding))
         {
             alive.Add(a.Callsign);
             if (!_returns.TryGetValue(a.Callsign, out var history))
@@ -230,6 +230,23 @@ public partial class RadarScope : Node2D
         foreach (var star in airport.Stars)
         {
             DrawPolyline(star.Fixes.Select(f => ToScreen(fixes[f.Fix])).ToArray(), RouteColor, 1f, true);
+        }
+
+        // SID 用虛線，從跑道尾畫起，和到場程序分得出來。
+        foreach (var sid in airport.Departures)
+        {
+            if (airport.Runways.FirstOrDefault(r => r.Id == sid.Runway) is not { } dep)
+            {
+                continue;
+            }
+
+            Vector2 from = ToScreen(dep.End);
+            foreach (var f in sid.Fixes)
+            {
+                Vector2 to = ToScreen(fixes[f.Fix]);
+                DrawDashedLine(from, to, RouteColor, 1f, 6f);
+                from = to;
+            }
         }
 
         foreach (var fix in airport.Fixes)
@@ -326,43 +343,12 @@ public partial class RadarScope : Node2D
     private const int FontSize = 12;
     private const float LineHeight = 14;
 
-    private float DrawText(Vector2 at, string text, Color color, bool hollow = false)
-    {
-        if (hollow)
-        {
-            DrawStringOutline(_font, at, text, fontSize: FontSize, size: 2, modulate: color);
-            DrawString(_font, at, text, fontSize: FontSize, modulate: new Color("0a1422"));
-        }
-        else
-        {
-            DrawString(_font, at, text, fontSize: FontSize, modulate: color);
-        }
+    private float DrawText(Vector2 at, string text, Color color) =>
+        ClearanceText.Draw(this, _font, FontSize, at, text, color);
 
-        return _font.GetStringSize(text, HorizontalAlignment.Left, -1, FontSize).X;
-    }
-
-    /// <summary>
-    /// 空心 = 說了、還沒複誦；實心 = 飛行員複誦的值（可能和說的不同，看起來就是跳了一下）。
-    /// Unable 抖動變紅、Say again 淡出，之後退回上一個已確認的值。
-    /// </summary>
     private float DrawClearance<T>(Vector2 at, Clearance<T> c, Func<T, string> format)
-        where T : notnull
-    {
-        double age = World.TimeSeconds - c.PhaseTick * World.TickSeconds;
-        switch (c.Phase)
-        {
-            case ClearancePhase.Sent:
-                return DrawText(at, format(c.Commanded), _labelColor, hollow: true);
-            case ClearancePhase.ReadBack or ClearancePhase.Executing:
-                return DrawText(at, format(c.ReadBack), age < 1 ? Colors.White : _labelColor);
-            case ClearancePhase.Unable when age < 2:
-                return DrawText(at + new Vector2(3 * MathF.Sin((float)age * 40), 0), format(c.Commanded), UnableColor);
-            case ClearancePhase.SayAgain when age < 1.5:
-                return DrawText(at, format(c.Commanded), _labelColor with { A = (float)(1 - age / 1.5) }, hollow: true);
-            default:
-                return c.Previous is { } p ? DrawClearance(at, p, format) : 0;
-        }
-    }
+        where T : notnull =>
+        ClearanceText.Draw(this, _font, FontSize, World.TimeSeconds, at, c, format, _labelColor);
 
     private static string LateralText(LateralClearance l) => l switch
     {

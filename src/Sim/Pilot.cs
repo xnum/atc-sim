@@ -55,6 +55,9 @@ public sealed record Clearance<T>(T Commanded, T ReadBack, ClearancePhase Phase,
     internal int TransmissionId { get; init; }
 }
 
+/// <summary>塔台給離場飛機的跑道許可。</summary>
+public enum GroundClearance { LineUpAndWait, Takeoff, CancelTakeoff }
+
 public enum Speaker { Controller, Pilot }
 
 public sealed record RadioMessage(long Tick, string Callsign, Speaker Speaker, string Text);
@@ -93,6 +96,9 @@ public sealed class Pilot
     /// <summary>許可落地的跑道。</summary>
     public Clearance<string>? Landing { get; private set; }
 
+    /// <summary>離場飛機的跑道許可（進跑道等待、起飛、取消起飛）。離地後清除。</summary>
+    public Clearance<GroundClearance>? Ground { get; private set; }
+
     /// <summary>飛行員最近一次開口的時間（步數），畫面用來做飛機脈衝。</summary>
     public long? LastTransmissionTick { get; private set; }
 
@@ -114,6 +120,7 @@ public sealed class Pilot
         double? speed = null;
         string? approach = null;
         string? landing = null;
+        GroundClearance? ground = null;
         switch (command)
         {
             case Transmit c:
@@ -144,10 +151,19 @@ public sealed class Pilot
             case GoAround:
                 lateral = new GoAroundClearance(_aircraft.ApproachRunway?.Id ?? Approach?.Commanded ?? env.Runway(null)!.Id);
                 break;
+            case LineUpAndWait:
+                ground = GroundClearance.LineUpAndWait;
+                break;
+            case ClearedForTakeoff:
+                ground = GroundClearance.Takeoff;
+                break;
+            case CancelTakeoff:
+                ground = GroundClearance.CancelTakeoff;
+                break;
         }
 
         env.Radio(new RadioMessage(tick, callsign, Speaker.Controller,
-            Phraseology.Instruction(_aircraft, new(lateral, altitude, speed, approach, landing))));
+            Phraseology.Instruction(_aircraft, new(lateral, altitude, speed, approach, landing, ground))));
 
         if (lateral is not null)
         {
@@ -180,6 +196,12 @@ public sealed class Pilot
         {
             Landing = Supersede(Landing, landing, tick, id);
             t.Landing = landing;
+        }
+
+        if (ground is { } g)
+        {
+            Ground = Supersede(Ground, g, tick, id);
+            t.Ground = g;
         }
 
         if (!t.SayAgain && rng.NextDouble() < model.ReadbackErrorChance)
@@ -219,6 +241,11 @@ public sealed class Pilot
     private void MonitorApproach(long tick, PilotEnvironment env)
     {
         var a = _aircraft;
+        if (a.Phase == FlightPhase.Airborne && Ground is { Phase: ClearancePhase.Executing })
+        {
+            Ground = null; // 離地了，跑道許可不再需要顯示
+        }
+
         if (a.Phase != FlightPhase.Airborne || a.ApproachRunway is not { } rwy || !a.LocalizerCaptured)
         {
             return;
@@ -298,7 +325,8 @@ public sealed class Pilot
         bool ownsSpeed = Speed?.TransmissionId == t.Id;
         bool ownsApproach = Approach?.TransmissionId == t.Id;
         bool ownsLanding = Landing?.TransmissionId == t.Id;
-        if (!ownsLateral && !ownsAltitude && !ownsSpeed && !ownsApproach && !ownsLanding)
+        bool ownsGround = Ground?.TransmissionId == t.Id;
+        if (!ownsLateral && !ownsAltitude && !ownsSpeed && !ownsApproach && !ownsLanding && !ownsGround)
         {
             return; // 整句都被後來的通話取代，飛行員只回最新的那句。
         }
@@ -310,6 +338,7 @@ public sealed class Pilot
             if (ownsSpeed) Speed = Speed! with { Phase = ClearancePhase.SayAgain, PhaseTick = tick };
             if (ownsApproach) Approach = Approach! with { Phase = ClearancePhase.SayAgain, PhaseTick = tick };
             if (ownsLanding) Landing = Landing! with { Phase = ClearancePhase.SayAgain, PhaseTick = tick };
+            if (ownsGround) Ground = Ground! with { Phase = ClearancePhase.SayAgain, PhaseTick = tick };
             Say(radio, tick, Phraseology.SayAgain(_aircraft));
             return;
         }
@@ -331,8 +360,19 @@ public sealed class Pilot
         if (ownsApproach) Approach = Approach! with { Phase = ClearancePhase.ReadBack, PhaseTick = tick };
         if (ownsLanding) Landing = Landing! with { Phase = ClearancePhase.ReadBack, PhaseTick = tick };
 
-        Say(radio, tick, Phraseology.Readback(_aircraft,
-            new(lateral, altitude, speed, ownsApproach ? t.Approach : null, ownsLanding ? t.Landing : null), unableSpeed));
+        // 滑跑速度太快，停不下來：取消起飛許可回 Unable，繼續起飛。
+        bool cannotStop = ownsGround && t.Ground == GroundClearance.CancelTakeoff
+            && _aircraft.Phase == FlightPhase.TakeoffRoll && _aircraft.IasKt >= Aircraft.MaxRejectSpeedKt;
+        if (ownsGround)
+        {
+            Ground = Ground! with { Phase = cannotStop ? ClearancePhase.Unable : ClearancePhase.ReadBack, PhaseTick = tick };
+        }
+
+        Say(radio, tick, cannotStop
+            ? $"Unable to stop, continuing takeoff, {_aircraft.Callsign}"
+            : Phraseology.Readback(_aircraft,
+                new(lateral, altitude, speed, ownsApproach ? t.Approach : null, ownsLanding ? t.Landing : null, ownsGround ? t.Ground : null),
+                unableSpeed));
     }
 
     private void Execute(PendingTransmission t, long tick, PilotEnvironment env)
@@ -343,6 +383,24 @@ public sealed class Pilot
             _aircraft.ClearForApproach(approachRunway);
             _gateChecked = false;
             Approach = app with { Phase = ClearancePhase.Executing, PhaseTick = tick };
+        }
+
+        if (Ground is { TransmissionId: var rid, Phase: ClearancePhase.ReadBack } gnd && rid == t.Id)
+        {
+            switch (gnd.ReadBack)
+            {
+                case GroundClearance.LineUpAndWait:
+                    _aircraft.LineUp();
+                    break;
+                case GroundClearance.Takeoff:
+                    _aircraft.ClearForTakeoff();
+                    break;
+                case GroundClearance.CancelTakeoff:
+                    _aircraft.CancelTakeoff();
+                    break;
+            }
+
+            Ground = gnd with { Phase = ClearancePhase.Executing, PhaseTick = tick };
         }
 
         if (Landing is { TransmissionId: var gid, Phase: ClearancePhase.ReadBack } land && gid == t.Id)
@@ -505,5 +563,6 @@ public sealed class Pilot
         public double? SpeedReadBack { get; set; }
         public string? Approach { get; set; }
         public string? Landing { get; set; }
+        public GroundClearance? Ground { get; set; }
     }
 }

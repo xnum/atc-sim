@@ -121,7 +121,7 @@ public class RouteTests
         world.Issue(new AssignHeading(aircraft.Callsign, 300));
         world.Advance(60);
         double altitudeWhenResumed = aircraft.AltitudeFt;
-        Assert.True(SpecialCommands.IsAvailable(aircraft, SpecialCommand.ResumeOwnNavigation));
+        Assert.True(SpecialCommands.IsAvailable(world, aircraft, SpecialCommand.ResumeOwnNavigation));
 
         world.Issue(new ResumeOwnNavigation(aircraft.Callsign));
         world.Advance(World.TickSeconds);
@@ -138,8 +138,9 @@ public class RouteTests
     {
         // 選單上停用的意思是「說不出口」：飛機本來就在程序上，沒有東西可恢復。
         var aircraft = OnRoute();
+        var world = WorldWith(aircraft);
 
-        Assert.False(SpecialCommands.IsAvailable(aircraft, SpecialCommand.ResumeOwnNavigation));
-        Assert.True(SpecialCommands.IsAvailable(aircraft, SpecialCommand.ProceedDirect));
+        Assert.False(SpecialCommands.IsAvailable(world, aircraft, SpecialCommand.ResumeOwnNavigation));
+        Assert.True(SpecialCommands.IsAvailable(world, aircraft, SpecialCommand.ProceedDirect));
     }
 }
