@@ -1,0 +1,26 @@
+[
+  {
+    "icao": "B738",
+    "wake": "Medium",
+    "climbFpm": 2200,
+    "descentFpm": 2000,
+    "accelKtPerSec": 1.5,
+    "decelKtPerSec": 1.0
+  },
+  {
+    "icao": "A333",
+    "wake": "Heavy",
+    "climbFpm": 1800,
+    "descentFpm": 1800,
+    "accelKtPerSec": 1.2,
+    "decelKtPerSec": 0.8
+  },
+  {
+    "icao": "AT72",
+    "wake": "Medium",
+    "climbFpm": 1400,
+    "descentFpm": 1500,
+    "accelKtPerSec": 1.0,
+    "decelKtPerSec": 1.0
+  }
+]

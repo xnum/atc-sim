@@ -1,3 +1,5 @@
+using AtcSim.Sim.Data;
+
 namespace AtcSim.Sim;
 
 /// <summary>
@@ -8,15 +10,49 @@ public sealed class World
 {
     public const double TickSeconds = 0.25;
 
+    /// <summary>飛出這個距離（以機場為中心）就離開模擬範圍。</summary>
+    public const double RemovalRangeNm = 60;
+
     // 吸收浮點累加誤差：1/60 秒累加 600 次會略小於 10 秒，不能因此少走一步。
     private const double Epsilon = 1e-9;
 
     private readonly List<Aircraft> _aircraft = new();
     private readonly Queue<Command> _pending = new();
+    private readonly Queue<ScheduledSpawn> _spawns;
     private double _accumulator;
 
+    public World(AirportData? airport = null)
+        : this(airport, Array.Empty<ScheduledSpawn>())
+    {
+    }
+
+    private World(AirportData? airport, IEnumerable<ScheduledSpawn> spawns)
+    {
+        Airport = airport;
+        _spawns = new Queue<ScheduledSpawn>(spawns.OrderBy(s => s.Tick));
+    }
+
+    public AirportData? Airport { get; }
     public long Tick { get; private set; }
+    public double TimeSeconds => Tick * TickSeconds;
     public IReadOnlyList<Aircraft> Aircraft => _aircraft;
+
+    /// <summary>依情境建立世界：飛機會在指定時間出現在到場程序的第一個航點。</summary>
+    public static World FromScenario(DataCatalog catalog, string scenarioName)
+    {
+        var scenario = catalog.Scenarios[scenarioName];
+        var airport = catalog.Airports[scenario.Airport];
+        var fixes = airport.Fixes.ToDictionary(f => f.Name, f => f.Pos);
+        var stars = airport.Stars.ToDictionary(s => s.Name);
+
+        var spawns = scenario.Spawns.Select(s => new ScheduledSpawn(
+            (long)Math.Round(s.AtSec / TickSeconds),
+            s.Callsign,
+            catalog.AircraftTypes[s.Type],
+            stars[s.Star].Fixes.Select(f => new RoutePoint(f.Fix, fixes[f.Fix], f.AltFt, f.SpeedKt)).ToList()));
+
+        return new World(airport, spawns);
+    }
 
     public void Add(Aircraft aircraft) => _aircraft.Add(aircraft);
 
@@ -35,6 +71,12 @@ public sealed class World
 
     private void Step()
     {
+        while (_spawns.TryPeek(out var spawn) && spawn.Tick <= Tick)
+        {
+            _spawns.Dequeue();
+            _aircraft.Add(spawn.Create());
+        }
+
         while (_pending.TryDequeue(out var command))
         {
             Apply(command);
@@ -45,6 +87,7 @@ public sealed class World
             aircraft.Step(TickSeconds);
         }
 
+        _aircraft.RemoveAll(a => a.Position.Length > RemovalRangeNm);
         Tick++;
     }
 
@@ -58,8 +101,30 @@ public sealed class World
             case AssignHeading c:
                 aircraft.AssignHeading(c.HeadingDeg);
                 break;
+            case AssignAltitude c:
+                aircraft.AssignAltitude(c.AltitudeFt);
+                break;
+            case AssignSpeed c:
+                aircraft.AssignSpeed(c.SpeedKt);
+                break;
             default:
                 throw new NotSupportedException($"Unhandled command {command.GetType().Name}");
+        }
+    }
+
+    private sealed record ScheduledSpawn(long Tick, string Callsign, AircraftType Type, IReadOnlyList<RoutePoint> Route)
+    {
+        public Aircraft Create()
+        {
+            var entry = Route[0];
+            return new Aircraft(
+                Callsign,
+                Type,
+                entry.Pos,
+                entry.Pos.BearingTo(Route[1].Pos),
+                entry.AltFt!.Value,
+                entry.SpeedKt!.Value,
+                Route);
         }
     }
 }

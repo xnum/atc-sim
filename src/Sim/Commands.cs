@@ -4,3 +4,7 @@ namespace AtcSim.Sim;
 public abstract record Command(string Callsign);
 
 public sealed record AssignHeading(string Callsign, double HeadingDeg) : Command(Callsign);
+
+public sealed record AssignAltitude(string Callsign, double AltitudeFt) : Command(Callsign);
+
+public sealed record AssignSpeed(string Callsign, double SpeedKt) : Command(Callsign);

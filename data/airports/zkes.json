@@ -1,0 +1,59 @@
+{
+  "icao": "ZKES",
+  "name": "Kestrel",
+  "runways": [
+    {
+      "id": "05",
+      "threshold": { "x": -0.62, "y": -0.52 },
+      "courseDeg": 50,
+      "lengthNm": 1.62,
+      "elevationFt": 30
+    }
+  ],
+  "fixes": [
+    { "name": "PELAN", "pos": { "x": -31.26, "y": -26.23 } },
+    { "name": "LUMEN", "pos": { "x": -21.3, "y": -17.88 } },
+    { "name": "SENDA", "pos": { "x": -12.11, "y": -10.16 } },
+    { "name": "CORVA", "pos": { "x": -30, "y": 28 } },
+    { "name": "HADEN", "pos": { "x": -22, "y": 15 } },
+    { "name": "MIRRA", "pos": { "x": -14, "y": 4 } },
+    { "name": "VOLKA", "pos": { "x": 22, "y": -32 } },
+    { "name": "BRISK", "pos": { "x": 12, "y": -22 } },
+    { "name": "TALON", "pos": { "x": 3, "y": -14 } }
+  ],
+  "stars": [
+    {
+      "name": "SENDA1A",
+      "fixes": [
+        { "fix": "PELAN", "altFt": 11000, "speedKt": 250 },
+        { "fix": "LUMEN", "altFt": 8000 },
+        { "fix": "SENDA", "altFt": 6000, "speedKt": 210 }
+      ]
+    },
+    {
+      "name": "MIRRA1A",
+      "fixes": [
+        { "fix": "CORVA", "altFt": 11000, "speedKt": 250 },
+        { "fix": "HADEN", "altFt": 8000 },
+        { "fix": "MIRRA", "altFt": 6000, "speedKt": 210 }
+      ]
+    },
+    {
+      "name": "TALON1A",
+      "fixes": [
+        { "fix": "VOLKA", "altFt": 11000, "speedKt": 250 },
+        { "fix": "BRISK", "altFt": 8000 },
+        { "fix": "TALON", "altFt": 6000, "speedKt": 210 }
+      ]
+    }
+  ],
+  "coastline": [
+    { "x": 8, "y": 45 },
+    { "x": 6, "y": 22 },
+    { "x": 9, "y": 9 },
+    { "x": 5, "y": 1 },
+    { "x": 7, "y": -10 },
+    { "x": 13, "y": -24 },
+    { "x": 11, "y": -45 }
+  ]
+}

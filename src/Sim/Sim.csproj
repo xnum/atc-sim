@@ -4,6 +4,12 @@
     <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <RootNamespace>AtcSim.Sim</RootNamespace>
   </PropertyGroup>
+
+  <!-- 遊戲資料以內嵌資源打包，資源名稱例如 AtcSim.Data.airports/zkes.json -->
+  <ItemGroup>
+    <EmbeddedResource Include="../../data/**/*.json" LogicalName="AtcSim.Data.%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
 
 </Project>

@@ -8,6 +8,15 @@ config/name="ATC Sim"
 run/main_scene="res://Main.tscn"
 config/features=PackedStringArray("4.7", "C#")
 
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=800
+
 [dotnet]
 
 project/assembly_name="AtcSim"
+
+[rendering]
+
+environment/defaults/default_clear_color=Color(0.035, 0.06, 0.1, 1)

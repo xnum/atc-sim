@@ -1,0 +1,149 @@
+using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace AtcSim.Sim.Data;
+
+/// <summary>
+/// 機型、機場、情境資料。資料檔放在 repo 的 data/，以內嵌資源打包進 Sim，
+/// 所以測試與 Godot 讀的是同一份。載入時就驗證引用關係，資料打錯字會立刻失敗。
+/// </summary>
+public sealed class DataCatalog
+{
+    private const string ResourcePrefix = "AtcSim.Data.";
+
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() },
+        RespectNullableAnnotations = true,
+        RespectRequiredConstructorParameters = true,
+    };
+
+    private DataCatalog(
+        IReadOnlyDictionary<string, AircraftType> aircraftTypes,
+        IReadOnlyDictionary<string, AirportData> airports,
+        IReadOnlyDictionary<string, Scenario> scenarios)
+    {
+        AircraftTypes = aircraftTypes;
+        Airports = airports;
+        Scenarios = scenarios;
+    }
+
+    public IReadOnlyDictionary<string, AircraftType> AircraftTypes { get; }
+    public IReadOnlyDictionary<string, AirportData> Airports { get; }
+    public IReadOnlyDictionary<string, Scenario> Scenarios { get; }
+
+    public static DataCatalog LoadEmbedded()
+    {
+        var assembly = typeof(DataCatalog).Assembly;
+        string Read(string name)
+        {
+            using var stream = assembly.GetManifestResourceStream(name)
+                ?? throw new InvalidDataException($"Missing embedded resource {name}");
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd();
+        }
+
+        IEnumerable<string> ReadAll(string folder) => assembly.GetManifestResourceNames()
+            .Where(n => n.StartsWith(ResourcePrefix + folder + "/", StringComparison.Ordinal))
+            .Order(StringComparer.Ordinal)
+            .Select(Read);
+
+        return Load(Read(ResourcePrefix + "aircraft-types.json"), ReadAll("airports"), ReadAll("scenarios"));
+    }
+
+    public static DataCatalog Load(string aircraftTypesJson, IEnumerable<string> airportJsons, IEnumerable<string> scenarioJsons)
+    {
+        var types = Deserialize<List<AircraftType>>(aircraftTypesJson).ToDictionary(t => t.Icao);
+        var airports = airportJsons.Select(Deserialize<AirportData>).ToDictionary(a => a.Icao);
+        var scenarios = scenarioJsons.Select(Deserialize<Scenario>).ToDictionary(s => s.Name);
+
+        var errors = new List<string>();
+        foreach (var airport in airports.Values)
+        {
+            ValidateAirport(airport, errors);
+        }
+
+        foreach (var scenario in scenarios.Values)
+        {
+            ValidateScenario(scenario, types, airports, errors);
+        }
+
+        if (errors.Count > 0)
+        {
+            throw new InvalidDataException("Invalid game data:\n" + string.Join("\n", errors));
+        }
+
+        return new DataCatalog(types, airports, scenarios);
+    }
+
+    private static T Deserialize<T>(string json) =>
+        JsonSerializer.Deserialize<T>(json, JsonOptions) ?? throw new InvalidDataException($"Empty {typeof(T).Name} data");
+
+    private static void ValidateAirport(AirportData airport, List<string> errors)
+    {
+        var fixNames = airport.Fixes.Select(f => f.Name).ToHashSet();
+
+        foreach (var runway in airport.Runways)
+        {
+            // 跑道編號是航向除以 10，例如 05 對應 050°。
+            if (!int.TryParse(runway.Id, out int number)
+                || Math.Abs(Heading.ShortestDelta(number * 10, runway.CourseDeg)) > 10)
+            {
+                errors.Add($"{airport.Icao}: runway {runway.Id} does not match course {runway.CourseDeg}");
+            }
+        }
+
+        foreach (var star in airport.Stars)
+        {
+            if (star.Fixes.Count < 2)
+            {
+                errors.Add($"{airport.Icao} {star.Name}: needs at least 2 fixes");
+                continue;
+            }
+
+            foreach (var fix in star.Fixes.Where(f => !fixNames.Contains(f.Fix)))
+            {
+                errors.Add($"{airport.Icao} {star.Name}: unknown fix {fix.Fix}");
+            }
+
+            // 飛機在第一個點生成，需要知道初始高度與速度。
+            if (star.Fixes[0].AltFt is null || star.Fixes[0].SpeedKt is null)
+            {
+                errors.Add($"{airport.Icao} {star.Name}: first fix needs altitude and speed");
+            }
+        }
+    }
+
+    private static void ValidateScenario(
+        Scenario scenario,
+        IReadOnlyDictionary<string, AircraftType> types,
+        IReadOnlyDictionary<string, AirportData> airports,
+        List<string> errors)
+    {
+        if (!airports.TryGetValue(scenario.Airport, out var airport))
+        {
+            errors.Add($"Scenario {scenario.Name}: unknown airport {scenario.Airport}");
+            return;
+        }
+
+        var starNames = airport.Stars.Select(s => s.Name).ToHashSet();
+        foreach (var spawn in scenario.Spawns)
+        {
+            if (!types.ContainsKey(spawn.Type))
+            {
+                errors.Add($"Scenario {scenario.Name} {spawn.Callsign}: unknown aircraft type {spawn.Type}");
+            }
+
+            if (!starNames.Contains(spawn.Star))
+            {
+                errors.Add($"Scenario {scenario.Name} {spawn.Callsign}: unknown STAR {spawn.Star}");
+            }
+        }
+
+        foreach (var dup in scenario.Spawns.GroupBy(s => s.Callsign).Where(g => g.Count() > 1))
+        {
+            errors.Add($"Scenario {scenario.Name}: duplicate callsign {dup.Key}");
+        }
+    }
+}

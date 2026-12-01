@@ -18,3 +18,12 @@ dotnet build atc-sim.slnx         # 編譯核心與遊戲
 ```
 
 用編輯器開啟：Godot 啟動後匯入 `game/project.godot`。
+
+除錯用啟動參數（放在 `--` 之後，不是遊戲功能）：
+
+```bash
+# 30 倍速執行，在模擬第 240、780 秒截圖後結束
+/Applications/Godot_mono.app/Contents/MacOS/Godot --path game -- --sim-speed=30 --screenshots=240,780 --screenshot-dir=/tmp
+```
+
+遊戲資料（機型、機場、情境）在 `data/`，以內嵌資源打包進 Sim，載入時會驗證引用關係。
