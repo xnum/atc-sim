@@ -1,0 +1,336 @@
+using AtcSim.Sim.Data;
+
+namespace AtcSim.Sim;
+
+/// <summary>指令面板上能選的值。複誦錯誤也只會落在這些格子上，玩家才看得出「跳了一格」。</summary>
+public static class ClearanceGrid
+{
+    public const double HeadingStepDeg = 5;
+    public const double AltitudeStepFt = 1000;
+    public const double MinAltitudeFt = 2000;
+    public const double MaxAltitudeFt = 16000;
+    public const double SpeedStepKt = 10;
+    public const double MinSpeedKt = 120;
+    public const double MaxSpeedKt = 300;
+}
+
+/// <summary>一個指令欄位走到哪一步。</summary>
+public enum ClearancePhase
+{
+    /// <summary>管制員說了，飛行員還沒複誦。</summary>
+    Sent,
+
+    /// <summary>飛行員已複誦（值可能和管制員說的不同），還在反應延遲中。</summary>
+    ReadBack,
+
+    /// <summary>飛行員已照複誦的值操作。</summary>
+    Executing,
+
+    /// <summary>飛行員回 Unable，這個欄位不執行。</summary>
+    Unable,
+
+    /// <summary>飛行員沒聽清楚，整句通話都不執行。</summary>
+    SayAgain,
+}
+
+public abstract record LateralClearance;
+
+public sealed record HeadingClearance(double HeadingDeg, TurnDirection? Turn) : LateralClearance;
+
+public sealed record DirectClearance(string Fix) : LateralClearance;
+
+public sealed record OwnNavigationClearance(string Fix) : LateralClearance;
+
+/// <summary>
+/// 一個欄位（側向、高度或速度）目前的指令狀態，給畫面呈現複誦動畫用。
+/// Commanded 是管制員說的值；ReadBack 是飛行員複誦的值，複誦前等於 Commanded。
+/// Previous 是這句通話之前已確認的指令，Unable 或 Say again 後畫面退回顯示它。
+/// </summary>
+public sealed record Clearance<T>(T Commanded, T ReadBack, ClearancePhase Phase, long PhaseTick, Clearance<T>? Previous)
+    where T : notnull
+{
+    internal int TransmissionId { get; init; }
+}
+
+public enum Speaker { Controller, Pilot }
+
+public sealed record RadioMessage(long Tick, string Callsign, Speaker Speaker, string Text);
+
+/// <summary>
+/// 一架飛機的飛行員：收到通話，延遲後複誦，再延遲後操作自動駕駛。
+/// 亂數只在收到通話時抽，由 World 依指令順序呼叫，所以同樣的種子加同樣的指令得到同樣的結果。
+/// 同一欄位收到新指令會取代舊的，不論舊的是否已複誦或執行；這就是管制員糾正錯誤的方式。
+/// </summary>
+public sealed class Pilot
+{
+    private readonly Aircraft _aircraft;
+    private readonly List<PendingTransmission> _pending = new();
+    private int _nextId = 1;
+
+    internal Pilot(Aircraft aircraft) => _aircraft = aircraft;
+
+    public Clearance<LateralClearance>? Lateral { get; private set; }
+    public Clearance<double>? Altitude { get; private set; }
+    public Clearance<double>? Speed { get; private set; }
+
+    /// <summary>飛行員最近一次開口的時間（步數），畫面用來做飛機脈衝。</summary>
+    public long? LastTransmissionTick { get; private set; }
+
+    internal void Receive(Command command, long tick, PilotModel model, Random rng, Func<string, Vec2?> fixPosition, Action<RadioMessage> radio)
+    {
+        string callsign = _aircraft.Callsign;
+        int id = _nextId++;
+        var t = new PendingTransmission(id)
+        {
+            ReadbackTick = tick + DelayTicks(model.ReadbackDelayMinSec, model.ReadbackDelayMaxSec, rng),
+        };
+        t.ExecuteTick = t.ReadbackTick + DelayTicks(model.ExecutionDelayMinSec, model.ExecutionDelayMaxSec, rng);
+        t.SayAgain = rng.NextDouble() < model.SayAgainChance;
+
+        LateralClearance? lateral = null;
+        double? altitude = null;
+        double? speed = null;
+        switch (command)
+        {
+            case Transmit c:
+                if (c.HeadingDeg is { } h)
+                {
+                    lateral = new HeadingClearance(Heading.Normalize(h), c.Turn);
+                }
+
+                altitude = c.AltitudeFt;
+                speed = c.SpeedKt;
+                break;
+            case ProceedDirect c:
+                lateral = new DirectClearance(c.Fix);
+                t.FixPos = fixPosition(c.Fix)
+                    ?? _aircraft.Route.FirstOrDefault(p => p.Name == c.Fix)?.Pos
+                    ?? throw new InvalidOperationException($"Unknown fix {c.Fix}");
+                break;
+            case ResumeOwnNavigation:
+                lateral = new OwnNavigationClearance(_aircraft.ResumeFix?.Name
+                    ?? throw new InvalidOperationException($"{callsign} has no procedure to resume"));
+                break;
+        }
+
+        radio(new RadioMessage(tick, callsign, Speaker.Controller,
+            Phraseology.Instruction(_aircraft, lateral, altitude, speed)));
+
+        if (lateral is not null)
+        {
+            Lateral = Supersede(Lateral, lateral, tick, id);
+            t.Lateral = lateral;
+        }
+
+        if (altitude is { } alt)
+        {
+            Altitude = Supersede(Altitude, alt, tick, id);
+            t.Altitude = alt;
+        }
+
+        if (speed is { } spd)
+        {
+            Speed = Supersede(Speed, spd, tick, id);
+            t.Speed = spd;
+            double lowestAltitude = Math.Min(_aircraft.AltitudeFt, altitude ?? _aircraft.AltitudeFt);
+            t.SpeedUnable = spd < _aircraft.Type.MinSpeedKt || spd > _aircraft.Type.MaxSpeedKt
+                || (spd > Aircraft.SpeedLimitBelow10000Kt && lowestAltitude < 10000);
+        }
+
+        if (!t.SayAgain && rng.NextDouble() < model.ReadbackErrorChance)
+        {
+            PlanReadbackError(t, rng);
+        }
+
+        _pending.Add(t);
+    }
+
+    /// <summary>處理到期的複誦與執行。在指令套用之後、飛機移動之前呼叫。</summary>
+    internal void Step(long tick, Action<RadioMessage> radio)
+    {
+        foreach (var t in _pending.ToList())
+        {
+            if (!t.ReadBackDone && t.ReadbackTick <= tick)
+            {
+                t.ReadBackDone = true;
+                ReadBack(t, tick, radio);
+            }
+
+            if (t.ReadBackDone && t.ExecuteTick <= tick)
+            {
+                Execute(t, tick);
+                _pending.Remove(t);
+            }
+        }
+    }
+
+    private void ReadBack(PendingTransmission t, long tick, Action<RadioMessage> radio)
+    {
+        bool ownsLateral = Lateral?.TransmissionId == t.Id;
+        bool ownsAltitude = Altitude?.TransmissionId == t.Id;
+        bool ownsSpeed = Speed?.TransmissionId == t.Id;
+        if (!ownsLateral && !ownsAltitude && !ownsSpeed)
+        {
+            return; // 整句都被後來的通話取代，飛行員只回最新的那句。
+        }
+
+        if (t.SayAgain)
+        {
+            if (ownsLateral) Lateral = Lateral! with { Phase = ClearancePhase.SayAgain, PhaseTick = tick };
+            if (ownsAltitude) Altitude = Altitude! with { Phase = ClearancePhase.SayAgain, PhaseTick = tick };
+            if (ownsSpeed) Speed = Speed! with { Phase = ClearancePhase.SayAgain, PhaseTick = tick };
+            Say(radio, tick, Phraseology.SayAgain(_aircraft));
+            return;
+        }
+
+        LateralClearance? lateral = ownsLateral ? t.LateralReadBack ?? t.Lateral : null;
+        double? altitude = ownsAltitude ? t.AltitudeReadBack ?? t.Altitude : null;
+        double? speed = ownsSpeed && !t.SpeedUnable ? t.SpeedReadBack ?? t.Speed : null;
+        double? unableSpeed = ownsSpeed && t.SpeedUnable ? t.Speed : null;
+
+        if (ownsLateral) Lateral = Lateral! with { ReadBack = lateral!, Phase = ClearancePhase.ReadBack, PhaseTick = tick };
+        if (ownsAltitude) Altitude = Altitude! with { ReadBack = altitude!.Value, Phase = ClearancePhase.ReadBack, PhaseTick = tick };
+        if (ownsSpeed)
+        {
+            Speed = t.SpeedUnable
+                ? Speed! with { Phase = ClearancePhase.Unable, PhaseTick = tick }
+                : Speed! with { ReadBack = speed!.Value, Phase = ClearancePhase.ReadBack, PhaseTick = tick };
+        }
+
+        Say(radio, tick, Phraseology.Readback(_aircraft, lateral, altitude, speed, unableSpeed));
+    }
+
+    private void Execute(PendingTransmission t, long tick)
+    {
+        if (Lateral is { TransmissionId: var lid, Phase: ClearancePhase.ReadBack } lat && lid == t.Id)
+        {
+            switch (lat.ReadBack)
+            {
+                case HeadingClearance h:
+                    _aircraft.AssignHeading(h.HeadingDeg, h.Turn);
+                    break;
+                case DirectClearance d:
+                    _aircraft.ProceedDirect(d.Fix, t.FixPos!.Value);
+                    break;
+                case OwnNavigationClearance:
+                    _aircraft.ResumeOwnNavigation();
+                    // 程序上的高度與速度限制取代先前指定的值。
+                    if (Altitude?.TransmissionId < t.Id) Altitude = null;
+                    if (Speed?.TransmissionId < t.Id) Speed = null;
+                    break;
+            }
+
+            Lateral = lat with { Phase = ClearancePhase.Executing, PhaseTick = tick };
+        }
+
+        if (Altitude is { TransmissionId: var aid, Phase: ClearancePhase.ReadBack } a && aid == t.Id)
+        {
+            _aircraft.AssignAltitude(a.ReadBack);
+            Altitude = a with { Phase = ClearancePhase.Executing, PhaseTick = tick };
+        }
+
+        if (Speed is { TransmissionId: var sid, Phase: ClearancePhase.ReadBack } s && sid == t.Id)
+        {
+            _aircraft.AssignSpeed(s.ReadBack);
+            Speed = s with { Phase = ClearancePhase.Executing, PhaseTick = tick };
+        }
+    }
+
+    /// <summary>
+    /// 複誦錯誤：在這句通話的數值欄位中挑一個，偏一格（航向 10°）。
+    /// 錯的值必須在面板格子上、在可選範圍內，而且和管制員說的、飛機目前的值都不同，
+    /// 否則玩家看不出差異，或錯誤剛好等於「維持現狀」。
+    /// </summary>
+    private void PlanReadbackError(PendingTransmission t, Random rng)
+    {
+        var candidates = new List<Action<int>>();
+        if (t.Lateral is HeadingClearance h)
+        {
+            candidates.Add(sign =>
+            {
+                double wrong = Heading.Normalize(h.HeadingDeg + sign * 2 * ClearanceGrid.HeadingStepDeg);
+                if (Math.Abs(Heading.ShortestDelta(wrong, _aircraft.HeadingDeg)) >= ClearanceGrid.HeadingStepDeg / 2)
+                {
+                    t.LateralReadBack = h with { HeadingDeg = wrong };
+                }
+            });
+        }
+
+        if (t.Altitude is { } alt)
+        {
+            candidates.Add(sign =>
+            {
+                double wrong = alt + sign * ClearanceGrid.AltitudeStepFt;
+                if (wrong is >= ClearanceGrid.MinAltitudeFt and <= ClearanceGrid.MaxAltitudeFt
+                    && Math.Abs(wrong - _aircraft.AltitudeFt) >= ClearanceGrid.AltitudeStepFt / 2)
+                {
+                    t.AltitudeReadBack = wrong;
+                }
+            });
+        }
+
+        if (t.Speed is { } spd && !t.SpeedUnable)
+        {
+            candidates.Add(sign =>
+            {
+                double wrong = spd + sign * ClearanceGrid.SpeedStepKt;
+                if (wrong >= Math.Max(ClearanceGrid.MinSpeedKt, _aircraft.Type.MinSpeedKt)
+                    && wrong <= Math.Min(ClearanceGrid.MaxSpeedKt, _aircraft.Type.MaxSpeedKt)
+                    && Math.Abs(wrong - _aircraft.IasKt) >= ClearanceGrid.SpeedStepKt / 2)
+                {
+                    t.SpeedReadBack = wrong;
+                }
+            });
+        }
+
+        if (candidates.Count == 0)
+        {
+            return;
+        }
+
+        var pick = candidates[rng.Next(candidates.Count)];
+        int first = rng.Next(2) == 0 ? -1 : 1;
+        pick(first);
+        if (t.LateralReadBack is null && t.AltitudeReadBack is null && t.SpeedReadBack is null)
+        {
+            pick(-first);
+        }
+    }
+
+    private void Say(Action<RadioMessage> radio, long tick, string text)
+    {
+        LastTransmissionTick = tick;
+        radio(new RadioMessage(tick, _aircraft.Callsign, Speaker.Pilot, text));
+    }
+
+    private static Clearance<T> Supersede<T>(Clearance<T>? old, T value, long tick, int id)
+        where T : notnull
+    {
+        // 退回時要顯示的是「上一個已確認的指令」，不是另一個還沒複誦的。
+        var confirmed = old is { Phase: ClearancePhase.ReadBack or ClearancePhase.Executing } ? old : old?.Previous;
+        return new Clearance<T>(value, value, ClearancePhase.Sent, tick, confirmed is null ? null : confirmed with { Previous = null })
+        {
+            TransmissionId = id,
+        };
+    }
+
+    private static long DelayTicks(double minSec, double maxSec, Random rng) =>
+        (long)Math.Round((minSec + rng.NextDouble() * (maxSec - minSec)) / World.TickSeconds);
+
+    private sealed class PendingTransmission(int id)
+    {
+        public int Id { get; } = id;
+        public long ReadbackTick { get; set; }
+        public long ExecuteTick { get; set; }
+        public bool ReadBackDone { get; set; }
+        public bool SayAgain { get; set; }
+        public LateralClearance? Lateral { get; set; }
+        public double? Altitude { get; set; }
+        public double? Speed { get; set; }
+        public bool SpeedUnable { get; set; }
+        public Vec2? FixPos { get; set; }
+        public LateralClearance? LateralReadBack { get; set; }
+        public double? AltitudeReadBack { get; set; }
+        public double? SpeedReadBack { get; set; }
+    }
+}

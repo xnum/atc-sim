@@ -27,15 +27,26 @@ public partial class RadarScope : Node2D
     private static readonly Color Target = new("8fe39a");
     private static readonly Color LabelColor = new("c4f0c9");
     private static readonly Color Hud = new("7d93ab");
+    private static readonly Color DraftColor = new("5fd4f4");
+    private static readonly Color UnableColor = new("ff5a5a");
 
     private readonly Dictionary<string, List<RadarReturn>> _returns = new();
-    private readonly Font _font = new SystemFont { FontNames = new[] { "Menlo", "Monaco", "Courier New" } };
+    private readonly Dictionary<string, Rect2> _hitAreas = new();
+    private readonly Font _font = Fonts.Mono;
     private long _lastSweep = -1;
     private float _pxPerNm;
     private Vec2 _centerNm = new(-4, 0);
 
     public World World { get; init; } = null!;
     public double SimSpeed { get; init; } = 1;
+    public CommandPanel? Panel { get; set; }
+
+    /// <summary>點到飛機（目標或標籤）：呼號、按鍵、點擊位置。</summary>
+    public event Action<string, MouseButton, Vector2>? AircraftClicked;
+
+    /// <summary>飛機目前顯示在畫面上的位置（最近一次掃描），找不到為 null。</summary>
+    public Vector2? ScreenPositionOf(string callsign) =>
+        _returns.TryGetValue(callsign, out var h) ? ToScreen(h[^1].Pos) : null;
 
     public override void _Process(double delta)
     {
@@ -58,6 +69,19 @@ public partial class RadarScope : Node2D
 
     public override void _UnhandledInput(InputEvent @event)
     {
+        if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left or MouseButton.Right } click)
+        {
+            // 用畫面上顯示的位置判斷，不是飛機的即時位置：玩家只看得到雷達回波。
+            string? hit = _hitAreas.FirstOrDefault(kv => kv.Value.HasPoint(click.Position)).Key;
+            if (hit is not null)
+            {
+                AircraftClicked?.Invoke(hit, click.ButtonIndex, click.Position);
+                GetViewport().SetInputAsHandled();
+            }
+
+            return;
+        }
+
         // 滾輪、觸控板雙指捲動、雙指縮放都只用來縮放，以游標位置為中心。
         float factor = @event switch
         {
@@ -78,10 +102,13 @@ public partial class RadarScope : Node2D
     public override void _Draw()
     {
         DrawMap();
+        _hitAreas.Clear();
         foreach (var history in _returns.Values)
         {
             DrawTrack(history);
         }
+
+        DrawHeadingPreview();
 
         DrawHud();
     }
@@ -174,11 +201,105 @@ public partial class RadarScope : Node2D
         Vector2 label = pos + new Vector2(14, -30);
         DrawLine(pos + new Vector2(4, -4), label + new Vector2(-2, 10), Target with { A = 0.6f }, 1f, true);
 
+        // 標籤上的指令欄位讀即時狀態，不等雷達掃描：這是管制員自己輸入的資料，複誦動畫要立刻看得到。
+        var aircraft = World.Aircraft.FirstOrDefault(a => a.Callsign == r.Callsign);
+        var pilot = aircraft?.Pilot;
         string trend = r.VerticalSpeedFpm < -300 ? "↓" : r.VerticalSpeedFpm > 300 ? "↑" : " ";
-        string cleared = Math.Abs(r.ClearedAltitudeFt - r.AltitudeFt) > 50 ? Hundreds(r.ClearedAltitudeFt) : "";
-        DrawString(_font, label, r.Callsign, fontSize: 12, modulate: LabelColor);
-        DrawString(_font, label + new Vector2(0, 14), $"{Hundreds(r.AltitudeFt)}{trend}{cleared}", fontSize: 12, modulate: LabelColor);
-        DrawString(_font, label + new Vector2(0, 28), $"{r.TypeIcao} {r.Wake} {r.IasKt:000}", fontSize: 12, modulate: LabelColor);
+        DrawString(_font, label, r.Callsign, fontSize: FontSize, modulate: LabelColor);
+
+        Vector2 line2 = label + new Vector2(0, LineHeight);
+        line2.X += DrawText(line2, $"{Hundreds(r.AltitudeFt)}{trend}", LabelColor);
+        // 沒有指定高度（或 Unable / Say again 後沒有可退回的值）就顯示程序上的許可高度。
+        float shown = pilot?.Altitude is { } alt ? DrawClearance(line2, alt, Hundreds) : 0;
+        if (shown == 0 && Math.Abs(r.ClearedAltitudeFt - r.AltitudeFt) > 50)
+        {
+            DrawText(line2, Hundreds(r.ClearedAltitudeFt), LabelColor);
+        }
+
+        DrawString(_font, label + new Vector2(0, LineHeight * 2), $"{r.TypeIcao} {r.Wake} {r.IasKt:000}", fontSize: FontSize, modulate: LabelColor);
+
+        Vector2 line4 = label + new Vector2(0, LineHeight * 3);
+        if (pilot?.Lateral is { } lateral)
+        {
+            line4.X += DrawClearance(line4, lateral, LateralText) + 8;
+        }
+
+        if (pilot?.Speed is { } speed)
+        {
+            DrawClearance(line4, speed, v => $"S{v:0}");
+        }
+
+        // 飛行員開口：目標脈衝。
+        if (pilot?.LastTransmissionTick is { } said && World.TimeSeconds - said * World.TickSeconds is var age and < 0.8)
+        {
+            float t = (float)(age / 0.8);
+            DrawArc(pos, 6 + 18 * t, 0, Mathf.Tau, 32, LabelColor with { A = 1 - t }, 2f, true);
+        }
+
+        _hitAreas[r.Callsign] = new Rect2(pos - new Vector2(10, 10), new Vector2(20, 20))
+            .Merge(new Rect2(label - new Vector2(0, LineHeight), new Vector2(90, LineHeight * 4.3f)));
+    }
+
+    private const int FontSize = 12;
+    private const float LineHeight = 14;
+
+    private float DrawText(Vector2 at, string text, Color color, bool hollow = false)
+    {
+        if (hollow)
+        {
+            DrawStringOutline(_font, at, text, fontSize: FontSize, size: 2, modulate: color);
+            DrawString(_font, at, text, fontSize: FontSize, modulate: new Color("0a1422"));
+        }
+        else
+        {
+            DrawString(_font, at, text, fontSize: FontSize, modulate: color);
+        }
+
+        return _font.GetStringSize(text, HorizontalAlignment.Left, -1, FontSize).X;
+    }
+
+    /// <summary>
+    /// 空心 = 說了、還沒複誦；實心 = 飛行員複誦的值（可能和說的不同，看起來就是跳了一下）。
+    /// Unable 抖動變紅、Say again 淡出，之後退回上一個已確認的值。
+    /// </summary>
+    private float DrawClearance<T>(Vector2 at, Clearance<T> c, Func<T, string> format)
+        where T : notnull
+    {
+        double age = World.TimeSeconds - c.PhaseTick * World.TickSeconds;
+        switch (c.Phase)
+        {
+            case ClearancePhase.Sent:
+                return DrawText(at, format(c.Commanded), LabelColor, hollow: true);
+            case ClearancePhase.ReadBack or ClearancePhase.Executing:
+                return DrawText(at, format(c.ReadBack), age < 1 ? Colors.White : LabelColor);
+            case ClearancePhase.Unable when age < 2:
+                return DrawText(at + new Vector2(3 * MathF.Sin((float)age * 40), 0), format(c.Commanded), UnableColor);
+            case ClearancePhase.SayAgain when age < 1.5:
+                return DrawText(at, format(c.Commanded), LabelColor with { A = (float)(1 - age / 1.5) }, hollow: true);
+            default:
+                return c.Previous is { } p ? DrawClearance(at, p, format) : 0;
+        }
+    }
+
+    private static string LateralText(LateralClearance l) => l switch
+    {
+        HeadingClearance h => $"H{(h.HeadingDeg == 0 ? 360 : h.HeadingDeg):000}",
+        DirectClearance d => $">{d.Fix}",
+        OwnNavigationClearance o => $">{o.Fix}",
+        _ => "",
+    };
+
+    /// <summary>面板上準備中的航向，從飛機拉一條線到地圖上，看得出會飛去哪。</summary>
+    private void DrawHeadingPreview()
+    {
+        if (Panel is not { IsOpen: true, Target: { } a, DraftHeading: { } heading }
+            || !_returns.TryGetValue(a.Callsign, out var h))
+        {
+            return;
+        }
+
+        Vec2 from = h[^1].Pos;
+        DrawDashedLine(ToScreen(from), ToScreen(from.Move(heading, 15)), DraftColor, 1.5f, 8f);
     }
 
     private void DrawHud()

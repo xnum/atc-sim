@@ -1,0 +1,97 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using AtcSim.Sim;
+using Godot;
+
+namespace AtcSim.Game;
+
+/// <summary>
+/// 右鍵點飛機的特殊指令選單。項目與順序固定，當下說不出口的項目停用而不隱藏，
+/// 讓每個指令永遠在同一個位置。
+/// </summary>
+public partial class CommandMenu : PopupMenu
+{
+    private static readonly Dictionary<SpecialCommand, string> Labels = new()
+    {
+        [SpecialCommand.ClearedIlsApproach] = "許可 ILS 進場",
+        [SpecialCommand.ProceedDirect] = "直飛航點",
+        [SpecialCommand.Hold] = "等待",
+        [SpecialCommand.ResumeOwnNavigation] = "恢復照程序飛",
+        [SpecialCommand.ClearedToLand] = "許可落地",
+        [SpecialCommand.GoAround] = "重飛",
+        [SpecialCommand.LineUpAndWait] = "進跑道等待",
+        [SpecialCommand.ClearedForTakeoff] = "許可起飛",
+        [SpecialCommand.CancelTakeoffClearance] = "取消起飛許可",
+    };
+
+    private readonly PopupMenu _fixes = new();
+    private Aircraft? _target;
+
+    public World World { get; init; } = null!;
+
+    public override void _Ready()
+    {
+        foreach (var menu in new[] { this, _fixes })
+        {
+            menu.AddThemeFontOverride("font", Fonts.Sans);
+            menu.AddThemeFontOverride("font_separator", Fonts.Sans);
+            menu.AddThemeFontSizeOverride("font_size", 15);
+            menu.AddThemeFontSizeOverride("font_separator_size", 15);
+        }
+
+        // 航點清單照字母排序，位置固定。
+        foreach (var fix in World.Airport!.Fixes.Select(f => f.Name).Order(StringComparer.Ordinal))
+        {
+            _fixes.AddItem(fix);
+        }
+
+        _fixes.IndexPressed += i =>
+        {
+            if (_target is not null && World.Aircraft.Contains(_target))
+            {
+                World.Issue(new ProceedDirect(_target.Callsign, _fixes.GetItemText((int)i)));
+            }
+        };
+
+        AddSeparator();
+        foreach (var command in SpecialCommands.MenuOrder)
+        {
+            if (command == SpecialCommand.ProceedDirect)
+            {
+                AddSubmenuNodeItem(Labels[command], _fixes, (int)command);
+            }
+            else
+            {
+                AddItem(Labels[command], (int)command);
+            }
+        }
+
+        IdPressed += id =>
+        {
+            // 選單開著時模擬照跑，打開時能用的項目現在不一定還能用。
+            if (_target is null || !World.Aircraft.Contains(_target) || !SpecialCommands.IsAvailable(_target, (SpecialCommand)id))
+            {
+                return;
+            }
+
+            if ((SpecialCommand)id == SpecialCommand.ResumeOwnNavigation)
+            {
+                World.Issue(new ResumeOwnNavigation(_target.Callsign));
+            }
+        };
+    }
+
+    public void Open(Aircraft aircraft, Vector2 at)
+    {
+        _target = aircraft;
+        SetItemText(0, aircraft.Callsign);
+        SetItemAsSeparator(0, true);
+        foreach (var command in SpecialCommands.MenuOrder)
+        {
+            SetItemDisabled(GetItemIndex((int)command), !SpecialCommands.IsAvailable(aircraft, command));
+        }
+
+        Popup(new Rect2I((Vector2I)at, Vector2I.Zero));
+    }
+}

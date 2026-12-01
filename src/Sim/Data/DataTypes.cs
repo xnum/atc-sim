@@ -2,14 +2,35 @@ namespace AtcSim.Sim.Data;
 
 public enum WakeCategory { Light, Medium, Heavy }
 
-/// <summary>機型性能。數值是近似值，用來呈現機型差異，不是真實性能手冊。</summary>
+/// <summary>
+/// 機型性能。數值是近似值，用來呈現機型差異，不是真實性能手冊。
+/// MinSpeedKt / MaxSpeedKt 是飛行員能接受的指定速度範圍，超出就回 Unable。
+/// </summary>
 public sealed record AircraftType(
     string Icao,
     WakeCategory Wake,
     double ClimbFpm,
     double DescentFpm,
     double AccelKtPerSec,
-    double DecelKtPerSec);
+    double DecelKtPerSec,
+    double MinSpeedKt,
+    double MaxSpeedKt);
+
+/// <summary>
+/// 飛行員反應的參數。延遲以秒為單位，在最小與最大值之間均勻取亂數；機率是每次通話的機率。
+/// 數值尚未定案，先放在資料檔方便調整。
+/// </summary>
+public sealed record PilotModel(
+    double ReadbackDelayMinSec,
+    double ReadbackDelayMaxSec,
+    double ExecutionDelayMinSec,
+    double ExecutionDelayMaxSec,
+    double ReadbackErrorChance,
+    double SayAgainChance)
+{
+    /// <summary>立即複誦、立即執行、永遠正確。</summary>
+    public static readonly PilotModel Instant = new(0, 0, 0, 0, 0, 0);
+}
 
 public sealed record Runway(string Id, Vec2 Threshold, double CourseDeg, double LengthNm, double ElevationFt);
 

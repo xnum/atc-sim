@@ -3,7 +3,32 @@ namespace AtcSim.Sim;
 /// <summary>玩家（或重播、測試、之後的語音輸入）對模擬下的指令。核心只透過指令改變狀態。</summary>
 public abstract record Command(string Callsign);
 
-public sealed record AssignHeading(string Callsign, double HeadingDeg) : Command(Callsign);
+public enum TurnDirection { Left, Right }
+
+// ── 管制員的無線電通話：經過飛行員，有複誦延遲、反應延遲，可能複誦錯誤、Unable 或 Say again。
+//    遊戲的玩家輸入只能用這一類。
+
+/// <summary>
+/// 一次通話裡的航向、高度、速度指令，沒給的欄位為 null。
+/// 指定轉向（Turn）只在要飛機反向大轉時使用；null 表示走最短方向。
+/// </summary>
+public sealed record Transmit(
+    string Callsign,
+    double? HeadingDeg = null,
+    TurnDirection? Turn = null,
+    double? AltitudeFt = null,
+    double? SpeedKt = null) : Command(Callsign);
+
+/// <summary>直飛航點。航點在程序上就接回程序，不在程序上就飛到該點後維持航向。</summary>
+public sealed record ProceedDirect(string Callsign, string Fix) : Command(Callsign);
+
+/// <summary>恢復照程序飛：直飛程序上的下一個航點，並恢復程序上的高度與速度限制。</summary>
+public sealed record ResumeOwnNavigation(string Callsign) : Command(Callsign);
+
+// ── 直接設定自動駕駛，繞過飛行員、立即生效。
+//    給飛行性能測試與飛行員執行指令用，遊戲輸入不應使用。
+
+public sealed record AssignHeading(string Callsign, double HeadingDeg, TurnDirection? Turn = null) : Command(Callsign);
 
 public sealed record AssignAltitude(string Callsign, double AltitudeFt) : Command(Callsign);
 

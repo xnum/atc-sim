@@ -27,6 +27,7 @@ public sealed class Aircraft
     private int _nextIndex;
     private int _descendingToIndex = -1;
     private int _slowingToIndex = -1;
+    private TurnDirection? _forcedTurn;
 
     public Aircraft(
         string callsign,
@@ -44,6 +45,7 @@ public sealed class Aircraft
         AltitudeFt = altitudeFt;
         IasKt = iasKt;
         _route = route?.ToList() ?? new List<RoutePoint>();
+        Pilot = new Pilot(this);
         if (_route.Count == 0)
         {
             AssignedHeadingDeg = HeadingDeg;
@@ -52,6 +54,7 @@ public sealed class Aircraft
     }
 
     public string Callsign { get; }
+    public Pilot Pilot { get; }
     public AircraftType Type { get; }
     public Vec2 Position { get; private set; }
     public double HeadingDeg { get; private set; }
@@ -72,6 +75,12 @@ public sealed class Aircraft
 
     /// <summary>下一個要飛往的航點；不在程序上時為 null。</summary>
     public RoutePoint? NextFix => AssignedHeadingDeg is null && _nextIndex < _route.Count ? _route[_nextIndex] : null;
+
+    /// <summary>恢復照程序飛時要直飛的航點：被引導離開時原本要去的那一點。程序已飛完則為 null。</summary>
+    public RoutePoint? ResumeFix => _nextIndex < _route.Count ? _route[_nextIndex] : null;
+
+    /// <summary>是否偏離程序：被雷達引導，或程序上的高度、速度被指定值取代。</summary>
+    public bool IsOffProcedure => AssignedHeadingDeg is not null || AssignedAltitudeFt is not null || AssignedSpeedKt is not null;
 
     /// <summary>真空速：同樣的指示空速，越高飛得越快，約每千呎多 2%。</summary>
     public double TasKt => IasKt * (1 + 0.02 * AltitudeFt / 1000.0);
@@ -96,10 +105,48 @@ public sealed class Aircraft
     /// 雷達引導會讓飛機離開程序，程序上的高度限制也隨之失效。
     /// 管制員沒給高度時，飛行員維持目前高度，不會自己繼續下降。
     /// </summary>
-    internal void AssignHeading(double headingDeg)
+    internal void AssignHeading(double headingDeg, TurnDirection? turn = null)
     {
         AssignedHeadingDeg = Heading.Normalize(headingDeg);
         AssignedAltitudeFt ??= AltitudeFt;
+        _forcedTurn = turn;
+    }
+
+    /// <summary>
+    /// 直飛航點。航點在程序上：從該點接回程序，高度維持現有指令（被引導時鎖定的高度仍有效，
+    /// 要恢復程序高度得另外說 resume）。航點不在程序上：飛到該點後維持航向，並鎖定目前高度。
+    /// </summary>
+    internal void ProceedDirect(string fixName, Vec2 pos)
+    {
+        int index = _route.FindIndex(_nextIndex, p => p.Name == fixName);
+        if (index < 0)
+        {
+            _route.RemoveRange(_nextIndex, _route.Count - _nextIndex);
+            _route.Add(new RoutePoint(fixName, pos, null, null));
+            index = _route.Count - 1;
+            AssignedAltitudeFt ??= AltitudeFt;
+        }
+
+        _nextIndex = index;
+        AssignedHeadingDeg = null;
+        _forcedTurn = null;
+        ResetProcedureLatches();
+    }
+
+    /// <summary>恢復照程序飛：直飛 <see cref="ResumeFix"/>，程序上的高度、速度限制重新生效。</summary>
+    internal void ResumeOwnNavigation()
+    {
+        AssignedHeadingDeg = null;
+        AssignedAltitudeFt = null;
+        AssignedSpeedKt = null;
+        _forcedTurn = null;
+        ResetProcedureLatches();
+    }
+
+    private void ResetProcedureLatches()
+    {
+        _descendingToIndex = -1;
+        _slowingToIndex = -1;
     }
 
     internal void AssignAltitude(double altitudeFt) => AssignedAltitudeFt = altitudeFt;
@@ -140,8 +187,25 @@ public sealed class Aircraft
             targetHeading = HeadingDeg;
         }
 
+        double delta = Heading.ShortestDelta(HeadingDeg, targetHeading);
+        if (_forcedTurn is { } forced)
+        {
+            // 指定反向大轉：剩下的轉角少於 180° 後，最短方向就是同一邊，交回一般邏輯。
+            double forcedDelta = forced == TurnDirection.Right
+                ? Heading.Normalize(targetHeading - HeadingDeg)
+                : -Heading.Normalize(HeadingDeg - targetHeading);
+            if (Math.Abs(forcedDelta) < 180)
+            {
+                _forcedTurn = null;
+            }
+            else
+            {
+                delta = forcedDelta;
+            }
+        }
+
         double maxTurn = TurnRateDegPerSec * dt;
-        double turn = Math.Clamp(Heading.ShortestDelta(HeadingDeg, targetHeading), -maxTurn, maxTurn);
+        double turn = Math.Clamp(delta, -maxTurn, maxTurn);
         HeadingDeg = Heading.Normalize(HeadingDeg + turn);
     }
 

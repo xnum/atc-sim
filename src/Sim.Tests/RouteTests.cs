@@ -95,4 +95,51 @@ public class RouteTests
 
         Assert.Equal(9000, aircraft.AltitudeFt, 1e-6);
     }
+
+    [Fact]
+    public void Direct_to_a_later_fix_on_the_route_rejoins_the_procedure_from_there()
+    {
+        var aircraft = OnRoute();
+        var world = WorldWith(aircraft);
+        world.Issue(new AssignHeading(aircraft.Callsign, 270));
+        world.Advance(60);
+
+        world.Issue(new ProceedDirect(aircraft.Callsign, "C"));
+        world.Advance(World.TickSeconds);
+
+        Assert.Equal("C", aircraft.NextFix?.Name);
+        Assert.Null(aircraft.AssignedHeadingDeg);
+    }
+
+    [Fact]
+    public void Resume_own_navigation_flies_back_to_the_fix_it_left_and_descends_via_again()
+    {
+        // 被引導時高度鎖在當下；恢復程序後，程序上的高度限制重新生效，飛機要能繼續下降。
+        var aircraft = OnRoute();
+        var world = WorldWith(aircraft);
+        world.Advance(60);
+        world.Issue(new AssignHeading(aircraft.Callsign, 300));
+        world.Advance(60);
+        double altitudeWhenResumed = aircraft.AltitudeFt;
+        Assert.True(SpecialCommands.IsAvailable(aircraft, SpecialCommand.ResumeOwnNavigation));
+
+        world.Issue(new ResumeOwnNavigation(aircraft.Callsign));
+        world.Advance(World.TickSeconds);
+        Assert.Equal("B", aircraft.NextFix?.Name);
+        Assert.False(aircraft.IsOffProcedure);
+
+        world.Advance(400);
+        Assert.True(aircraft.AltitudeFt < altitudeWhenResumed - 1000,
+            $"still at {aircraft.AltitudeFt:F0}ft, resumed at {altitudeWhenResumed:F0}ft");
+    }
+
+    [Fact]
+    public void Resume_is_unavailable_while_already_on_the_procedure()
+    {
+        // 選單上停用的意思是「說不出口」：飛機本來就在程序上，沒有東西可恢復。
+        var aircraft = OnRoute();
+
+        Assert.False(SpecialCommands.IsAvailable(aircraft, SpecialCommand.ResumeOwnNavigation));
+        Assert.True(SpecialCommands.IsAvailable(aircraft, SpecialCommand.ProceedDirect));
+    }
 }

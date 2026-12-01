@@ -19,26 +19,37 @@ public sealed class World
     private readonly List<Aircraft> _aircraft = new();
     private readonly Queue<Command> _pending = new();
     private readonly Queue<ScheduledSpawn> _spawns;
+    private readonly List<RadioMessage> _radio = new();
+    private readonly Random _rng;
     private double _accumulator;
 
-    public World(AirportData? airport = null)
-        : this(airport, Array.Empty<ScheduledSpawn>())
+    /// <summary>沒給飛行員參數時，飛行員立即複誦、立即執行、永遠正確。</summary>
+    public World(AirportData? airport = null, PilotModel? pilot = null, int seed = 0)
+        : this(airport, Array.Empty<ScheduledSpawn>(), pilot ?? PilotModel.Instant, seed)
     {
     }
 
-    private World(AirportData? airport, IEnumerable<ScheduledSpawn> spawns)
+    private World(AirportData? airport, IEnumerable<ScheduledSpawn> spawns, PilotModel pilot, int seed)
     {
         Airport = airport;
+        PilotModel = pilot;
+        Seed = seed;
+        _rng = new Random(seed);
         _spawns = new Queue<ScheduledSpawn>(spawns.OrderBy(s => s.Tick));
     }
 
     public AirportData? Airport { get; }
+    public PilotModel PilotModel { get; }
+    public int Seed { get; }
     public long Tick { get; private set; }
     public double TimeSeconds => Tick * TickSeconds;
     public IReadOnlyList<Aircraft> Aircraft => _aircraft;
 
+    /// <summary>無線電上說過的每一句話，依時間排列。</summary>
+    public IReadOnlyList<RadioMessage> Radio => _radio;
+
     /// <summary>依情境建立世界：飛機會在指定時間出現在到場程序的第一個航點。</summary>
-    public static World FromScenario(DataCatalog catalog, string scenarioName)
+    public static World FromScenario(DataCatalog catalog, string scenarioName, int seed = 0, PilotModel? pilot = null)
     {
         var scenario = catalog.Scenarios[scenarioName];
         var airport = catalog.Airports[scenario.Airport];
@@ -51,7 +62,7 @@ public sealed class World
             catalog.AircraftTypes[s.Type],
             stars[s.Star].Fixes.Select(f => new RoutePoint(f.Fix, fixes[f.Fix], f.AltFt, f.SpeedKt)).ToList()));
 
-        return new World(airport, spawns);
+        return new World(airport, spawns, pilot ?? catalog.Pilot, seed);
     }
 
     public void Add(Aircraft aircraft) => _aircraft.Add(aircraft);
@@ -84,6 +95,11 @@ public sealed class World
 
         foreach (var aircraft in _aircraft)
         {
+            aircraft.Pilot.Step(Tick, _radio.Add);
+        }
+
+        foreach (var aircraft in _aircraft)
+        {
             aircraft.Step(TickSeconds);
         }
 
@@ -98,8 +114,11 @@ public sealed class World
 
         switch (command)
         {
+            case Transmit or ProceedDirect or ResumeOwnNavigation:
+                aircraft.Pilot.Receive(command, Tick, PilotModel, _rng, FixPosition, _radio.Add);
+                break;
             case AssignHeading c:
-                aircraft.AssignHeading(c.HeadingDeg);
+                aircraft.AssignHeading(c.HeadingDeg, c.Turn);
                 break;
             case AssignAltitude c:
                 aircraft.AssignAltitude(c.AltitudeFt);
@@ -111,6 +130,8 @@ public sealed class World
                 throw new NotSupportedException($"Unhandled command {command.GetType().Name}");
         }
     }
+
+    private Vec2? FixPosition(string name) => Airport?.Fixes.FirstOrDefault(f => f.Name == name)?.Pos;
 
     private sealed record ScheduledSpawn(long Tick, string Callsign, AircraftType Type, IReadOnlyList<RoutePoint> Route)
     {

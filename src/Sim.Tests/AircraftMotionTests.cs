@@ -47,6 +47,24 @@ public class AircraftMotionTests
     }
 
     [Fact]
+    public void Forced_turn_direction_takes_the_long_way_round()
+    {
+        // 「左轉航向 090」從 000 出發要左轉 270°：用來讓飛機繞一圈拉開間隔。
+        var aircraft = At(altitudeFt: 0, iasKt: 160, headingDeg: 0);
+        var world = WorldWith(aircraft);
+        world.Issue(new AssignHeading(aircraft.Callsign, 90, TurnDirection.Left));
+
+        world.Advance(30);
+        Assert.Equal(270, aircraft.HeadingDeg, 1e-6);
+
+        world.Advance(59);
+        Assert.InRange(aircraft.HeadingDeg, 90.1, 100); // 左轉，從 093 這一側接近 090
+
+        world.Advance(1);
+        Assert.Equal(90, aircraft.HeadingDeg, 1e-6);
+    }
+
+    [Fact]
     public void Flies_along_its_heading_at_ground_speed()
     {
         var aircraft = At(altitudeFt: 0, iasKt: 240, headingDeg: 90);

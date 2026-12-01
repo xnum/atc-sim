@@ -22,16 +22,19 @@ public sealed class DataCatalog
     private DataCatalog(
         IReadOnlyDictionary<string, AircraftType> aircraftTypes,
         IReadOnlyDictionary<string, AirportData> airports,
-        IReadOnlyDictionary<string, Scenario> scenarios)
+        IReadOnlyDictionary<string, Scenario> scenarios,
+        PilotModel pilot)
     {
         AircraftTypes = aircraftTypes;
         Airports = airports;
         Scenarios = scenarios;
+        Pilot = pilot;
     }
 
     public IReadOnlyDictionary<string, AircraftType> AircraftTypes { get; }
     public IReadOnlyDictionary<string, AirportData> Airports { get; }
     public IReadOnlyDictionary<string, Scenario> Scenarios { get; }
+    public PilotModel Pilot { get; }
 
     public static DataCatalog LoadEmbedded()
     {
@@ -49,16 +52,39 @@ public sealed class DataCatalog
             .Order(StringComparer.Ordinal)
             .Select(Read);
 
-        return Load(Read(ResourcePrefix + "aircraft-types.json"), ReadAll("airports"), ReadAll("scenarios"));
+        return Load(Read(ResourcePrefix + "aircraft-types.json"), ReadAll("airports"), ReadAll("scenarios"),
+            Read(ResourcePrefix + "pilot.json"));
     }
 
-    public static DataCatalog Load(string aircraftTypesJson, IEnumerable<string> airportJsons, IEnumerable<string> scenarioJsons)
+    /// <summary>沒給飛行員參數時用 <see cref="PilotModel.Instant"/>。</summary>
+    public static DataCatalog Load(
+        string aircraftTypesJson,
+        IEnumerable<string> airportJsons,
+        IEnumerable<string> scenarioJsons,
+        string? pilotJson = null)
     {
         var types = Deserialize<List<AircraftType>>(aircraftTypesJson).ToDictionary(t => t.Icao);
         var airports = airportJsons.Select(Deserialize<AirportData>).ToDictionary(a => a.Icao);
         var scenarios = scenarioJsons.Select(Deserialize<Scenario>).ToDictionary(s => s.Name);
+        var pilot = pilotJson is null ? PilotModel.Instant : Deserialize<PilotModel>(pilotJson);
 
         var errors = new List<string>();
+        foreach (var type in types.Values.Where(t => t.MinSpeedKt >= t.MaxSpeedKt))
+        {
+            errors.Add($"Aircraft type {type.Icao}: minSpeedKt must be below maxSpeedKt");
+        }
+
+        if (pilot.ReadbackDelayMinSec < 0 || pilot.ReadbackDelayMinSec > pilot.ReadbackDelayMaxSec
+            || pilot.ExecutionDelayMinSec < 0 || pilot.ExecutionDelayMinSec > pilot.ExecutionDelayMaxSec)
+        {
+            errors.Add("Pilot model: delays must be 0 <= min <= max");
+        }
+
+        if (pilot.ReadbackErrorChance is < 0 or > 1 || pilot.SayAgainChance is < 0 or > 1)
+        {
+            errors.Add("Pilot model: chances must be between 0 and 1");
+        }
+
         foreach (var airport in airports.Values)
         {
             ValidateAirport(airport, errors);
@@ -74,7 +100,7 @@ public sealed class DataCatalog
             throw new InvalidDataException("Invalid game data:\n" + string.Join("\n", errors));
         }
 
-        return new DataCatalog(types, airports, scenarios);
+        return new DataCatalog(types, airports, scenarios, pilot);
     }
 
     private static T Deserialize<T>(string json) =>
