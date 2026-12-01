@@ -143,4 +143,68 @@ public class RouteTests
         Assert.False(SpecialCommands.IsAvailable(world, aircraft, SpecialCommand.ResumeOwnNavigation));
         Assert.True(SpecialCommands.IsAvailable(world, aircraft, SpecialCommand.ProceedDirect));
     }
+
+    [Fact]
+    public void Holding_at_a_fix_circles_it_at_the_present_altitude_until_resumed()
+    {
+        // 等待是爆量時的緩衝：飛機要留在航點附近、高度不變，恢復程序後從原本的航點接回去。
+        var aircraft = OnRoute();
+        var world = WorldWith(aircraft);
+        world.Advance(5); // 已經飛過起點 A，往 B 飛
+        world.Issue(new HoldAt(aircraft.Callsign, "B"));
+        world.Advance(1);
+        Assert.Contains(world.Radio, m => m.Text.StartsWith("Hold at B, inbound 360, right turns"));
+
+        int passes = 0;
+        bool near = false;
+        double farthestAfterArrival = 0;
+        bool arrived = false;
+        while (world.TimeSeconds < 20 * 60)
+        {
+            world.Advance(World.TickSeconds);
+            double d = Vec2.Distance(aircraft.Position, Route[1].Pos);
+            arrived |= d < 0.5;
+            if (arrived)
+            {
+                farthestAfterArrival = Math.Max(farthestAfterArrival, d);
+            }
+
+            if (d < 0.6 && !near) passes++;
+            near = d < 0.6;
+        }
+
+        // 等待速度 230 節，11000 呎約 280 節真空速、坡度限制下轉率約 1.8°/s：一圈約 4 分鐘，飛到 B 要 4 分鐘。
+        Assert.InRange(passes, 3, 6);
+        Assert.True(farthestAfterArrival < 9, $"wandered {farthestAfterArrival:F1}nm from the fix");
+        Assert.Equal(11000, aircraft.AltitudeFt, 1);
+        Assert.Equal(230, aircraft.IasKt, 1);
+        Assert.True(aircraft.IsOffProcedure);
+
+        Assert.Equal("B", aircraft.ResumeFix?.Name);
+        world.Issue(new ResumeOwnNavigation(aircraft.Callsign));
+        double closestToC = double.MaxValue;
+        while (world.TimeSeconds < 35 * 60)
+        {
+            world.Advance(World.TickSeconds);
+            closestToC = Math.Min(closestToC, Vec2.Distance(aircraft.Position, Route[2].Pos));
+        }
+
+        Assert.False(aircraft.IsHolding);
+        Assert.True(closestToC < 1, $"closest to C {closestToC:F1}nm");
+        Assert.Equal(6000, aircraft.AltitudeFt, 1); // 程序高度重新生效
+    }
+
+    [Fact]
+    public void A_heading_cancels_the_hold()
+    {
+        var aircraft = OnRoute();
+        var world = WorldWith(aircraft);
+        world.Issue(new HoldAt(aircraft.Callsign, "B"));
+        world.Advance(10);
+        world.Issue(new AssignHeading(aircraft.Callsign, 90));
+        world.Advance(60);
+
+        Assert.False(aircraft.IsHolding);
+        Assert.Equal(90, aircraft.HeadingDeg, 1);
+    }
 }

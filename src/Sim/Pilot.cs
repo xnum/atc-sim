@@ -44,6 +44,9 @@ public sealed record OwnNavigationClearance(string Fix) : LateralClearance;
 /// <summary>管制員下令重飛。執行後側向欄位換成跑道航向。</summary>
 public sealed record GoAroundClearance(string Runway) : LateralClearance;
 
+/// <summary>在航點等待，右轉，入航航道 InboundDeg。</summary>
+public sealed record HoldClearance(string Fix, double InboundDeg) : LateralClearance;
+
 /// <summary>
 /// 一個欄位（側向、高度或速度）目前的指令狀態，給畫面呈現複誦動畫用。
 /// Commanded 是管制員說的值；ReadBack 是飛行員複誦的值，複誦前等於 Commanded。
@@ -137,6 +140,16 @@ public sealed class Pilot
                 t.FixPos = env.FixPosition(c.Fix)
                     ?? _aircraft.Route.FirstOrDefault(p => p.Name == c.Fix)?.Pos
                     ?? throw new InvalidOperationException($"Unknown fix {c.Fix}");
+                break;
+            case HoldAt c:
+                t.FixPos = env.FixPosition(c.Fix)
+                    ?? _aircraft.Route.FirstOrDefault(p => p.Name == c.Fix)?.Pos
+                    ?? throw new InvalidOperationException($"Unknown fix {c.Fix}");
+                // 入航航道取現在飛向航點的方向，對齊 5°；已經在航點上就用目前航向。
+                double inbound = Vec2.Distance(_aircraft.Position, t.FixPos.Value) < 1
+                    ? _aircraft.HeadingDeg
+                    : _aircraft.Position.BearingTo(t.FixPos.Value);
+                lateral = new HoldClearance(c.Fix, Heading.Normalize(Math.Round(inbound / 5) * 5));
                 break;
             case ResumeOwnNavigation:
                 lateral = new OwnNavigationClearance(_aircraft.ResumeFix?.Name
@@ -252,7 +265,7 @@ public sealed class Pilot
         }
 
         // 截獲後畫面不再顯示已經不飛的航向、高度、速度（還在通話中的新指令除外）。
-        if (Lateral is { Phase: ClearancePhase.Executing } && Lateral.ReadBack is HeadingClearance or DirectClearance or OwnNavigationClearance)
+        if (Lateral is { Phase: ClearancePhase.Executing } && Lateral.ReadBack is HeadingClearance or DirectClearance or OwnNavigationClearance or HoldClearance)
         {
             Lateral = null;
         }
@@ -440,6 +453,9 @@ public sealed class Pilot
                     break;
                 case DirectClearance d:
                     _aircraft.ProceedDirect(d.Fix, t.FixPos!.Value);
+                    break;
+                case HoldClearance hold:
+                    _aircraft.Hold(t.FixPos!.Value, hold.InboundDeg);
                     break;
                 case OwnNavigationClearance:
                     _aircraft.ResumeOwnNavigation();

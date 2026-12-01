@@ -24,6 +24,7 @@ public partial class Hud : Node2D
     private readonly Font _mono = Fonts.Mono;
     private readonly List<(UiButton Button, Action OnClick)> _buttons = new();
     private bool _help;
+    private double _scaleBeforeHelp;
 
     public World World { get; init; } = null!;
     public GameClock Clock { get; init; } = null!;
@@ -42,7 +43,8 @@ public partial class Hud : Node2D
 
         if (_help)
         {
-            _help = false; // 說明視窗開著時，點哪裡都是關閉
+            _help = false; // 說明視窗開著時，點哪裡都是關閉，並恢復原本的倍速
+            Clock.Scale = _scaleBeforeHelp;
             GetViewport().SetInputAsHandled();
             return;
         }
@@ -78,7 +80,7 @@ public partial class Hud : Node2D
         }
 
         x += 12;
-        AddButton(ref x, "說明", _help, () => _help = true, 64);
+        AddButton(ref x, "說明", _help, OpenHelp, 64);
         if (OnQuit is { } quit)
         {
             AddButton(ref x, "結束", false, () => CallDeferred(MethodName.Quit), 64);
@@ -88,7 +90,7 @@ public partial class Hud : Node2D
             button.Draw(this, _font, 15);
         }
 
-        if (Clock.Scale == 0)
+        if (Clock.Scale == 0 && !_help)
         {
             DrawString(_font, new Vector2(x + 16, 26), "暫停中", fontSize: 15, modulate: Bad);
         }
@@ -102,6 +104,14 @@ public partial class Hud : Node2D
     }
 
     private void Quit() => OnQuit?.Invoke();
+
+    /// <summary>看說明時暫停，不然飛機會在你讀字的時候撞在一起。</summary>
+    private void OpenHelp()
+    {
+        _help = true;
+        _scaleBeforeHelp = Clock.Scale;
+        Clock.Scale = 0;
+    }
 
     private void AddButton(ref float x, string label, bool active, Action onClick, float width)
     {

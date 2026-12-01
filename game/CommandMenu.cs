@@ -16,7 +16,7 @@ public partial class CommandMenu : PopupMenu
     {
         [SpecialCommand.ClearedIlsApproach] = "許可 ILS 進場",
         [SpecialCommand.ProceedDirect] = "直飛航點",
-        [SpecialCommand.Hold] = "等待",
+        [SpecialCommand.Hold] = "在航點等待",
         [SpecialCommand.ResumeOwnNavigation] = "恢復照程序飛",
         [SpecialCommand.ClearedToLand] = "許可落地",
         [SpecialCommand.GoAround] = "重飛",
@@ -26,13 +26,14 @@ public partial class CommandMenu : PopupMenu
     };
 
     private readonly PopupMenu _fixes = new();
+    private readonly PopupMenu _holdFixes = new();
     private Aircraft? _target;
 
     public World World { get; init; } = null!;
 
     public override void _Ready()
     {
-        foreach (var menu in new[] { this, _fixes })
+        foreach (var menu in new[] { this, _fixes, _holdFixes })
         {
             menu.AddThemeFontOverride("font", Fonts.Sans);
             menu.AddThemeFontOverride("font_separator", Fonts.Sans);
@@ -44,7 +45,16 @@ public partial class CommandMenu : PopupMenu
         foreach (var fix in World.Airport!.Fixes.Select(f => f.Name).Order(StringComparer.Ordinal))
         {
             _fixes.AddItem(fix);
+            _holdFixes.AddItem(fix);
         }
+
+        _holdFixes.IndexPressed += i =>
+        {
+            if (_target is not null && World.Aircraft.Contains(_target) && SpecialCommands.IsAvailable(World, _target, SpecialCommand.Hold))
+            {
+                World.Issue(new HoldAt(_target.Callsign, _holdFixes.GetItemText((int)i)));
+            }
+        };
 
         _fixes.IndexPressed += i =>
         {
@@ -60,6 +70,10 @@ public partial class CommandMenu : PopupMenu
             if (command == SpecialCommand.ProceedDirect)
             {
                 AddSubmenuNodeItem(Labels[command], _fixes, (int)command);
+            }
+            else if (command == SpecialCommand.Hold)
+            {
+                AddSubmenuNodeItem(Labels[command], _holdFixes, (int)command);
             }
             else
             {

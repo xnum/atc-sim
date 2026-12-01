@@ -145,9 +145,15 @@ public partial class RadarScope : Node2D
     {
         DrawMap();
         _hitAreas.Clear();
-        foreach (var history in _returns.Values)
+        // 依呼號順序放標籤，結果穩定；每個標籤挑和已放好的標籤、其他目標重疊最少的角落。
+        var placed = new List<Rect2>();
+        var targets = _returns.Values.Select(h => ToScreen(h[^1].Pos)).ToList();
+        foreach (var (callsign, history) in _returns.OrderBy(kv => kv.Key, StringComparer.Ordinal))
         {
-            DrawTrack(history);
+            Vector2 pos = ToScreen(history[^1].Pos);
+            Rect2 box = PlaceLabel(callsign, pos, placed, targets);
+            placed.Add(box);
+            DrawTrack(history, box);
         }
 
         DrawConflictLines();
@@ -208,6 +214,7 @@ public partial class RadarScope : Node2D
         foreach (string gone in _returns.Keys.Where(k => !alive.Contains(k)).ToList())
         {
             _returns.Remove(gone);
+            _labelSlot.Remove(gone);
         }
     }
 
@@ -272,7 +279,39 @@ public partial class RadarScope : Node2D
         }
     }
 
-    private void DrawTrack(List<RadarReturn> history)
+    /// <summary>標籤的四個位置（右上、右下、左上、左下），存的是上次選的位置，沒有衝突就不動，免得標籤跳來跳去。</summary>
+    private static readonly Vector2[] LabelOffsets =
+    {
+        new(14, -44), new(14, 10), new(-14 - LabelWidth, -44), new(-14 - LabelWidth, 10),
+    };
+
+    private const float LabelWidth = 104;
+    private static readonly Vector2 LabelSize = new(LabelWidth, LineHeight * 4.3f);
+    private readonly Dictionary<string, int> _labelSlot = new();
+
+    private Rect2 PlaceLabel(string callsign, Vector2 pos, List<Rect2> placed, List<Vector2> targets)
+    {
+        float Overlap(Rect2 box) =>
+            placed.Sum(p => p.Intersection(box).Area)
+            + targets.Where(t => t != pos).Sum(t => new Rect2(t - new Vector2(6, 6), new Vector2(12, 12)).Intersection(box).Area);
+
+        int preferred = _labelSlot.GetValueOrDefault(callsign);
+        int best = preferred;
+        float bestOverlap = Overlap(new Rect2(pos + LabelOffsets[preferred], LabelSize));
+        for (int i = 0; i < LabelOffsets.Length && bestOverlap > 0; i++)
+        {
+            float overlap = Overlap(new Rect2(pos + LabelOffsets[i], LabelSize));
+            if (overlap < bestOverlap)
+            {
+                (best, bestOverlap) = (i, overlap);
+            }
+        }
+
+        _labelSlot[callsign] = best;
+        return new Rect2(pos + LabelOffsets[best], LabelSize);
+    }
+
+    private void DrawTrack(List<RadarReturn> history, Rect2 labelBox)
     {
         for (int i = 0; i < history.Count - 1; i++)
         {
@@ -292,8 +331,10 @@ public partial class RadarScope : Node2D
         DrawLine(pos, ToScreen(r.Pos.Move(r.HeadingDeg, r.GroundSpeedKt / 60.0)), target, 1f, true);
         DrawRect(new Rect2(pos - new Vector2(3, 3), new Vector2(6, 6)), target, filled: false, width: 1.5f);
 
-        Vector2 label = pos + new Vector2(14, -30);
-        DrawLine(pos + new Vector2(4, -4), label + new Vector2(-2, 10), target with { A = 0.6f }, 1f, true);
+        Vector2 label = labelBox.Position + new Vector2(0, LineHeight);
+        // 引線從目標拉到標籤框最近的一點。
+        var anchor = new Vector2(Mathf.Clamp(pos.X, labelBox.Position.X - 2, labelBox.End.X), Mathf.Clamp(pos.Y, labelBox.Position.Y, labelBox.End.Y));
+        DrawLine(pos + (anchor - pos).Normalized() * 5, anchor, target with { A = 0.6f }, 1f, true);
 
         // 標籤上的指令欄位讀即時狀態，不等雷達掃描：這是管制員自己輸入的資料，複誦動畫要立刻看得到。
         var aircraft = World.Aircraft.FirstOrDefault(a => a.Callsign == r.Callsign);
@@ -335,7 +376,7 @@ public partial class RadarScope : Node2D
         }
 
         _hitAreas[r.Callsign] = new Rect2(pos - new Vector2(10, 10), new Vector2(20, 20))
-            .Merge(new Rect2(label - new Vector2(0, LineHeight), new Vector2(Math.Max(90, line4.X - label.X), LineHeight * 4.3f)));
+            .Merge(new Rect2(labelBox.Position, new Vector2(Math.Max(LabelWidth, line4.X - label.X), labelBox.Size.Y)));
     }
 
     private Color _labelColor = LabelColor;
@@ -356,6 +397,7 @@ public partial class RadarScope : Node2D
         DirectClearance d => $">{d.Fix}",
         OwnNavigationClearance o => $">{o.Fix}",
         GoAroundClearance => "GA",
+        HoldClearance hold => $"HLD {hold.Fix}",
         _ => "",
     };
 

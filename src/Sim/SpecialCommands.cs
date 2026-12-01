@@ -33,6 +33,7 @@ public static class SpecialCommands
         {
             SpecialCommand.ClearedIlsApproach => airborne && !onApproach,
             SpecialCommand.ProceedDirect => airborne,
+            SpecialCommand.Hold => airborne && !aircraft.LocalizerCaptured,
             SpecialCommand.ResumeOwnNavigation => airborne && aircraft.ResumeFix is not null && aircraft.IsOffProcedure,
             SpecialCommand.ClearedToLand => airborne && onApproach && !Active(aircraft.Pilot.Landing),
             SpecialCommand.GoAround => airborne && onApproach,

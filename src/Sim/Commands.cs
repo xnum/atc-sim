@@ -34,6 +34,9 @@ public sealed record ClearedToLand(string Callsign, string Runway) : Command(Cal
 /// <summary>重飛：沿跑道航向爬升到重飛高度。</summary>
 public sealed record GoAround(string Callsign) : Command(Callsign);
 
+/// <summary>在航點等待：右轉、一分鐘航段，入航航道是收到指令時飛向航點的方向。維持目前高度。</summary>
+public sealed record HoldAt(string Callsign, string Fix) : Command(Callsign);
+
 /// <summary>進跑道等待。</summary>
 public sealed record LineUpAndWait(string Callsign) : Command(Callsign);
 

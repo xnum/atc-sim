@@ -69,6 +69,21 @@ public sealed class Aircraft
     private TurnDirection? _forcedTurn;
     private double? _previousGlidepathDelta;
     private double _lineUpRemainingSec;
+    private HoldState? _hold;
+
+    private enum HoldLeg { ToFix, Outbound, Inbound }
+
+    private sealed class HoldState(Vec2 fix, double inboundDeg)
+    {
+        public Vec2 Fix { get; } = fix;
+        public double InboundDeg { get; } = inboundDeg;
+        public HoldLeg Leg { get; set; } = HoldLeg.ToFix;
+        public double OutboundSec { get; set; }
+    }
+
+    /// <summary>等待航線的出航航段長度（秒），從轉到出航航向起算；沒有速度指示時的等待速度（14000 呎以下上限 230 節）。</summary>
+    private const double HoldLegSec = 60;
+    private const double HoldingSpeedKt = 230;
 
     public Aircraft(
         string callsign,
@@ -179,13 +194,13 @@ public sealed class Aircraft
         Math.Ceiling(Math.Max(Type.MinSpeedKt, Type.ApproachSpeedKt + 30) / ClearanceGrid.SpeedStepKt) * ClearanceGrid.SpeedStepKt;
 
     /// <summary>下一個要飛往的航點；不在程序上時為 null。</summary>
-    public RoutePoint? NextFix => AssignedHeadingDeg is null && _nextIndex < _route.Count ? _route[_nextIndex] : null;
+    public RoutePoint? NextFix => AssignedHeadingDeg is null && _hold is null && _nextIndex < _route.Count ? _route[_nextIndex] : null;
 
     /// <summary>恢復照程序飛時要直飛的航點：被引導離開時原本要去的那一點。程序已飛完則為 null。</summary>
     public RoutePoint? ResumeFix => _nextIndex < _route.Count ? _route[_nextIndex] : null;
 
     /// <summary>是否偏離程序：被雷達引導，或程序上的高度、速度被指定值取代。</summary>
-    public bool IsOffProcedure => AssignedHeadingDeg is not null || AssignedAltitudeFt is not null || AssignedSpeedKt is not null;
+    public bool IsOffProcedure => AssignedHeadingDeg is not null || _hold is not null || AssignedAltitudeFt is not null || AssignedSpeedKt is not null;
 
     /// <summary>真空速：同樣的指示空速，越高飛得越快，約每千呎多 2%。</summary>
     public double TasKt => IasKt * (1 + 0.02 * AltitudeFt / 1000.0);
@@ -214,6 +229,7 @@ public sealed class Aircraft
     /// </summary>
     internal void AssignHeading(double headingDeg, TurnDirection? turn = null)
     {
+        _hold = null;
         AssignedHeadingDeg = Heading.Normalize(headingDeg);
         AssignedAltitudeFt ??= AltitudeFt;
         _forcedTurn = turn;
@@ -237,12 +253,30 @@ public sealed class Aircraft
         _nextIndex = index;
         AssignedHeadingDeg = null;
         _forcedTurn = null;
+        _hold = null;
         ResetProcedureLatches();
     }
+
+    /// <summary>
+    /// 在航點等待：先直飛航點，之後右轉出航一分鐘、右轉回航點，一直重複。維持目前高度與速度。
+    /// 程序的位置保留，恢復照程序飛時從原本要去的航點接回。
+    /// </summary>
+    internal void Hold(Vec2 fix, double inboundDeg)
+    {
+        _hold = new HoldState(fix, inboundDeg);
+        AssignedHeadingDeg = null;
+        AssignedAltitudeFt ??= AltitudeFt;
+        _forcedTurn = null;
+        ResetProcedureLatches();
+    }
+
+    /// <summary>是否正在等待（含飛向等待航點的途中）。</summary>
+    public bool IsHolding => _hold is not null;
 
     /// <summary>恢復照程序飛：直飛 <see cref="ResumeFix"/>，程序上的高度、速度限制重新生效。</summary>
     internal void ResumeOwnNavigation()
     {
+        _hold = null;
         AssignedHeadingDeg = null;
         AssignedAltitudeFt = null;
         AssignedSpeedKt = null;
@@ -443,6 +477,7 @@ public sealed class Aircraft
             {
                 LocalizerCaptured = true;
                 AssignedHeadingDeg = null;
+                _hold = null;
                 _forcedTurn = null;
                 _nextIndex = _route.Count;
                 ResetProcedureLatches();
@@ -473,6 +508,10 @@ public sealed class Aircraft
         else if (AssignedHeadingDeg is { } assigned)
         {
             targetHeading = assigned;
+        }
+        else if (_hold is { } hold)
+        {
+            targetHeading = HoldHeading(hold, dt);
         }
         else if (IsDeparture && DepartureRunway is { } dep && AltitudeFt < dep.ElevationFt + MinTurnHeightFt)
         {
@@ -517,6 +556,43 @@ public sealed class Aircraft
         double maxTurn = TurnRateDegPerSec * dt;
         double turn = Math.Clamp(delta, -maxTurn, maxTurn);
         HeadingDeg = Heading.Normalize(HeadingDeg + turn);
+    }
+
+    /// <summary>等待航線：到航點後右轉出航，出航一分鐘後右轉回航點。回程直接對準航點飛，風和轉彎誤差都會自己修掉。</summary>
+    private double HoldHeading(HoldState hold, double dt)
+    {
+        double outbound = Heading.Normalize(hold.InboundDeg + 180);
+        switch (hold.Leg)
+        {
+            case HoldLeg.ToFix or HoldLeg.Inbound:
+                double distance = Vec2.Distance(Position, hold.Fix);
+                // 飛過航點：大致在入航方向上、航點已在身後。轉回航點的途中航點也在身後，那不算。
+                bool passed = distance < 2 && Math.Abs(Heading.ShortestDelta(HeadingDeg, hold.InboundDeg)) < 90
+                    && Math.Abs(Heading.ShortestDelta(HeadingDeg, Position.BearingTo(hold.Fix))) > 90;
+                if (distance > 0.3 && !passed)
+                {
+                    return Position.BearingTo(hold.Fix);
+                }
+
+                hold.Leg = HoldLeg.Outbound;
+                hold.OutboundSec = 0;
+                _forcedTurn = TurnDirection.Right;
+                return outbound;
+            default:
+                if (Math.Abs(Heading.ShortestDelta(HeadingDeg, outbound)) < 5)
+                {
+                    hold.OutboundSec += dt;
+                }
+
+                if (hold.OutboundSec < HoldLegSec)
+                {
+                    return outbound;
+                }
+
+                hold.Leg = HoldLeg.Inbound;
+                _forcedTurn = TurnDirection.Right;
+                return Position.BearingTo(hold.Fix);
+        }
     }
 
     /// <summary>接近航點時提前轉向下一段（轉彎提前量），飛過最後一個航點時結束程序。</summary>
@@ -615,6 +691,11 @@ public sealed class Aircraft
             target = Math.Min(target, SpeedLimitBelow10000Kt);
         }
 
+        if (_hold is not null && AssignedSpeedKt is null)
+        {
+            target = Math.Min(target, Math.Max(Type.MinSpeedKt, HoldingSpeedKt)); // 進等待自己減到等待速度
+        }
+
         // 五邊上放襟翼、放輪子，減速比平飛快。
         double decel = shortFinal ? Math.Max(Type.DecelKtPerSec, LandingConfigDecelKtPerSec) : Type.DecelKtPerSec;
         double diff = target - IasKt;
@@ -655,7 +736,7 @@ public sealed class Aircraft
     /// <summary>沿航路找下一個有限制的航點，回傳限制值、沿航路的距離與航點索引。</summary>
     private (double Value, double DistanceNm, int Index)? FindNextConstraint(Func<RoutePoint, double?> select)
     {
-        if (AssignedHeadingDeg is not null)
+        if (AssignedHeadingDeg is not null || _hold is not null)
         {
             return null;
         }

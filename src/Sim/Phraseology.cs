@@ -43,6 +43,9 @@ internal static class Phraseology
             case DirectClearance d:
                 parts.Add($"proceed direct {d.Fix}");
                 break;
+            case HoldClearance hold:
+                parts.Add($"hold at {hold.Fix}, inbound course {Hdg(hold.InboundDeg)}, right turns");
+                break;
             case OwnNavigationClearance o:
                 parts.Add($"resume own navigation direct {o.Fix}, descend via the arrival");
                 break;
@@ -108,6 +111,9 @@ internal static class Phraseology
                 break;
             case DirectClearance d:
                 parts.Add($"direct {d.Fix}");
+                break;
+            case HoldClearance hold:
+                parts.Add($"hold at {hold.Fix}, inbound {Hdg(hold.InboundDeg)}, right turns");
                 break;
             case OwnNavigationClearance o:
                 parts.Add($"own navigation direct {o.Fix}, descend via");

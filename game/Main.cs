@@ -12,6 +12,7 @@ namespace AtcSim.Game;
 /// 組裝點：開始畫面選交通量，再建立模擬世界與各畫面節點，推進時間。
 ///
 /// 除錯用啟動參數（不是已定案的遊戲功能），放在 `--` 之後。帶了任何一個就跳過開始畫面：
+///   --start-screen                顯示開始畫面，截一張圖後結束（驗證開始畫面排版用）
 ///   --level=medium                直接開始，交通量 light / medium / heavy
 ///   --scenario=demo               用固定情境而不是交通產生器（--clicks、--screenshots 沒指定時的預設）
 ///   --sim-speed=8                 模擬時間快轉
@@ -38,6 +39,7 @@ public partial class Main : Node2D
     private Queue<(double At, string Target, string Kind)> _clicks = new();
     private string _screenshotDir = "";
     private RadarScope _radar = null!;
+    private int _startScreenFrames;
 
     public override void _Ready()
     {
@@ -57,7 +59,11 @@ public partial class Main : Node2D
             .Select(p => (double.Parse(p[0], CultureInfo.InvariantCulture), p[1], p.Length > 2 ? p[2] : "left")));
         _screenshotDir = Arg("--screenshot-dir=") ?? OS.GetUserDataDir();
 
-        if (Arg("--level=") is { } level)
+        if (Arg("--start-screen") is not null)
+        {
+            ShowStartScreen();
+        }
+        else if (Arg("--level=") is { } level)
         {
             StartGame(Enum.Parse<TrafficLevel>(level, ignoreCase: true));
         }
@@ -150,6 +156,12 @@ public partial class Main : Node2D
     {
         if (_world is null)
         {
+            if (_start is not null && Arg("--start-screen") is not null && ++_startScreenFrames == 30)
+            {
+                SaveScreenshot($"{_screenshotDir}/start.png");
+                GetTree().Quit();
+            }
+
             return;
         }
 
@@ -164,14 +176,18 @@ public partial class Main : Node2D
         if (_screenshots.TryPeek(out double at) && _world.TimeSeconds >= at)
         {
             _screenshots.Dequeue();
-            string path = $"{_screenshotDir}/t{(int)at:0000}.png";
-            GetViewport().GetTexture().GetImage().SavePng(path);
-            GD.Print($"screenshot {path}");
+            SaveScreenshot($"{_screenshotDir}/t{(int)at:0000}.png");
             if (_screenshots.Count == 0)
             {
                 GetTree().Quit();
             }
         }
+    }
+
+    private void SaveScreenshot(string path)
+    {
+        GetViewport().GetTexture().GetImage().SavePng(path);
+        GD.Print($"screenshot {path}");
     }
 
     private void InjectClick(string target, string kind)

@@ -204,7 +204,7 @@ public sealed class World
 
         switch (command)
         {
-            case Transmit or ProceedDirect or ResumeOwnNavigation or ClearedApproach or ClearedToLand or GoAround
+            case Transmit or ProceedDirect or HoldAt or ResumeOwnNavigation or ClearedApproach or ClearedToLand or GoAround
                 or LineUpAndWait or ClearedForTakeoff or CancelTakeoff:
                 aircraft.Pilot.Receive(command, Tick, _pilotEnv);
                 break;
