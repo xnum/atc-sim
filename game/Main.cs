@@ -15,6 +15,7 @@ namespace AtcSim.Game;
 ///   --sim-speed=8                 模擬時間快轉
 ///   --screenshots=60,300,600      在這些模擬秒數截圖，截完後結束程式
 ///   --screenshot-dir=/some/path   截圖存放位置
+///   --ui-scale=1.25               暫時覆寫介面大小（不寫回設定檔）
 /// </summary>
 public partial class Main : Node2D
 {
@@ -32,6 +33,7 @@ public partial class Main : Node2D
             .Split(',', StringSplitOptions.RemoveEmptyEntries)
             .Select(t => double.Parse(t, CultureInfo.InvariantCulture)));
         _screenshotDir = Arg(args, "--screenshot-dir=") ?? OS.GetUserDataDir();
+        AddChild(new DisplaySettings { UiScaleOverride = Arg(args, "--ui-scale=") });
         AddChild(new RadarScope { World = _world, SimSpeed = _simSpeed });
     }
 

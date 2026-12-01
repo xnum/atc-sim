@@ -12,6 +12,7 @@ config/features=PackedStringArray("4.7", "C#")
 
 window/size/viewport_width=1280
 window/size/viewport_height=800
+window/size/mode=2
 
 [dotnet]
 

@@ -16,6 +16,7 @@ public partial class RadarScope : Node2D
     private const int HistoryDots = 5;
     private const float MinPxPerNm = 2f;
     private const float MaxPxPerNm = 80f;
+    private const float InitialRadiusNm = 36f;
 
     private static readonly Color Coast = new("2b4462");
     private static readonly Color Ring = new("16253a");
@@ -30,7 +31,7 @@ public partial class RadarScope : Node2D
     private readonly Dictionary<string, List<RadarReturn>> _returns = new();
     private readonly Font _font = new SystemFont { FontNames = new[] { "Menlo", "Monaco", "Courier New" } };
     private long _lastSweep = -1;
-    private float _pxPerNm = 9f;
+    private float _pxPerNm;
     private Vec2 _centerNm = new(-4, 0);
 
     public World World { get; init; } = null!;
@@ -38,6 +39,13 @@ public partial class RadarScope : Node2D
 
     public override void _Process(double delta)
     {
+        if (_pxPerNm == 0)
+        {
+            // 開場讓整個進近空域（約 36 海浬半徑）剛好填滿視窗短邊。
+            Vector2 size = GetViewportRect().Size;
+            _pxPerNm = Mathf.Clamp(Math.Min(size.X, size.Y) / 2 / InitialRadiusNm, MinPxPerNm, MaxPxPerNm);
+        }
+
         long sweep = (long)Math.Floor(World.TimeSeconds / SweepSeconds);
         if (sweep != _lastSweep)
         {
