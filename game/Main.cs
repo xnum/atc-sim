@@ -15,6 +15,7 @@ namespace AtcSim.Game;
 ///   --start-screen                顯示開始畫面，截一張圖後結束（驗證開始畫面排版用）
 ///   --level=medium                直接開始，交通量 light / medium / heavy
 ///   --tutorial=1                  直接開始第幾課教學
+///   --settings                    直接開設定頁
 ///   --scenario=demo               用固定情境而不是交通產生器（--clicks、--screenshots 沒指定時的預設）
 ///   --sim-speed=8                 模擬時間快轉
 ///   --screenshots=60,300,600      在這些模擬秒數截圖，截完後結束程式
@@ -39,6 +40,8 @@ public partial class Main : Node2D
     private World? _world;
     private Node? _game;
     private StartScreen? _start;
+    private SettingsScreen? _settings;
+    private DisplaySettings _display = null!;
     private Queue<Trigger> _screenshots = new();
     private Queue<(Trigger At, string Target, string Kind)> _clicks = new();
     private double _startedAt;
@@ -54,7 +57,8 @@ public partial class Main : Node2D
 
         _args = OS.GetCmdlineUserArgs();
         _catalog = DataCatalog.LoadEmbedded();
-        AddChild(new DisplaySettings { UiScaleOverride = Arg("--ui-scale=") });
+        _display = new DisplaySettings { UiScaleOverride = Arg("--ui-scale=") };
+        AddChild(_display);
 
         _screenshots = new Queue<Trigger>((Arg("--screenshots=") ?? "")
             .Split(',', StringSplitOptions.RemoveEmptyEntries)
@@ -70,6 +74,10 @@ public partial class Main : Node2D
         if (Arg("--start-screen") is not null)
         {
             ShowStartScreen();
+        }
+        else if (Arg("--settings") is not null)
+        {
+            ShowSettings();
         }
         else if (Arg("--tutorial=") is { } lesson)
         {
@@ -91,13 +99,29 @@ public partial class Main : Node2D
 
     private void ShowStartScreen()
     {
+        _settings?.QueueFree();
+        _settings = null;
         _game?.QueueFree();
         _game = null;
         _world = null;
         _start = new StartScreen { AirportName = _catalog.Airports["ZKES"] is var a ? $"{a.Icao} {a.Name}" : "" };
         _start.Chosen += level => StartGame(level);
         _start.TutorialChosen += StartTutorial;
+        _start.SettingsChosen += () => Callable.From(ShowSettings).CallDeferred();
         AddChild(_start);
+    }
+
+    private void ShowSettings()
+    {
+        _start?.QueueFree();
+        _start = null;
+        _settings = new SettingsScreen
+        {
+            Display = _display,
+            Airlines = _catalog.Airlines.Values.ToList(),
+            OnBack = () => Callable.From(ShowStartScreen).CallDeferred(),
+        };
+        AddChild(_settings);
     }
 
     /// <summary>level 為 null 時用固定情境（除錯與截圖驗證用）。</summary>
@@ -207,20 +231,22 @@ public partial class Main : Node2D
                 SaveScreenshot($"{_screenshotDir}/start.png");
                 GetTree().Quit();
             }
-
-            return;
+        }
+        else
+        {
+            _world.Advance(delta * _clock.Scale);
         }
 
-        _world.Advance(delta * _clock.Scale);
-
+        // 開始畫面、設定頁沒有模擬時間：只有 r 開頭的真實秒數會觸發。
+        double sim = _world?.TimeSeconds ?? 0;
         double real = Time.GetTicksMsec() / 1000.0 - _startedAt;
-        while (_clicks.TryPeek(out var click) && click.At.Due(_world.TimeSeconds, real))
+        while (_clicks.TryPeek(out var click) && click.At.Due(sim, real))
         {
             _clicks.Dequeue();
             InjectClick(click.Target, click.Kind);
         }
 
-        if (_screenshots.TryPeek(out var at) && at.Due(_world.TimeSeconds, real))
+        if (_screenshots.TryPeek(out var at) && at.Due(sim, real))
         {
             _screenshots.Dequeue();
             SaveScreenshot($"{_screenshotDir}/{(at.Real ? "r" : "t")}{(int)at.Seconds:0000}.png");

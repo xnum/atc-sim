@@ -34,6 +34,8 @@ dotnet build game/AtcSim.csproj && /Applications/Godot_mono.app/Contents/MacOS/G
 /Applications/Godot_mono.app/Contents/MacOS/Godot --path game -- --sim-speed=30 --screenshots=240,780 --screenshot-dir=/tmp
 # 截開始畫面後結束
 /Applications/Godot_mono.app/Contents/MacOS/Godot --path game -- --start-screen --screenshot-dir=/tmp
+# 直接開設定頁，開啟後第 4 秒（真實秒數）截圖後結束
+/Applications/Godot_mono.app/Contents/MacOS/Godot --path game -- --settings --screenshots=r4 --screenshot-dir=/tmp
 # 暫時以 1.5 倍介面大小執行，不寫回設定檔
 /Applications/Godot_mono.app/Contents/MacOS/Godot --path game -- --ui-scale=1.5
 # 固定亂數、強制複誦錯誤，並在模擬第 20 秒點 CAL101、第 22 秒點羅盤正北、第 24 秒點中心送出

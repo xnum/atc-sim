@@ -43,22 +43,35 @@ public partial class DisplaySettings : Node
             return;
         }
 
-        int current = Array.FindIndex(Steps, v => v >= _uiScale - 1e-6);
-        double? next = key.Keycode switch
+        bool handled = true;
+        switch (key.Keycode)
         {
-            Key.Equal or Key.Plus => Steps[Math.Min(current + 1, Steps.Length - 1)],
-            Key.Minus => Steps[Math.Max(current - 1, 0)],
-            Key.Key0 => 1.0,
-            _ => null,
-        };
+            case Key.Equal or Key.Plus: Step(1); break;
+            case Key.Minus: Step(-1); break;
+            case Key.Key0: Set(1.0); break;
+            default: handled = false; break;
+        }
 
-        if (next is { } value)
+        if (handled)
         {
-            _uiScale = value;
-            Apply();
-            Save();
             GetViewport().SetInputAsHandled();
         }
+    }
+
+    public double UiScale => _uiScale;
+
+    /// <summary>放大（+1）或縮小（-1）一級，存進設定檔。設定頁的按鈕和 ⌘= ⌘- 共用。</summary>
+    public void Step(int direction)
+    {
+        int current = Array.FindIndex(Steps, v => v >= _uiScale - 1e-6);
+        Set(Steps[Math.Clamp(current + direction, 0, Steps.Length - 1)]);
+    }
+
+    private void Set(double value)
+    {
+        _uiScale = value;
+        Apply();
+        Save();
     }
 
     private void Apply()

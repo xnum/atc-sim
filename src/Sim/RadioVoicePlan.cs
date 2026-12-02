@@ -8,14 +8,8 @@ public static class RadioVoicePlan
 {
     public const int Speakers = 904;
 
-    /// <summary>管制員固定一個聲音：試聽檔裡第一個（libritts_r 說話者 3，低沉男聲，2026-12-02 使用者聽過）。</summary>
-    public const int ControllerSpeaker = 3;
-
-    /// <summary>
-    /// 聽起來不像無線電上的人（雜音、念書腔、太含糊）的說話者放這裡，飛行員不會分到。
-    /// 904 個裡使用者只聽過 7 個，其餘還沒人聽過；回報哪架飛機聲音不好，算出它的說話者加進來。
-    /// </summary>
-    public static readonly IReadOnlySet<int> ExcludedSpeakers = new HashSet<int>();
+    /// <summary>管制員預設的聲音：試聽檔裡第一個（libritts_r 說話者 3，低沉男聲，2026-12-02 使用者聽過）。設定頁可以換。</summary>
+    public const int DefaultControllerSpeaker = 3;
 
     /// <summary>念的時間目標是占用時間的這個比例，念完再換下一句。</summary>
     public const double Fill = 0.95;
@@ -36,8 +30,11 @@ public static class RadioVoicePlan
     /// </summary>
     public const double Overrun = 1.5;
 
-    /// <summary>飛行員的聲音：依呼號固定挑一個，同一架每次都一樣，不同飛機多半不同；不會和管制員同一個聲音。</summary>
-    public static int PilotSpeaker(string callsign)
+    /// <summary>
+    /// 飛行員的聲音：依呼號固定挑一個，同一架每次都一樣，不同飛機多半不同。
+    /// 不會和管制員同一個聲音，也不用玩家在設定頁排除的聲音；全部排除了就只避開管制員。
+    /// </summary>
+    public static int PilotSpeaker(string callsign, int controller, IReadOnlySet<int> excluded)
     {
         uint h = 2166136261; // FNV-1a：string.GetHashCode 每次啟動都不同
         foreach (char c in callsign)
@@ -45,14 +42,22 @@ public static class RadioVoicePlan
             h = (h ^ c) * 16777619;
         }
 
-        for (uint i = 0; ; i++)
+        int Pick(Func<int, bool> usable)
         {
-            int sid = (int)((h + i) % Speakers);
-            if (sid != ControllerSpeaker && !ExcludedSpeakers.Contains(sid))
+            for (uint i = 0; i < Speakers; i++)
             {
-                return sid;
+                int sid = (int)((h + i) % Speakers);
+                if (usable(sid))
+                {
+                    return sid;
+                }
             }
+
+            return -1;
         }
+
+        int sid = Pick(s => s != controller && !excluded.Contains(s));
+        return sid >= 0 ? sid : Pick(s => s != controller);
     }
 
     /// <summary>

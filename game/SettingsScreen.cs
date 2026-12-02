@@ -1,0 +1,220 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using AtcSim.Sim;
+using AtcSim.Sim.Data;
+using Godot;
+
+namespace AtcSim.Game;
+
+/// <summary>
+/// 設定頁：從開始畫面進來。管制輔助、介面大小、語音開關，以及神經網路語音的聲音：
+/// 挑管制員（你）的聲音，試聽飛行員的聲音、不喜歡的排除掉。試聽和遊戲裡走同一個 <see cref="RadioPlayer"/>，聽到的就是遊戲裡的樣子。
+/// 改了立刻存進設定檔，沒有「套用」。
+/// </summary>
+public partial class SettingsScreen : Node2D
+{
+    private static readonly Color Text = new("9fb4c9");
+    private static readonly Color Dim = new("5f7690");
+    private static readonly Color Warn = new("ffcf6b");
+
+    private readonly Font _font = Fonts.Sans;
+    private readonly List<(UiButton Button, Action OnClick)> _buttons = new();
+    private Task<NeuralVoice?>? _neural;
+    private RadioPlayer? _player;
+    private Task<NeuralVoice.Pcm?>? _pending;
+    private string _status = "";
+    private (string Spoken, int Speaker)? _lastPilot;
+
+    public DisplaySettings Display { get; init; } = null!;
+    public IReadOnlyList<Airline> Airlines { get; init; } = Array.Empty<Airline>();
+    public Action? OnBack { get; init; }
+
+    private NeuralVoice? Neural => _neural is { IsCompletedSuccessfully: true, Result: { } voice } ? voice : null;
+
+    public override void _Ready()
+    {
+        if (DisplayServer.GetName() != "headless")
+        {
+            _neural = NeuralVoice.Load();
+            _player = new RadioPlayer();
+            AddChild(_player);
+            _player.Finished += () => _status = "";
+        }
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_pending is { IsCompleted: true } done)
+        {
+            _pending = null;
+            if (done.IsCompletedSuccessfully && done.Result is { } pcm)
+            {
+                _player!.Play(pcm);
+                _status = "播放中";
+            }
+            else
+            {
+                _status = "這句合成失敗";
+            }
+        }
+
+        QueueRedraw();
+    }
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (@event is InputEventKey { Pressed: true, Keycode: Key.Escape })
+        {
+            GetViewport().SetInputAsHandled();
+            OnBack?.Invoke();
+        }
+        else if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click
+            && _buttons.FirstOrDefault(b => b.Button.Rect.HasPoint(click.Position)) is { OnClick: { } act })
+        {
+            GetViewport().SetInputAsHandled();
+            act();
+        }
+    }
+
+    public override void _Draw()
+    {
+        Vector2 size = GetViewportRect().Size;
+        float left = Math.Max(40, size.X / 2 - 460);
+        float y = Math.Max(60, size.Y / 2 - 320);
+        _buttons.Clear();
+
+        DrawString(_font, new Vector2(left, y), "設定", fontSize: 32, modulate: Colors.White);
+        Button(new Rect2(left + 840, y - 30, 80, 40), "返回", false, () => OnBack?.Invoke());
+        y += 50;
+
+        Heading(ref y, left, "管制輔助");
+        float x = left;
+        Toggle(ref x, y, "高度輔助", AssistSettings.AltitudeAssist, v => AssistSettings.AltitudeAssist = v, 96);
+        Toggle(ref x, y, "高度圈", AssistSettings.AltitudeRings, v => AssistSettings.AltitudeRings = v, 80);
+        Toggle(ref x, y, "截獲區", AssistSettings.LocalizerSector, v => AssistSettings.LocalizerSector = v, 80);
+        DrawString(_font, new Vector2(x + 12, y + 25), "遊戲中上方資訊列也能切換；教學時一律顯示", fontSize: 14, modulate: Dim);
+        y += 70;
+
+        Heading(ref y, left, "介面大小");
+        Button(new Rect2(left, y, 40, 36), "−", false, () => Display.Step(-1));
+        DrawString(_font, new Vector2(left + 52, y + 25), $"{Display.UiScale:0.##}×", fontSize: 17, modulate: Colors.White);
+        Button(new Rect2(left + 110, y, 40, 36), "+", false, () => Display.Step(1));
+        DrawString(_font, new Vector2(left + 166, y + 25), "遊戲中也可以按 ⌘= 放大、⌘- 縮小、⌘0 還原", fontSize: 14, modulate: Dim);
+        y += 70;
+
+        Heading(ref y, left, "語音");
+        x = left;
+        Toggle(ref x, y, "念出無線電", AssistSettings.RadioVoice, v => AssistSettings.RadioVoice = v, 110);
+        DrawString(_font, new Vector2(x + 12, y + 25), "關掉後只看字幕，遊戲照常；遊戲中上方的「語音」也能切換", fontSize: 14, modulate: Dim);
+        DrawVoices(left, y + 56);
+
+        foreach (var (button, _) in _buttons)
+        {
+            button.Draw(this, _font, 15);
+        }
+    }
+
+    private void DrawVoices(float left, float y)
+    {
+        if (_neural is null || _neural is { IsCompleted: true } && Neural is null)
+        {
+            DrawString(_font, new Vector2(left, y + 20), "沒有安裝無線電語音模型，現在用系統語音（沒有無線電效果，不能選聲音）。", fontSize: 15, modulate: Warn);
+            DrawString(_font, new Vector2(left, y + 46), "在專案目錄執行 tools/fetch-voice.sh 下載（約 100 MB），重新開遊戲。", fontSize: 15, modulate: Text);
+            return;
+        }
+
+        if (Neural is not { } neural)
+        {
+            DrawString(_font, new Vector2(left, y + 20), "載入語音模型中…", fontSize: 15, modulate: Text);
+            return;
+        }
+
+        DrawString(_font, new Vector2(left, y + 20), "管制員（你）的聲音", fontSize: 16, modulate: Colors.White);
+        y += 34;
+        int controller = VoiceSettings.ControllerSpeaker;
+        Button(new Rect2(left, y, 40, 36), "◀", false, () => SetController(neural, (controller + RadioVoicePlan.Speakers - 1) % RadioVoicePlan.Speakers));
+        string label = $"聲音 {controller}{(controller == RadioVoicePlan.DefaultControllerSpeaker ? "（預設）" : "")}";
+        DrawString(_font, new Vector2(left + 52, y + 25), label, fontSize: 17, modulate: Colors.White);
+        Button(new Rect2(left + 190, y, 40, 36), "▶", false, () => SetController(neural, (controller + 1) % RadioVoicePlan.Speakers));
+        Button(new Rect2(left + 244, y, 64, 36), "隨機", false, () => SetController(neural, Random.Shared.Next(RadioVoicePlan.Speakers)));
+        Button(new Rect2(left + 316, y, 64, 36), "試聽", false, () => PreviewController(neural));
+        Button(new Rect2(left + 388, y, 80, 36), "回預設", false, () => SetController(neural, RadioVoicePlan.DefaultControllerSpeaker));
+        DrawString(_font, new Vector2(left + 484, y + 25), "共 904 個聲音，換了直接念一句", fontSize: 14, modulate: Dim);
+        y += 84;
+
+        DrawString(_font, new Vector2(left, y), "飛行員的聲音", fontSize: 16, modulate: Colors.White);
+        DrawString(_font, new Vector2(left + 112, y), "依呼號分配，同一架每次一樣；聽到不像無線電上的人就排除，用到它的飛機會換一個", fontSize: 14, modulate: Dim);
+        y += 14;
+        Button(new Rect2(left, y, 120, 36), "試聽一架", false, () => PreviewPilot(neural));
+        if (_lastPilot is { } last)
+        {
+            bool excluded = VoiceSettings.ExcludedSpeakers.Contains(last.Speaker);
+            DrawString(_font, new Vector2(left + 136, y + 25), $"{last.Spoken}（聲音 {last.Speaker}）", fontSize: 15, modulate: Text);
+            if (!excluded)
+            {
+                Button(new Rect2(left + 420, y, 130, 36), "不要這個聲音", false, () => VoiceSettings.Exclude(last.Speaker));
+            }
+            else
+            {
+                DrawString(_font, new Vector2(left + 420, y + 25), "已排除", fontSize: 15, modulate: Warn);
+            }
+        }
+
+        y += 50;
+        int count = VoiceSettings.ExcludedSpeakers.Count;
+        DrawString(_font, new Vector2(left, y + 25), count == 0 ? "沒有排除任何聲音" : $"已排除 {count} 個聲音", fontSize: 15, modulate: Text);
+        if (count > 0)
+        {
+            Button(new Rect2(left + 160, y, 100, 36), "全部恢復", false, VoiceSettings.ClearExcluded);
+        }
+
+        if (_status != "")
+        {
+            DrawString(_font, new Vector2(left, y + 70), _status, fontSize: 15, modulate: Dim);
+        }
+    }
+
+    private void SetController(NeuralVoice neural, int speaker)
+    {
+        VoiceSettings.ControllerSpeaker = speaker;
+        PreviewController(neural);
+    }
+
+    private void PreviewController(NeuralVoice neural) =>
+        Speak(neural, "Dynasty 123, descend and maintain 3000, reduce speed 180 knots", VoiceSettings.ControllerSpeaker);
+
+    private void PreviewPilot(NeuralVoice neural)
+    {
+        var airline = Airlines[Random.Shared.Next(Airlines.Count)];
+        int number = Random.Shared.Next(100, 1000);
+        int speaker = VoiceSettings.PilotSpeaker($"{airline.Icao}{number}");
+        string callsign = $"{airline.Telephony} {number}";
+        _lastPilot = ($"{airline.Icao}{number} {callsign}", speaker);
+        Speak(neural, $"Descend and maintain 3000, reduce speed 180 knots, {callsign}", speaker);
+    }
+
+    /// <summary>用自然語速念一句（遊戲裡會再對上占用時間，差不到兩成）。連按時只念最後一次：舊的合成完沒人接。</summary>
+    private void Speak(NeuralVoice neural, string text, int speaker)
+    {
+        _player!.Stop();
+        string spoken = RadioSpeech.Spoken(text);
+        _status = "合成中…";
+        _pending = Task.Run(() => neural.Synthesize(spoken, speaker, 1.0));
+    }
+
+    private void Heading(ref float y, float left, string text)
+    {
+        DrawString(_font, new Vector2(left, y), text, fontSize: 17, modulate: Colors.White);
+        y += 14;
+    }
+
+    private void Toggle(ref float x, float y, string label, bool on, Action<bool> set, float width)
+    {
+        Button(new Rect2(x, y, width, 36), label, on, () => set(!on));
+        x += width + 8;
+    }
+
+    private void Button(Rect2 rect, string label, bool active, Action onClick) => _buttons.Add((new UiButton(rect, label, active), onClick));
+}

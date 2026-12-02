@@ -6,7 +6,7 @@ using Godot;
 
 namespace AtcSim.Game;
 
-/// <summary>開始畫面：選教學或交通量，順便看一次操作說明。規則在遊戲中的「說明」裡。</summary>
+/// <summary>開始畫面：選教學或交通量，順便看一次操作說明；右上角進設定頁。規則在遊戲中的「說明」裡。</summary>
 public partial class StartScreen : Node2D
 {
     private static readonly (TrafficLevel Level, string Label, string Detail)[] Levels =
@@ -30,11 +30,20 @@ public partial class StartScreen : Node2D
     /// <summary>選了第幾課（從 0 起算）。</summary>
     public event Action<int>? TutorialChosen;
 
+    public event Action? SettingsChosen;
+
+    private UiButton _settings;
+
     public override void _Process(double delta) => QueueRedraw();
 
     public override void _UnhandledInput(InputEvent @event)
     {
-        if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click
+        if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } s && _settings.Rect.HasPoint(s.Position))
+        {
+            GetViewport().SetInputAsHandled();
+            SettingsChosen?.Invoke();
+        }
+        else if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click
             && _buttons.FirstOrDefault(b => b.Button.Rect.HasPoint(click.Position)) is { Button.Label: not null } hit)
         {
             GetViewport().SetInputAsHandled();
@@ -57,6 +66,8 @@ public partial class StartScreen : Node2D
         DrawString(_font, new Vector2(left, y), "ATC Sim", fontSize: 40, modulate: Colors.White);
         y += 36;
         DrawString(_font, new Vector2(left, y), $"{AirportName}　進近 + 塔台", fontSize: 18, modulate: Text);
+        _settings = new UiButton(new Rect2(left + 840, y - 66, 80, 40), "設定");
+        _settings.Draw(this, _font, 16);
         y += 50;
 
         DrawString(_font, new Vector2(left, y), "第一次玩？從教學開始", fontSize: 17, modulate: Colors.White);
