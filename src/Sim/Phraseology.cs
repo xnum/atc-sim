@@ -155,6 +155,27 @@ internal static class Phraseology
 
     public static string SayAgain(Aircraft aircraft) => $"Say again, {aircraft.Callsign}";
 
+    // 飛行員主動發話：呼號放最前面（複誦才放最後）。
+
+    public static string ReadyForDeparture(Aircraft aircraft, string runway) =>
+        $"{aircraft.Callsign}, holding point runway {runway}, ready for departure";
+
+    public static string StillReadyForDeparture(Aircraft aircraft, string runway) =>
+        $"{aircraft.Callsign}, still at the holding point runway {runway}, ready for departure";
+
+    public static string RequestFurtherInstructions(Aircraft aircraft, string fix) =>
+        $"{aircraft.Callsign}, approaching {fix}, request further instructions";
+
+    public static string RequestLower(Aircraft aircraft) => $"{aircraft.Callsign}, request lower";
+
+    public static string ThroughTheLocalizer(Aircraft aircraft, double headingDeg) =>
+        $"{aircraft.Callsign}, through the localizer on heading {Hdg(headingDeg)}, request approach clearance";
+
+    public static string RequestLandingClearance(Aircraft aircraft, double finalNm) =>
+        $"{aircraft.Callsign}, {finalNm.ToString("0", CultureInfo.InvariantCulture)} miles final, request landing clearance";
+
+    public static string HowLongToHold(Aircraft aircraft) => $"{aircraft.Callsign}, how much longer do you expect us to hold?";
+
     private static TurnDirection? TurnDirectionOf(Aircraft aircraft, HeadingClearance h)
     {
         if (h.Turn is { } forced)

@@ -87,6 +87,20 @@ public sealed class Pilot
     private readonly List<PendingTransmission> _pending = new();
     private int _nextId = 1;
     private bool _gateChecked;
+    private readonly HashSet<PilotRequest> _requested = new();
+    private long? _holdingSinceTick;
+    private long? _waitingSinceTick;
+
+    /// <summary>飛行員主動發話的狀況。每種狀況講過一次就不再講，直到狀況重來（重飛、新的進場許可、離開等待航線）。</summary>
+    private enum PilotRequest { ReadyForDeparture, StillWaiting, FurtherInstructions, Lower, ThroughLocalizer, LandingClearance, HoldTooLong }
+
+    // 主動發話的門檻（暫定）。
+    private const double StillWaitingSec = 240;
+    private const double HoldTooLongSec = 480;
+    private const double FurtherInstructionsNm = 3;
+    private const double LandingClearanceRequestNm = 4;
+    private const double TooHighAboveGlidepathFt = 1500;
+    private const double TooHighMaxNm = 20;
 
     internal Pilot(Aircraft aircraft) => _aircraft = aircraft;
 
@@ -245,6 +259,123 @@ public sealed class Pilot
         }
 
         MonitorApproach(tick, env);
+        MakeRequests(tick, env);
+    }
+
+    /// <summary>
+    /// 飛行員覺得該有指令卻沒有時主動開口，給管制員補救的機會。只是提醒，不扣分；不抽亂數。
+    /// 自己還有通話沒回完、或這一步已經開過口時先不講，等下一步。
+    /// </summary>
+    private void MakeRequests(long tick, PilotEnvironment env)
+    {
+        var a = _aircraft;
+        if (a.HandedOff || _pending.Count > 0 || LastTransmissionTick == tick)
+        {
+            return;
+        }
+
+        if (a.IsDeparture)
+        {
+            bool waiting = a.Phase == FlightPhase.Holding && Ground is not { Phase: ClearancePhase.Sent or ClearancePhase.ReadBack or ClearancePhase.Executing };
+            if (!waiting || a.DepartureRunway is not { } dep)
+            {
+                return;
+            }
+
+            _waitingSinceTick ??= tick;
+            if (Once(PilotRequest.ReadyForDeparture))
+            {
+                Say(env.Radio, tick, Phraseology.ReadyForDeparture(a, dep.Id));
+            }
+            else if ((tick - _waitingSinceTick.Value) * World.TickSeconds >= StillWaitingSec && Once(PilotRequest.StillWaiting))
+            {
+                Say(env.Radio, tick, Phraseology.StillReadyForDeparture(a, dep.Id));
+            }
+
+            return;
+        }
+
+        if (a.Phase != FlightPhase.Airborne)
+        {
+            return;
+        }
+
+        if (a.IsHolding)
+        {
+            _holdingSinceTick ??= tick;
+            if ((tick - _holdingSinceTick.Value) * World.TickSeconds >= HoldTooLongSec && Once(PilotRequest.HoldTooLong))
+            {
+                Say(env.Radio, tick, Phraseology.HowLongToHold(a));
+            }
+
+            return;
+        }
+
+        _holdingSinceTick = null;
+        _requested.Remove(PilotRequest.HoldTooLong);
+
+        // 程序快飛完了，還沒有下一步指令。
+        if (a.ApproachRunway is null && a.NextFix is { } next && a.Route.Count > 0 && next == a.Route[^1]
+            && Vec2.Distance(a.Position, next.Pos) <= FurtherInstructionsNm && Once(PilotRequest.FurtherInstructions))
+        {
+            Say(env.Radio, tick, Phraseology.RequestFurtherInstructions(a, next.Name));
+            return;
+        }
+
+        if ((a.ApproachRunway ?? env.Runway(null)) is not { } rwy)
+        {
+            return;
+        }
+
+        double along = Ils.AlongTrackNm(rwy, a.Position);
+        double cross = Ils.CrossTrackNm(rwy, a.Position);
+
+        // 對準了、快到了，還沒有落地許可。
+        if (a.LocalizerCaptured)
+        {
+            if (along <= LandingClearanceRequestNm && along > Ils.DecisionDistanceNm
+                && Landing is not { Phase: ClearancePhase.Sent or ClearancePhase.ReadBack or ClearancePhase.Executing }
+                && Once(PilotRequest.LandingClearance))
+            {
+                Say(env.Radio, tick, Phraseology.RequestLandingClearance(a, Math.Ceiling(along)));
+            }
+
+            if (a.GlideslopeCaptured)
+            {
+                return;
+            }
+        }
+
+        // 照航向飛、沒有進場許可，正要穿過 localizer。
+        if (a.ApproachRunway is null && a.AssignedHeadingDeg is { } hdg && along is > Ils.StabilizationGateNm and < Ils.MaxCaptureRangeNm)
+        {
+            double crossAhead = Ils.CrossTrackNm(rwy, a.Position.Move(a.HeadingDeg, 0.3));
+            if (Math.Sign(crossAhead) != Math.Sign(cross) && Math.Abs(cross) <= 0.3 && Once(PilotRequest.ThroughLocalizer))
+            {
+                Say(env.Radio, tick, Phraseology.ThroughTheLocalizer(a, hdg));
+                return;
+            }
+        }
+
+        // 在延長線附近、離跑道不遠，卻還停在下滑道上方很高、也沒有在下降。
+        if (along is > LandingClearanceRequestNm and <= TooHighMaxNm && Math.Abs(cross) <= 5
+            && a.AltitudeFt > Ils.GlidepathFt(rwy, along) + TooHighAboveGlidepathFt
+            && a.ClearedAltitudeFt >= a.AltitudeFt - 100
+            && Once(PilotRequest.Lower))
+        {
+            Say(env.Radio, tick, Phraseology.RequestLower(a));
+        }
+    }
+
+    /// <summary>這種狀況還沒講過就記下來並回 true。</summary>
+    private bool Once(PilotRequest request) => _requested.Add(request);
+
+    /// <summary>重飛或重新許可進場後，進場相關的提醒可以再講一次。</summary>
+    private void ResetApproachRequests()
+    {
+        _requested.Remove(PilotRequest.Lower);
+        _requested.Remove(PilotRequest.ThroughLocalizer);
+        _requested.Remove(PilotRequest.LandingClearance);
     }
 
     /// <summary>
@@ -313,6 +444,7 @@ public sealed class Pilot
     private void InitiateGoAround(Runway rwy, long tick, PilotEnvironment env, string reason)
     {
         _aircraft.GoAround(rwy);
+        ResetApproachRequests();
         ShowMissedApproach(rwy, tick, _nextId++);
         Say(env.Radio, tick, $"Going around, {reason}, {_aircraft.Callsign}");
         env.Event(new SimEvent(tick, SimEventKind.GoAround, _aircraft.Callsign, Detail: reason));
@@ -396,6 +528,7 @@ public sealed class Pilot
         {
             _aircraft.ClearForApproach(approachRunway);
             _gateChecked = false;
+            ResetApproachRequests();
             Approach = app with { Phase = ClearancePhase.Executing, PhaseTick = tick };
         }
 
@@ -458,6 +591,7 @@ public sealed class Pilot
                 case GoAroundClearance g:
                     var rwy = env.Runway(g.Runway)!;
                     _aircraft.GoAround(rwy);
+                    ResetApproachRequests();
                     ShowMissedApproach(rwy, tick, t.Id);
                     env.Event(new SimEvent(tick, SimEventKind.GoAround, _aircraft.Callsign));
                     return;

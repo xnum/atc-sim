@@ -1,0 +1,202 @@
+using AtcSim.Sim.Data;
+using static AtcSim.Sim.Tests.TestAircraft;
+
+namespace AtcSim.Sim.Tests;
+
+/// <summary>
+/// 飛行員主動發話：管制員漏了該給的指令時，飛行員用真實的方式提醒，而且要早到還來得及補救。
+/// 每種提醒只講一次，不能變成噪音。
+/// </summary>
+public class PilotRequestTests
+{
+    private static readonly DataCatalog Catalog = DataCatalog.LoadEmbedded();
+    private static readonly AirportData Airport = Catalog.Airports["ZKES"];
+    private static readonly Runway Rwy = Airport.Runways[0];
+    private static readonly AircraftType B738 = Catalog.AircraftTypes["B738"];
+
+    private static Vec2 OnApproach(double alongNm, double rightNm = 0) =>
+        Rwy.Threshold.Move(Rwy.CourseDeg + 180, alongNm).Move(Rwy.CourseDeg + 90, rightNm);
+
+    private static (World, Aircraft) Setup(Vec2 pos, double headingDeg, double altitudeFt, double iasKt)
+    {
+        var world = new World(Airport);
+        var aircraft = new Aircraft("KTR1", B738, pos, headingDeg, altitudeFt, iasKt);
+        world.Add(aircraft);
+        return (world, aircraft);
+    }
+
+    private static List<RadioMessage> Said(World world, string contains) =>
+        world.Radio.Where(m => m.Speaker == Speaker.Pilot && m.Text.Contains(contains)).ToList();
+
+    [Fact]
+    public void Without_landing_clearance_the_pilot_asks_for_it_early_enough_to_avoid_the_go_around()
+    {
+        var (world, aircraft) = Setup(OnApproach(10), Rwy.CourseDeg, 3000, 160);
+        world.Issue(new ClearedApproach(aircraft.Callsign, "05"));
+
+        while (!world.Events.Any(e => e.Kind == SimEventKind.GoAround) && world.TimeSeconds < 600)
+        {
+            world.Advance(World.TickSeconds);
+        }
+
+        var ask = Assert.Single(Said(world, "request landing clearance"));
+        Assert.Equal("KTR1, 4 miles final, request landing clearance", ask.Text);
+        var goAround = world.Events.First(e => e.Kind == SimEventKind.GoAround);
+        double warningSec = (goAround.Tick - ask.Tick) * World.TickSeconds;
+        Assert.True(warningSec >= 60, $"only {warningSec:F0}s between the request and the go-around");
+    }
+
+    [Fact]
+    public void With_landing_clearance_the_pilot_does_not_ask()
+    {
+        var (world, aircraft) = Setup(OnApproach(10), Rwy.CourseDeg, 3000, 160);
+        world.Issue(new ClearedApproach(aircraft.Callsign, "05"));
+        world.Issue(new ClearedToLand(aircraft.Callsign, "05"));
+
+        world.Advance(400);
+
+        Assert.Contains(world.Events, e => e.Kind == SimEventKind.Landed);
+        Assert.Empty(Said(world, "request"));
+    }
+
+    [Fact]
+    public void Crossing_the_localizer_on_a_heading_without_approach_clearance_the_pilot_asks_once()
+    {
+        // 新手最常見的錯：引導到延長線卻忘了許可進場，飛機就穿過去一直飛。
+        double heading = Heading.Normalize(Rwy.CourseDeg - 90);
+        var (world, aircraft) = Setup(OnApproach(12, rightNm: 3), heading, 3000, 180);
+        world.Issue(new Transmit(aircraft.Callsign, HeadingDeg: heading));
+
+        world.Advance(180);
+
+        var ask = Assert.Single(Said(world, "through the localizer"));
+        Assert.Equal($"KTR1, through the localizer on heading {heading:000}, request approach clearance", ask.Text);
+    }
+
+    [Fact]
+    public void Already_cleared_for_the_approach_the_pilot_does_not_ask_for_it_while_crossing()
+    {
+        // 許可了進場、但切入角超過 110° 截不到而穿過去：飛行員手上已經有許可，不會再要一次。
+        double heading = Heading.Normalize(Rwy.CourseDeg - 130);
+        var (world, aircraft) = Setup(OnApproach(12, rightNm: 2), heading, 3000, 180);
+        world.Issue(new Transmit(aircraft.Callsign, HeadingDeg: heading));
+        world.Issue(new ClearedApproach(aircraft.Callsign, "05"));
+
+        world.Advance(120);
+
+        Assert.True(Ils.CrossTrackNm(Rwy, aircraft.Position) < -1, "the test needs the aircraft to cross the localizer");
+        Assert.False(aircraft.LocalizerCaptured);
+        Assert.Empty(Said(world, "localizer"));
+    }
+
+    [Fact]
+    public void Kept_high_close_to_the_runway_the_pilot_requests_lower_once()
+    {
+        // 15 海浬、6000 呎還在下滑道下方的範圍內；越飛越近、一直不給下降，才會開口。
+        var (world, aircraft) = Setup(OnApproach(15), Rwy.CourseDeg, 6000, 180);
+        world.Issue(new Transmit(aircraft.Callsign, HeadingDeg: Rwy.CourseDeg));
+
+        world.Advance(10);
+        Assert.Empty(Said(world, "request lower"));
+
+        world.Advance(120);
+        var ask = Assert.Single(Said(world, "request lower"));
+        double along = Ils.AlongTrackNm(Rwy, aircraft.Position);
+        Assert.True(along > Ils.StabilizationGateNm, $"asked too late, {along:F1}nm out");
+    }
+
+    [Fact]
+    public void Descending_towards_the_glidepath_the_pilot_does_not_request_lower()
+    {
+        // 13 海浬、6000 呎已經比下滑道高出 1500 呎以上，但正在下降，飛行員知道管制員有在處理。
+        var (world, aircraft) = Setup(OnApproach(13), Rwy.CourseDeg, 6000, 180);
+        world.Issue(new Transmit(aircraft.Callsign, HeadingDeg: Rwy.CourseDeg, AltitudeFt: 3000));
+
+        world.Advance(130);
+
+        Assert.Empty(Said(world, "request lower"));
+    }
+
+    // 往北 20 海浬到 B，程序在 C 結束。
+    private static readonly IReadOnlyList<RoutePoint> Route = new[]
+    {
+        new RoutePoint("A", new Vec2(0, 0), null, null),
+        new RoutePoint("B", new Vec2(0, 20), null, null),
+        new RoutePoint("C", new Vec2(10, 30), null, null),
+    };
+
+    [Fact]
+    public void Approaching_the_end_of_the_procedure_the_pilot_asks_for_further_instructions_before_reaching_it()
+    {
+        var aircraft = At(altitudeFt: 6000, iasKt: 220, route: Route);
+        var world = WorldWith(aircraft);
+        RadioMessage? ask = null;
+        bool completeWhenAsked = false;
+        while (ask is null && world.TimeSeconds < 900)
+        {
+            world.Advance(World.TickSeconds);
+            ask = Said(world, "further instructions").FirstOrDefault();
+            completeWhenAsked = aircraft.RouteComplete;
+        }
+
+        Assert.NotNull(ask);
+        Assert.Equal("TST1, approaching C, request further instructions", ask.Text);
+        Assert.False(completeWhenAsked); // 是「快到了」，不是飛過了才講
+
+        world.Advance(300);
+        Assert.Single(Said(world, "further instructions"));
+    }
+
+    [Fact]
+    public void Holding_for_a_long_time_the_pilot_asks_how_much_longer_once()
+    {
+        var aircraft = At(altitudeFt: 6000, iasKt: 220, route: Route);
+        var world = WorldWith(aircraft);
+        world.Advance(5);
+        world.Issue(new HoldAt(aircraft.Callsign, "B"));
+
+        world.Advance(7 * 60);
+        Assert.Empty(Said(world, "hold?"));
+
+        world.Advance(20 * 60);
+        Assert.Equal("TST1, how much longer do you expect us to hold?", Assert.Single(Said(world, "hold?")).Text);
+    }
+
+    private static Aircraft Departure()
+    {
+        var sid = Airport.Departures.First(s => s.Name == "NORTA1D");
+        var route = sid.Fixes.Select(f => new RoutePoint(f.Fix, Airport.Fixes.First(x => x.Name == f.Fix).Pos, f.AltFt, f.SpeedKt)).ToList();
+        return Aircraft.Departure("NAV1", B738, Rwy, route, sid.Name);
+    }
+
+    [Fact]
+    public void A_departure_calls_ready_and_reminds_the_tower_once_if_left_waiting()
+    {
+        var world = new World(Airport);
+        world.Add(Departure());
+
+        world.Advance(1);
+        Assert.Equal("NAV1, holding point runway 05, ready for departure", Assert.Single(world.Radio).Text);
+
+        world.Advance(200);
+        Assert.Single(world.Radio);
+
+        world.Advance(600);
+        Assert.Equal(2, world.Radio.Count);
+        Assert.Equal("NAV1, still at the holding point runway 05, ready for departure", world.Radio[1].Text);
+    }
+
+    [Fact]
+    public void A_departure_cleared_for_takeoff_does_not_remind()
+    {
+        var world = new World(Airport);
+        var departure = Departure();
+        world.Add(departure);
+        world.Advance(1);
+        world.Issue(new ClearedForTakeoff(departure.Callsign));
+
+        world.Advance(600);
+
+        Assert.Empty(Said(world, "still at the holding point"));
+    }
+}
