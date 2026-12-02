@@ -30,8 +30,14 @@ public partial class RadioVoice : Node
         (1.5f, 1.000), (2f, 0.869), (2.5f, 0.789), (3f, 0.708), (4f, 0.577), (5.5f, 0.455), (7f, 0.404), (10f, 0.284),
     };
 
-    /// <summary>還沒量過的語音，在 rate 1.5 每個字幾秒（Samantha 念 15 個字 7.6 秒）。之後依每句實際念完的時間修正。</summary>
-    private const double DefaultSecPerWord = 0.51;
+    /// <summary>還沒量過的語音，在 rate 1.5 每個字幾秒（起始值取自精簡語音 Daniel、Samantha 在 rate 1.6–2.7 的實測，扣掉固定時間後換算）。之後依每句實際念完的時間修正。</summary>
+    private const double DefaultSecPerWord = 0.36;
+
+    /// <summary>
+    /// 每句和字數無關的固定時間（開口前的延遲、逗號的停頓）。實測（2026-12-02，Daniel、Samantha 精簡語音）同一語速下
+    /// 6 個字和 11–15 個字的句子，差出來的時間換算約 0.6–0.8 秒。原本把它平均攤到每個字，短句校準完長句就念太快（只用掉目標的八成）。
+    /// </summary>
+    private const double FixedSec = 0.6;
 
     /// <summary>最快的語速念完仍超過占用時間這個倍數，就不念：念到一半一定被下一句打斷，只剩雜音。</summary>
     private const double Overrun = 1.25;
@@ -169,7 +175,7 @@ public partial class RadioVoice : Node
         float pitch = pilot ? 0.9f + (hash / 7 % 21) / 100f : 1f;
 
         // 需要的時間是 rate 1.5 時的幾倍，查實測曲線換回 rate。
-        double needed = words == 0 ? 0 : seconds / (words * _secPerWord.GetValueOrDefault(voice, DefaultSecPerWord));
+        double needed = words == 0 ? 0 : (seconds - FixedSec) / (words * _secPerWord.GetValueOrDefault(voice, DefaultSecPerWord));
         if (needed * Overrun < RateCurve[^1].Time)
         {
             DisplayServer.TtsStop(); // 上一句也已經講完了，不留著拖到這句的時間
@@ -196,7 +202,7 @@ public partial class RadioVoice : Node
         Log($"ended #{id} {actual:F1}s (target {u.TargetSeconds:F1}s)");
         if (!u.Paused)
         {
-            double measured = actual / (u.Words * Interpolate(u.Rate));
+            double measured = Math.Max(0.05, actual - FixedSec) / (u.Words * Interpolate(u.Rate));
             _secPerWord[u.Voice] = (_secPerWord.GetValueOrDefault(u.Voice, DefaultSecPerWord) + measured) / 2;
         }
     }

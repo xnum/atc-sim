@@ -5,5 +5,5 @@
   "executionDelayMaxSec": 2,
   "readbackErrorChance": 0.05,
   "sayAgainChance": 0.03,
-  "speechWordsPerSec": 3
+  "speechWordsPerSec": 2.5
 }
