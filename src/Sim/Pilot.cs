@@ -433,11 +433,13 @@ public sealed class Pilot
             Landing = land with { Phase = ClearancePhase.Executing, PhaseTick = tick };
         }
 
-        // 截獲 localizer 後再給航向或高度，就是中斷進場。
-        bool breaksOff(bool owns) => owns && _aircraft.LocalizerCaptured;
+        // 截獲 localizer 後給航向、或截獲下滑道後給高度，就是中斷進場。
+        // 只截獲 localizer 時給高度是常見的「下降 3000，維持到截獲下滑道」，進場許可仍有效：
+        // 不然從延長線上直進、先許可 ILS 再叫它下降的飛機會在玩家不知情下被中斷進場。
         bool ownsLateralNow = Lateral is { Phase: ClearancePhase.ReadBack } && Lateral.TransmissionId == t.Id;
         bool ownsAltitudeNow = Altitude is { Phase: ClearancePhase.ReadBack } && Altitude.TransmissionId == t.Id;
-        if (breaksOff(ownsLateralNow && Lateral!.ReadBack is not GoAroundClearance) || breaksOff(ownsAltitudeNow))
+        if ((ownsLateralNow && Lateral!.ReadBack is not GoAroundClearance && _aircraft.LocalizerCaptured)
+            || (ownsAltitudeNow && _aircraft.GlideslopeCaptured))
         {
             bool wasOnGlideslope = _aircraft.GlideslopeCaptured;
             _aircraft.CancelApproach();

@@ -213,6 +213,42 @@ public class ApproachTests
     }
 
     [Fact]
+    public void An_altitude_after_localizer_capture_keeps_the_approach_and_descends_onto_the_glideslope()
+    {
+        // 從延長線上直進（SENDA）：飛機一許可 ILS 就截獲 localizer，但還在下滑道上方 1200 呎。
+        // 這時叫它下降是正常做法，進場許可不能因此作廢，否則它會沿跑道航向飛出去。
+        var (world, aircraft) = Setup(OnApproach(17), Rwy.CourseDeg, 6000, 180);
+        world.Issue(new ClearedApproach(aircraft.Callsign, "05"));
+        world.Advance(5);
+        Assert.True(aircraft.LocalizerCaptured);
+
+        world.Issue(new Transmit(aircraft.Callsign, AltitudeFt: 3000));
+        world.Issue(new ClearedToLand(aircraft.Callsign, "05"));
+        Fly(world, aircraft, 900);
+
+        Assert.Contains(world.Events, e => e is { Kind: SimEventKind.Landed, Callsign: "KTR1" });
+        Assert.DoesNotContain(world.Events, e => e.Kind == SimEventKind.GoAround);
+    }
+
+    [Fact]
+    public void An_altitude_after_glideslope_capture_breaks_off_the_approach()
+    {
+        var (world, aircraft) = Setup(OnApproach(10), Rwy.CourseDeg, 3000, 180);
+        world.Issue(new ClearedApproach(aircraft.Callsign, "05"));
+        for (int i = 0; i < 400 && !aircraft.GlideslopeCaptured; i++)
+        {
+            world.Advance(World.TickSeconds);
+        }
+
+        Assert.True(aircraft.GlideslopeCaptured);
+        world.Issue(new Transmit(aircraft.Callsign, AltitudeFt: 3000));
+        world.Advance(10);
+
+        Assert.Null(aircraft.ApproachRunway);
+        Assert.Null(aircraft.Pilot.Approach);
+    }
+
+    [Fact]
     public void A_heading_before_capture_keeps_the_approach_armed()
     {
         // 「左轉 020，許可 ILS 進場」的先後順序不影響：截獲前給航向只是調整切入角。
