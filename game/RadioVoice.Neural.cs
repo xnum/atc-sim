@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using AtcSim.Sim;
@@ -9,7 +10,9 @@ namespace AtcSim.Game;
 
 /// <summary>
 /// 神經網路語音的播放：在背景合成，對上占用時間後經過無線電效果播出。
-/// 效果照試聽時使用者選的「無線電」版（2026-12-02）：只留 300–3000 Hz、壓縮（-20 dB、4:1、+6 dB），
+/// 效果照試聽時使用者選的「無線電」版（2026-12-02）：只留 300–3000 Hz、壓縮（-20 dB、4:1）。
+/// 音量對準試聽檔（人聲平均約 -21.6 dB、峰值 -1 dB）：Godot 的壓縮器攻擊時間最長 2 ms（ffmpeg 20 ms），
+/// 照搬 ffmpeg 的 +6 dB 會小 11 dB，所以補到 +13 dB 再限制在 -1 dB。
 /// 講話時底下有一層同樣濾過的粉紅雜訊（不經過壓縮，免得跟著人聲忽大忽小）。
 /// </summary>
 public partial class RadioVoice
@@ -19,6 +22,9 @@ public partial class RadioVoice
 
     /// <summary>雜訊的峰值振幅（試聽檔：ffmpeg anoisesrc 0.03，混音權重 0.6）。</summary>
     private const float NoiseAmplitude = 0.018f;
+
+    /// <summary>每句先把峰值拉到這裡（-1 dBFS）再進無線電效果：Piper 每個說話者音量不一。</summary>
+    private const float VoicePeak = 0.89f;
 
     private readonly ConcurrentQueue<Synthesized> _synthesized = new();
     private Task<NeuralVoice?>? _neural;
@@ -91,7 +97,7 @@ public partial class RadioVoice
                 continue;
             }
 
-            _voicePlayer!.Stream = ToWav(pcm);
+            _voicePlayer!.Stream = ToWav(pcm, VoicePeak / Math.Max(1e-4f, pcm.Samples.Max(Math.Abs)));
             _voicePlayer.Play();
             _noisePlayer!.Play();
             _voicePlayer.StreamPaused = _paused;
@@ -143,12 +149,12 @@ public partial class RadioVoice
         }
     }
 
-    private static AudioStreamWav ToWav(NeuralVoice.Pcm pcm)
+    private static AudioStreamWav ToWav(NeuralVoice.Pcm pcm, float gain = 1)
     {
         var data = new byte[pcm.Samples.Length * 2];
         for (int i = 0; i < pcm.Samples.Length; i++)
         {
-            short v = (short)Math.Clamp(pcm.Samples[i] * 32767f, -32768f, 32767f);
+            short v = (short)Math.Clamp(pcm.Samples[i] * gain * 32767f, -32768f, 32767f);
             data[2 * i] = (byte)v;
             data[2 * i + 1] = (byte)(v >> 8);
         }
@@ -197,7 +203,8 @@ public partial class RadioVoice
         }
 
         AddBus(RadioBus, new AudioEffectHighPassFilter { CutoffHz = 300 }, new AudioEffectLowPassFilter { CutoffHz = 3000 },
-            new AudioEffectCompressor { Threshold = -20, Ratio = 4, Gain = 6 });
+            new AudioEffectCompressor { Threshold = -20, Ratio = 4, Gain = 13, AttackUs = 2000 },
+            new AudioEffectHardLimiter { CeilingDb = -1 });
         AddBus(NoiseBus, new AudioEffectHighPassFilter { CutoffHz = 300 }, new AudioEffectLowPassFilter { CutoffHz = 3000 });
     }
 
