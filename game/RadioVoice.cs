@@ -36,6 +36,12 @@ public partial class RadioVoice : Node
     /// <summary>最快的語速念完仍超過占用時間這個倍數，就不念：念到一半一定被下一句打斷，只剩雜音。</summary>
     private const double Overrun = 1.25;
 
+    /// <summary>
+    /// 語音 callback 是全域的，只有一個節點能接。教學重來時舊節點在幀尾才離開，那時新節點已經註冊好了，
+    /// 舊節點不能把新節點的 callback 清掉。
+    /// </summary>
+    private static RadioVoice? _callbackOwner;
+
     private readonly Dictionary<string, double> _secPerWord = new();
     private readonly Dictionary<long, Utterance> _utterances = new();
     private bool _available;
@@ -86,17 +92,19 @@ public partial class RadioVoice : Node
         Log($"controller {_controllerVoice}, pilots {string.Join(" ", _pilotVoices)}");
         _enabled = AssistSettings.RadioVoice;
         _last = World.OnFrequency; // 開局時已經在講的那句不從中間開始念
+        _callbackOwner = this;
         DisplayServer.TtsSetUtteranceCallback(DisplayServer.TtsUtteranceEvent.Ended, Callable.From<long>(OnEnded));
         DisplayServer.TtsSetUtteranceCallback(DisplayServer.TtsUtteranceEvent.Canceled, Callable.From<long>(id => _utterances.Remove(id)));
     }
 
     public override void _ExitTree()
     {
-        if (!_available)
+        if (_callbackOwner != this)
         {
             return;
         }
 
+        _callbackOwner = null;
         DisplayServer.TtsStop();
         DisplayServer.TtsSetUtteranceCallback(DisplayServer.TtsUtteranceEvent.Ended, new Callable());
         DisplayServer.TtsSetUtteranceCallback(DisplayServer.TtsUtteranceEvent.Canceled, new Callable());
