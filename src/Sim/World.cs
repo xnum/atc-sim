@@ -107,6 +107,7 @@ public sealed class World
         var spawns = scenario.Spawns.Select(s => new ScheduledSpawn(
             (long)Math.Round(s.AtSec / TickSeconds),
             s.Callsign,
+            catalog.SpokenCallsign(s.Callsign),
             catalog.AircraftTypes[s.Type],
             RouteOf(airport, stars[s.Star])));
 
@@ -125,10 +126,10 @@ public sealed class World
         star.Fixes.Select(f => new RoutePoint(f.Fix, airport.Fixes.First(x => x.Name == f.Fix).Pos, f.AltFt, f.SpeedKt)).ToList();
 
     /// <summary>到場飛機在程序第一個航點出現，用該點的高度與速度，朝第二個航點飛。</summary>
-    internal static Aircraft CreateArrival(string callsign, AircraftType type, IReadOnlyList<RoutePoint> route)
+    internal static Aircraft CreateArrival(string callsign, string spokenCallsign, AircraftType type, IReadOnlyList<RoutePoint> route)
     {
         var entry = route[0];
-        return new Aircraft(callsign, type, entry.Pos, entry.Pos.BearingTo(route[1].Pos), entry.AltFt!.Value, entry.SpeedKt!.Value, route);
+        return new Aircraft(callsign, type, entry.Pos, entry.Pos.BearingTo(route[1].Pos), entry.AltFt!.Value, entry.SpeedKt!.Value, route, spokenCallsign);
     }
 
     public void Add(Aircraft aircraft) => _aircraft.Add(aircraft);
@@ -155,7 +156,7 @@ public sealed class World
         while (_spawns.TryPeek(out var spawn) && spawn.Tick <= Tick)
         {
             _spawns.Dequeue();
-            _aircraft.Add(CreateArrival(spawn.Callsign, spawn.Type, spawn.Route));
+            _aircraft.Add(CreateArrival(spawn.Callsign, spawn.SpokenCallsign, spawn.Type, spawn.Route));
         }
 
         if (_traffic is not null)
@@ -253,7 +254,7 @@ public sealed class World
     /// <summary>依編號找跑道；null 表示使用中的跑道。</summary>
     private Runway? FindRunway(string? id) => id is null ? ActiveRunway : Airport?.Runways.FirstOrDefault(r => r.Id == id);
 
-    private sealed record ScheduledSpawn(long Tick, string Callsign, AircraftType Type, IReadOnlyList<RoutePoint> Route);
+    private sealed record ScheduledSpawn(long Tick, string Callsign, string SpokenCallsign, AircraftType Type, IReadOnlyList<RoutePoint> Route);
 }
 
 /// <summary>一個下過的指令與當時的步數。</summary>

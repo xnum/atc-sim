@@ -27,7 +27,6 @@ public sealed record TrafficSettings(double ArrivalIntervalSec, double Departure
 /// </summary>
 internal sealed class TrafficGenerator
 {
-    private static readonly string[] Airlines = { "KTR", "BLU", "NAV", "SKY", "ORC", "JDE" };
     private static readonly (string Type, double Weight)[] Mix = { ("B738", 0.55), ("AT72", 0.25), ("A333", 0.20) };
 
     /// <summary>入口附近有飛機時延後，免得新飛機一出現就和別人失隔。</summary>
@@ -75,7 +74,8 @@ internal sealed class TrafficGenerator
         }
 
         _nextArrivalSec = timeSec + _settings.ArrivalIntervalSec * (0.6 + 0.8 * _rng.NextDouble());
-        yield return World.CreateArrival(NewCallsign(), _catalog.AircraftTypes[PickType()], World.RouteOf(_airport, star));
+        var (callsign, type) = NewFlight();
+        yield return World.CreateArrival(callsign, _catalog.SpokenCallsign(callsign), type, World.RouteOf(_airport, star));
     }
 
     private Aircraft? SpawnDeparture(double timeSec, IReadOnlyList<Aircraft> existing)
@@ -96,7 +96,8 @@ internal sealed class TrafficGenerator
         _nextDepartureSec = timeSec + _settings.DepartureIntervalSec * (0.6 + 0.8 * _rng.NextDouble());
         var sid = sids[_rng.Next(sids.Count)];
         var route = sid.Fixes.Select(f => new RoutePoint(f.Fix, _airport.Fixes.First(x => x.Name == f.Fix).Pos, f.AltFt, f.SpeedKt)).ToList();
-        return Aircraft.Departure(NewCallsign(), _catalog.AircraftTypes[PickType()], runway!, route, sid.Name);
+        var (callsign, type) = NewFlight();
+        return Aircraft.Departure(callsign, type, runway!, route, sid.Name, _catalog.SpokenCallsign(callsign));
     }
 
     private static bool EntryIsClear(RoutePoint entry, IReadOnlyList<Aircraft> existing) =>
@@ -117,14 +118,22 @@ internal sealed class TrafficGenerator
         return Mix[^1].Type;
     }
 
-    private string NewCallsign()
+    /// <summary>先依機型比例抽機型，再從有飛這個機型的航空公司裡抽一家：比例不變，也不會出現長榮的 737。</summary>
+    private (string Callsign, AircraftType Type) NewFlight()
     {
+        string type = PickType();
+        var operators = _catalog.Airlines.Values.Where(a => a.Fleet.Contains(type)).OrderBy(a => a.Icao, StringComparer.Ordinal).ToList();
+        if (operators.Count == 0)
+        {
+            throw new InvalidOperationException($"No airline in airlines.json flies {type}");
+        }
+
         while (true)
         {
-            string callsign = $"{Airlines[_rng.Next(Airlines.Length)]}{_rng.Next(100, 1000)}";
+            string callsign = $"{operators[_rng.Next(operators.Count)].Icao}{_rng.Next(100, 1000)}";
             if (_callsigns.Add(callsign))
             {
-                return callsign;
+                return (callsign, _catalog.AircraftTypes[type]);
             }
         }
     }

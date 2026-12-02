@@ -30,6 +30,17 @@ public class DataCatalogTests
     }
 
     [Fact]
+    public void Rejects_an_airline_whose_fleet_names_a_missing_aircraft_type()
+    {
+        const string airlines = """[{ "icao": "CAL", "telephony": "Dynasty", "fleet": ["B738", "A359"] }]""";
+
+        var ex = Assert.Throws<InvalidDataException>(() =>
+            DataCatalog.Load(Types, new[] { Airport("05", "BBBBB") }, Array.Empty<string>(), airlinesJson: airlines));
+
+        Assert.Contains("Airline CAL: unknown aircraft type A359", ex.Message);
+    }
+
+    [Fact]
     public void Rejects_a_STAR_that_names_a_missing_fix()
     {
         var ex = Assert.Throws<InvalidDataException>(() =>

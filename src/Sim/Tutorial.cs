@@ -257,7 +257,7 @@ public static class Tutorials
     /// <summary>第一課：從 SENDA 直進。只教讀標籤、下降、ILS、落地。</summary>
     private static TutorialLesson StraightIn()
     {
-        const string cs = "KTR101";
+        const string cs = "CAL101";
         return new TutorialLesson(
             "直進落地",
             "從延長線上直接進來：下降、許可 ILS、許可落地",
@@ -269,19 +269,19 @@ public static class Tutorials
             },
             new TutorialStep[]
             {
-                new InfoStep("這一課讓 KTR101 從西南方直接飛進來，降落在 05 跑道。閃爍的圓圈就是它。", cs),
+                new InfoStep("這一課讓 CAL101 從西南方直接飛進來，降落在 05 跑道。閃爍的圓圈就是它。", cs),
                 new InfoStep("標籤第一行是呼號，第二行是高度，以百呎為單位：060 = 6000 呎。第三行是機型、尾流等級（M = 中型）、速度。", cs),
                 new InfoStep("虛線是跑道延長線，飛機要沿著它降落。刻度旁的數字是離跑道幾海浬、下滑道在那裡多高：" +
                     "「10nm 033」= 10 海浬處約 3300 呎。記法：高度約等於海浬 × 300 呎。", TutorialStep.Centerline),
                 new ActionStep("它現在 6000 呎，比下滑道高。叫它下降到 3000 呎、減速到 180 節：" +
-                    "左鍵點 KTR101 打開面板，右邊高度點 030，左邊速度點 180，再點中間的飛機送出。",
+                    "左鍵點 CAL101 打開面板，右邊高度點 030，左邊速度點 180，再點中間的飛機送出。",
                     new Expect(cs, AltitudeFt: 3000, SpeedKt: 180)),
                 new WaitStep("看標籤：剛說的 030 是空心的，表示你說了、飛行員還沒複誦；變成實心就是複誦了，飛機會開始下降。",
                     cs, w => Find(w, cs)?.Pilot.Altitude?.Phase is ClearancePhase.ReadBack or ClearancePhase.Executing),
-                new ActionStep("許可 ILS 進場：右鍵點 KTR101，選「許可 ILS 進場」。它會自己對準延長線，等碰到下滑道就沿著下降。",
+                new ActionStep("許可 ILS 進場：右鍵點 CAL101，選「許可 ILS 進場」。它會自己對準延長線，等碰到下滑道就沿著下降。",
                     new Expect(cs, Approach: true)),
                 new WaitStep("等它碰到下滑道、開始下降。可以按上方的 4× 加速。", cs, w => Find(w, cs)?.GlideslopeCaptured == true),
-                new ActionStep("它開始沿下滑道下降了。許可落地：右鍵點 KTR101，選「許可落地」。沒給的話，飛行員到跑道前會自己重飛。",
+                new ActionStep("它開始沿下滑道下降了。許可落地：右鍵點 CAL101，選「許可落地」。沒給的話，飛行員到跑道前會自己重飛。",
                     new Expect(cs, Landing: true)),
                 new WaitStep("等它落地。", cs, w => Landed(w, cs)),
             },
@@ -291,7 +291,7 @@ public static class Tutorials
     /// <summary>第二課：從 MIRRA 用航向繞進五邊（三邊、四邊、切入）。</summary>
     private static TutorialLesson Vectors()
     {
-        const string cs = "BLU202";
+        const string cs = "ANA202";
         return new TutorialLesson(
             "引導進五邊",
             "從旁邊進來：用三個航向繞一個 U 字切進延長線",
@@ -303,7 +303,7 @@ public static class Tutorials
             },
             new TutorialStep[]
             {
-                new InfoStep("BLU202 從西北方來，不在延長線上。要用航向帶它繞一個 U 字：先往外飛，再轉向延長線，最後斜斜切進去。淡色的線是建議路線。", cs),
+                new InfoStep("ANA202 從西北方來，不在延長線上。要用航向帶它繞一個 U 字：先往外飛，再轉向延長線，最後斜斜切進去。淡色的線是建議路線。", cs),
                 new WaitStep("等它飛到 MIRRA。", cs, w => Find(w, cs) is { } a && Vec2.Distance(a.Position, Fix(w.Airport!, "MIRRA")) < 1.5),
                 new ActionStep("先往外飛：航向 230、高度 030、速度 180，一次送出。航向在羅盤左下方點 230。",
                     new Expect(cs, HeadingDeg: 230, AltitudeFt: 3000, SpeedKt: 180)),
@@ -315,7 +315,7 @@ public static class Tutorials
                     new Expect(cs, HeadingDeg: 80, SpeedKt: 160, Approach: true)),
                 new WaitStep("等它對準延長線、碰到下滑道開始下降。對準之後就不要再給航向，那會取消進場。可以按 4× 加速。",
                     cs, w => Find(w, cs)?.GlideslopeCaptured == true),
-                new ActionStep("許可落地：右鍵點 BLU202，選「許可落地」。", new Expect(cs, Landing: true)),
+                new ActionStep("許可落地：右鍵點 ANA202，選「許可落地」。", new Expect(cs, Landing: true)),
                 new WaitStep("等它落地。", cs, w => Landed(w, cs)),
             },
             airport =>
@@ -334,8 +334,8 @@ public static class Tutorials
     /// <summary>第三課：先放一架離場，再讓到場落地。</summary>
     private static TutorialLesson Departure()
     {
-        const string dep = "NAV301";
-        const string arr = "SKY302";
+        const string dep = "JAL301";
+        const string arr = "UIA302";
         return new TutorialLesson(
             "起飛與落地",
             "同一條跑道：趁到場還遠時放行離場",
@@ -345,18 +345,18 @@ public static class Tutorials
                 var airport = world.Airport!;
                 var sid = airport.Departures.First(s => s.Name == "NORTA1D");
                 var route = sid.Fixes.Select(f => new RoutePoint(f.Fix, Fix(airport, f.Fix), f.AltFt, f.SpeedKt)).ToList();
-                world.Add(Aircraft.Departure(dep, catalog.AircraftTypes["B738"], airport.Runways[0], route, sid.Name));
+                world.Add(Aircraft.Departure(dep, catalog.AircraftTypes["B738"], airport.Runways[0], route, sid.Name, catalog.SpokenCallsign(dep)));
                 world.Add(ArrivalBefore(catalog, "SENDA1A", "SENDA", nmBefore: 10, arr, "AT72", 7000, 210));
                 return world;
             },
             new TutorialStep[]
             {
                 new InfoStep("左上角是離場進度條：停在跑道頭等待點、等你放行的飛機。地上的飛機只在這裡，雷達上看不到。", dep),
-                new InfoStep("只有一條跑道，起飛和落地輪流用。到場的 SKY302 還在 25 海浬外，現在放行最安全。", arr),
-                new ActionStep("放行：點進度條上的 NAV301，選「許可起飛」。", new Expect(dep, Takeoff: true)),
+                new InfoStep("只有一條跑道，起飛和落地輪流用。到場的 UIA302 還在 25 海浬外，現在放行最安全。", arr),
+                new ActionStep("放行：點進度條上的 JAL301，選「許可起飛」。", new Expect(dep, Takeoff: true)),
                 new WaitStep("它會自己進跑道、滑跑、離地。", dep, w => Find(w, dep)?.Phase == FlightPhase.Airborne),
                 new InfoStep("離地後它就出現在雷達上，自己沿虛線的離場程序（SID）爬到 7000 呎，出 30 海浬自動交給區管。通常不用管它。", dep),
-                new ActionStep("接著處理到場的 SKY302，和第一課一樣：下降到 030、速度 180。", new Expect(arr, AltitudeFt: 3000, SpeedKt: 180)),
+                new ActionStep("接著處理到場的 UIA302，和第一課一樣：下降到 030、速度 180。", new Expect(arr, AltitudeFt: 3000, SpeedKt: 180)),
                 new ActionStep("許可 ILS 進場。", new Expect(arr, Approach: true)),
                 new WaitStep("等它碰到下滑道、開始下降。可以按 4× 加速。", arr, w => Find(w, arr)?.GlideslopeCaptured == true),
                 new ActionStep("許可落地。", new Expect(arr, Landing: true)),
@@ -377,7 +377,7 @@ public static class Tutorials
         int i = airport.Stars.First(s => s.Name == star).Fixes.ToList().FindIndex(f => f.Fix == fix);
         var previous = Fix(airport, airport.Stars.First(s => s.Name == star).Fixes[i - 1].Fix);
         var start = route[0].Pos.Move(route[0].Pos.BearingTo(previous), nmBefore);
-        return new Aircraft(callsign, catalog.AircraftTypes[type], start, start.BearingTo(route[0].Pos), altitudeFt, iasKt, route);
+        return new Aircraft(callsign, catalog.AircraftTypes[type], start, start.BearingTo(route[0].Pos), altitudeFt, iasKt, route, catalog.SpokenCallsign(callsign));
     }
 
     private static Vec2 OnApproach(Runway rwy, double alongNm, double crossNm) =>

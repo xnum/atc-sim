@@ -15,7 +15,7 @@ internal static class Phraseology
     public static string Instruction(Aircraft aircraft, Content content)
     {
         var (lateral, altitudeFt, speedKt, approach, landing, ground) = content;
-        var parts = new List<string> { aircraft.Callsign };
+        var parts = new List<string> { aircraft.SpokenCallsign };
         string rwy = aircraft.DepartureRunway?.Id ?? "";
         switch (ground)
         {
@@ -148,33 +148,33 @@ internal static class Phraseology
             parts.Add($"unable speed {unable:0}");
         }
 
-        parts.Add(aircraft.Callsign);
+        parts.Add(aircraft.SpokenCallsign);
         string text = string.Join(", ", parts);
         return char.ToUpperInvariant(text[0]) + text[1..];
     }
 
-    public static string SayAgain(Aircraft aircraft) => $"Say again, {aircraft.Callsign}";
+    public static string SayAgain(Aircraft aircraft) => $"Say again, {aircraft.SpokenCallsign}";
 
     // 飛行員主動發話：呼號放最前面（複誦才放最後）。
 
     public static string ReadyForDeparture(Aircraft aircraft, string runway) =>
-        $"{aircraft.Callsign}, holding point runway {runway}, ready for departure";
+        $"{aircraft.SpokenCallsign}, holding point runway {runway}, ready for departure";
 
     public static string StillReadyForDeparture(Aircraft aircraft, string runway) =>
-        $"{aircraft.Callsign}, still at the holding point runway {runway}, ready for departure";
+        $"{aircraft.SpokenCallsign}, still at the holding point runway {runway}, ready for departure";
 
     public static string RequestFurtherInstructions(Aircraft aircraft, string fix) =>
-        $"{aircraft.Callsign}, approaching {fix}, request further instructions";
+        $"{aircraft.SpokenCallsign}, approaching {fix}, request further instructions";
 
-    public static string RequestLower(Aircraft aircraft) => $"{aircraft.Callsign}, request lower";
+    public static string RequestLower(Aircraft aircraft) => $"{aircraft.SpokenCallsign}, request lower";
 
     public static string ThroughTheLocalizer(Aircraft aircraft, double headingDeg) =>
-        $"{aircraft.Callsign}, through the localizer on heading {Hdg(headingDeg)}, request approach clearance";
+        $"{aircraft.SpokenCallsign}, through the localizer on heading {Hdg(headingDeg)}, request approach clearance";
 
     public static string RequestLandingClearance(Aircraft aircraft, double finalNm) =>
-        $"{aircraft.Callsign}, {finalNm.ToString("0", CultureInfo.InvariantCulture)} miles final, request landing clearance";
+        $"{aircraft.SpokenCallsign}, {finalNm.ToString("0", CultureInfo.InvariantCulture)} miles final, request landing clearance";
 
-    public static string HowLongToHold(Aircraft aircraft) => $"{aircraft.Callsign}, how much longer do you expect us to hold?";
+    public static string HowLongToHold(Aircraft aircraft) => $"{aircraft.SpokenCallsign}, how much longer do you expect us to hold?";
 
     private static TurnDirection? TurnDirectionOf(Aircraft aircraft, HeadingClearance h)
     {

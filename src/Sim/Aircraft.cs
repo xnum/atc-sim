@@ -92,9 +92,11 @@ public sealed class Aircraft
         double headingDeg,
         double altitudeFt,
         double iasKt,
-        IReadOnlyList<RoutePoint>? route = null)
+        IReadOnlyList<RoutePoint>? route = null,
+        string? spokenCallsign = null)
     {
         Callsign = callsign;
+        SpokenCallsign = spokenCallsign ?? callsign;
         Type = type;
         Position = position;
         HeadingDeg = Heading.Normalize(headingDeg);
@@ -110,10 +112,10 @@ public sealed class Aircraft
     }
 
     /// <summary>離場飛機：在跑道頭旁的等待點，停在地面。</summary>
-    public static Aircraft Departure(string callsign, AircraftType type, Runway runway, IReadOnlyList<RoutePoint> route, string sid)
+    public static Aircraft Departure(string callsign, AircraftType type, Runway runway, IReadOnlyList<RoutePoint> route, string sid, string? spokenCallsign = null)
     {
         var holdingPoint = runway.Threshold.Move(runway.CourseDeg - 90, 0.15);
-        return new Aircraft(callsign, type, holdingPoint, runway.CourseDeg + 90, runway.ElevationFt, 0, route)
+        return new Aircraft(callsign, type, holdingPoint, runway.CourseDeg + 90, runway.ElevationFt, 0, route, spokenCallsign)
         {
             Phase = FlightPhase.Holding,
             IsDeparture = true,
@@ -123,6 +125,9 @@ public sealed class Aircraft
     }
 
     public string Callsign { get; }
+
+    /// <summary>無線電上唸的呼號（Dynasty 101）；雷達標籤和進度條用 <see cref="Callsign"/>（CAL101）。</summary>
+    public string SpokenCallsign { get; }
     public Pilot Pilot { get; }
     public AircraftType Type { get; }
     public Vec2 Position { get; private set; }

@@ -1,0 +1,13 @@
+[
+  { "icao": "CAL", "telephony": "Dynasty", "fleet": ["B738", "A333"] },
+  { "icao": "EVA", "telephony": "EVA", "fleet": ["A333"] },
+  { "icao": "UIA", "telephony": "Glory", "fleet": ["AT72"] },
+  { "icao": "MDA", "telephony": "Mandarin", "fleet": ["AT72"] },
+  { "icao": "CPA", "telephony": "Cathay", "fleet": ["A333"] },
+  { "icao": "JAL", "telephony": "Japan Air", "fleet": ["B738"] },
+  { "icao": "ANA", "telephony": "All Nippon", "fleet": ["B738"] },
+  { "icao": "JAC", "telephony": "Commuter", "fleet": ["AT72"] },
+  { "icao": "KAL", "telephony": "Korean Air", "fleet": ["B738", "A333"] },
+  { "icao": "JJA", "telephony": "Jeju Air", "fleet": ["B738"] },
+  { "icao": "TWB", "telephony": "Sonorous", "fleet": ["B738", "A333"] }
+]

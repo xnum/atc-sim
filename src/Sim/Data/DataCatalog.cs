@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 namespace AtcSim.Sim.Data;
 
 /// <summary>
-/// 機型、機場、情境資料。資料檔放在 repo 的 data/，以內嵌資源打包進 Sim，
+/// 機型、航空公司、機場、情境資料。資料檔放在 repo 的 data/，以內嵌資源打包進 Sim，
 /// 所以測試與 Godot 讀的是同一份。載入時就驗證引用關係，資料打錯字會立刻失敗。
 /// </summary>
 public sealed class DataCatalog
@@ -23,9 +23,11 @@ public sealed class DataCatalog
         IReadOnlyDictionary<string, AircraftType> aircraftTypes,
         IReadOnlyDictionary<string, AirportData> airports,
         IReadOnlyDictionary<string, Scenario> scenarios,
-        PilotModel pilot)
+        PilotModel pilot,
+        IReadOnlyDictionary<string, Airline> airlines)
     {
         AircraftTypes = aircraftTypes;
+        Airlines = airlines;
         Airports = airports;
         Scenarios = scenarios;
         Pilot = pilot;
@@ -35,6 +37,16 @@ public sealed class DataCatalog
     public IReadOnlyDictionary<string, AirportData> Airports { get; }
     public IReadOnlyDictionary<string, Scenario> Scenarios { get; }
     public PilotModel Pilot { get; }
+    public IReadOnlyDictionary<string, Airline> Airlines { get; }
+
+    /// <summary>
+    /// 無線電上怎麼唸這個呼號：已知航空公司唸通話代號加航班號（CAL101 → Dynasty 101），
+    /// 其他（測試用的呼號）照寫的唸。
+    /// </summary>
+    public string SpokenCallsign(string callsign) =>
+        callsign.Length > 3 && Airlines.TryGetValue(callsign[..3], out var airline)
+            ? $"{airline.Telephony} {callsign[3..]}"
+            : callsign;
 
     public static DataCatalog LoadEmbedded()
     {
@@ -53,7 +65,7 @@ public sealed class DataCatalog
             .Select(Read);
 
         return Load(Read(ResourcePrefix + "aircraft-types.json"), ReadAll("airports"), ReadAll("scenarios"),
-            Read(ResourcePrefix + "pilot.json"));
+            Read(ResourcePrefix + "pilot.json"), Read(ResourcePrefix + "airlines.json"));
     }
 
     /// <summary>沒給飛行員參數時用 <see cref="PilotModel.Instant"/>。</summary>
@@ -61,12 +73,14 @@ public sealed class DataCatalog
         string aircraftTypesJson,
         IEnumerable<string> airportJsons,
         IEnumerable<string> scenarioJsons,
-        string? pilotJson = null)
+        string? pilotJson = null,
+        string? airlinesJson = null)
     {
         var types = Deserialize<List<AircraftType>>(aircraftTypesJson).ToDictionary(t => t.Icao);
         var airports = airportJsons.Select(Deserialize<AirportData>).ToDictionary(a => a.Icao);
         var scenarios = scenarioJsons.Select(Deserialize<Scenario>).ToDictionary(s => s.Name);
         var pilot = pilotJson is null ? PilotModel.Instant : Deserialize<PilotModel>(pilotJson);
+        var airlines = airlinesJson is null ? new Dictionary<string, Airline>() : Deserialize<List<Airline>>(airlinesJson).ToDictionary(a => a.Icao);
 
         var errors = new List<string>();
         foreach (var type in types.Values.Where(t => t.MinSpeedKt >= t.MaxSpeedKt))
@@ -85,6 +99,19 @@ public sealed class DataCatalog
             errors.Add("Pilot model: chances must be between 0 and 1");
         }
 
+        foreach (var airline in airlines.Values)
+        {
+            if (airline.Icao.Length != 3 || airline.Fleet.Count == 0)
+            {
+                errors.Add($"Airline {airline.Icao}: needs a 3-letter ICAO code and at least one aircraft type");
+            }
+
+            foreach (var type in airline.Fleet.Where(t => !types.ContainsKey(t)))
+            {
+                errors.Add($"Airline {airline.Icao}: unknown aircraft type {type}");
+            }
+        }
+
         foreach (var airport in airports.Values)
         {
             ValidateAirport(airport, errors);
@@ -100,7 +127,7 @@ public sealed class DataCatalog
             throw new InvalidDataException("Invalid game data:\n" + string.Join("\n", errors));
         }
 
-        return new DataCatalog(types, airports, scenarios, pilot);
+        return new DataCatalog(types, airports, scenarios, pilot, airlines);
     }
 
     private static T Deserialize<T>(string json) =>

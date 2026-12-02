@@ -2,11 +2,11 @@
   "name": "demo",
   "airport": "ZKES",
   "spawns": [
-    { "atSec": 0, "callsign": "KTR101", "type": "B738", "star": "SENDA1A" },
-    { "atSec": 45, "callsign": "BLU202", "type": "A333", "star": "MIRRA1A" },
-    { "atSec": 90, "callsign": "NAV303", "type": "AT72", "star": "TALON1A" },
-    { "atSec": 150, "callsign": "KTR104", "type": "B738", "star": "MIRRA1A" },
-    { "atSec": 210, "callsign": "BLU205", "type": "A333", "star": "SENDA1A" },
-    { "atSec": 270, "callsign": "NAV306", "type": "AT72", "star": "SENDA1A" }
+    { "atSec": 0, "callsign": "CAL101", "type": "B738", "star": "SENDA1A" },
+    { "atSec": 45, "callsign": "EVA202", "type": "A333", "star": "MIRRA1A" },
+    { "atSec": 90, "callsign": "UIA303", "type": "AT72", "star": "TALON1A" },
+    { "atSec": 150, "callsign": "ANA104", "type": "B738", "star": "MIRRA1A" },
+    { "atSec": 210, "callsign": "CPA205", "type": "A333", "star": "SENDA1A" },
+    { "atSec": 270, "callsign": "MDA306", "type": "AT72", "star": "SENDA1A" }
   ]
 }

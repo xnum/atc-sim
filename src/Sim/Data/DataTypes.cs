@@ -21,6 +21,12 @@ public sealed record AircraftType(
     double RotateSpeedKt);
 
 /// <summary>
+/// 真實航空公司：ICAO 三碼（雷達標籤與進度條上的呼號前綴）、無線電通話代號（Telephony，例如華航 CAL 唸 Dynasty），
+/// 以及它真的有在飛、遊戲也有的機型。交通產生器只讓航空公司飛自己機隊裡的機型。
+/// </summary>
+public sealed record Airline(string Icao, string Telephony, IReadOnlyList<string> Fleet);
+
+/// <summary>
 /// 飛行員反應的參數。延遲以秒為單位，在最小與最大值之間均勻取亂數；機率是每次通話的機率。
 /// 數值尚未定案，先放在資料檔方便調整。
 /// </summary>
