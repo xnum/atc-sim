@@ -7,18 +7,19 @@ using Godot;
 namespace AtcSim.Game;
 
 /// <summary>
-/// 用作業系統內建的語音把無線電通話念出來（Godot 的 DisplayServer TTS，macOS 走系統語音，不用下載）。
+/// 把無線電通話念出來。有神經網路語音模型（<see cref="NeuralVoice"/>，見 RadioVoice.Neural.cs）就用它，加無線電效果；
+/// 沒有就用作業系統內建的語音（Godot 的 DisplayServer TTS，macOS 走系統語音，不用下載，沒有無線電效果）。
 /// 只念字幕上同一句話，不帶任何畫面上沒有的資訊：靜音照樣能玩。
 ///
 /// 規則（也寫在 docs/design.md）：
 /// <list type="bullet">
-/// <item>管制員固定一個聲音；飛行員依呼號穩定挑一個聲音和音高，不同飛機聽起來不同。</item>
+/// <item>管制員固定一個聲音；飛行員依呼號穩定挑一個聲音（系統語音另加音高），不同飛機聽起來不同。</item>
 /// <item>語速對上這句話占頻率的時間（已乘上模擬倍速）。</item>
 /// <item>同時只念一句：頻率上換下一句時，上一句還沒念完就打斷。</item>
-/// <item>最快也念不完（超過占用時間 <see cref="Overrun"/> 倍）就不念這句，例如 4× 時。</item>
+/// <item>最快也念不完（系統語音超過占用時間 <see cref="Overrun"/> 倍，神經網路語音見 <see cref="RadioVoicePlan.Overrun"/>）就不念這句，例如 4× 時。</item>
 /// <item>暫停時語音跟著暫停，恢復後接著念。</item>
 /// </list>
-/// 沒有語音功能的環境（--headless、沒有英文語音）整個節點不動作。
+/// 沒有語音功能的環境（--headless、沒有模型也沒有英文系統語音）整個節點不動作。
 /// </summary>
 public partial class RadioVoice : Node
 {
@@ -50,7 +51,7 @@ public partial class RadioVoice : Node
 
     private readonly Dictionary<string, double> _secPerWord = new();
     private readonly Dictionary<long, Utterance> _utterances = new();
-    private bool _available;
+    private bool _system;
     private string _controllerVoice = "";
     private string[] _pilotVoices = Array.Empty<string>();
     private RadioMessage? _last;
@@ -62,6 +63,14 @@ public partial class RadioVoice : Node
     public GameClock Clock { get; init; } = null!;
 
     public override void _Ready()
+    {
+        _enabled = AssistSettings.RadioVoice;
+        _last = World.OnFrequency; // 開局時已經在講的那句不從中間開始念
+        ReadyNeural();
+        ReadySystem();
+    }
+
+    private void ReadySystem()
     {
         if (!DisplayServer.HasFeature(DisplayServer.Feature.TextToSpeech))
         {
@@ -94,10 +103,8 @@ public partial class RadioVoice : Node
         voices = ranked.Where(id => Quality(id) >= floor).ToList();
         _controllerVoice = voices[0];
         _pilotVoices = voices.Count > 1 ? voices.Skip(1).ToArray() : voices.ToArray();
-        _available = true;
-        Log($"controller {_controllerVoice}, pilots {string.Join(" ", _pilotVoices)}");
-        _enabled = AssistSettings.RadioVoice;
-        _last = World.OnFrequency; // 開局時已經在講的那句不從中間開始念
+        _system = true;
+        Log($"system voice: controller {_controllerVoice}, pilots {string.Join(" ", _pilotVoices)}");
         _callbackOwner = this;
         DisplayServer.TtsSetUtteranceCallback(DisplayServer.TtsUtteranceEvent.Ended, Callable.From<long>(OnEnded));
         DisplayServer.TtsSetUtteranceCallback(DisplayServer.TtsUtteranceEvent.Canceled, Callable.From<long>(id => _utterances.Remove(id)));
@@ -105,6 +112,7 @@ public partial class RadioVoice : Node
 
     public override void _ExitTree()
     {
+        StopNeural();
         if (_callbackOwner != this)
         {
             return;
@@ -118,7 +126,7 @@ public partial class RadioVoice : Node
 
     public override void _Process(double delta)
     {
-        if (!_available)
+        if (!_system && _neural is null)
         {
             return;
         }
@@ -129,7 +137,11 @@ public partial class RadioVoice : Node
             _enabled = enabled;
             if (!enabled)
             {
-                DisplayServer.TtsStop();
+                StopNeural();
+                if (_system)
+                {
+                    DisplayServer.TtsStop();
+                }
             }
         }
 
@@ -137,7 +149,8 @@ public partial class RadioVoice : Node
         if (paused != _paused)
         {
             _paused = paused;
-            if (paused)
+            PauseNeural(paused);
+            if (_system && paused)
             {
                 DisplayServer.TtsPause();
                 foreach (var u in _utterances.Values)
@@ -145,12 +158,13 @@ public partial class RadioVoice : Node
                     u.Paused = true; // 念的時間含暫停，不能拿來校準語速
                 }
             }
-            else
+            else if (_system)
             {
                 DisplayServer.TtsResume();
             }
         }
 
+        ProcessNeural();
         var message = World.OnFrequency;
         if (paused || message is null || ReferenceEquals(message, _last))
         {
@@ -158,7 +172,17 @@ public partial class RadioVoice : Node
         }
 
         _last = message;
-        if (enabled)
+        if (!enabled)
+        {
+            return;
+        }
+
+        // 模型還在載入（開局頭一秒）或載入失敗，就用系統語音。
+        if (Neural is { } neural)
+        {
+            SpeakNeural(neural, message);
+        }
+        else if (_system)
         {
             Speak(message);
         }

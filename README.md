@@ -8,6 +8,7 @@
 
 - .NET SDK 11（`brew install --cask dotnet-sdk`）
 - Godot 4.7 .NET 版（`brew install --cask godot-mono`，一般版不支援 C#）
+- 無線電語音模型（選用，約 100 MB）：`tools/fetch-voice.sh` 下載到 `voices/`。沒有的話改用系統語音，沒有無線電效果。
 
 ## 常用指令
 

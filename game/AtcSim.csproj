@@ -9,4 +9,10 @@
   <ItemGroup>
     <ProjectReference Include="../src/Sim/Sim.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- 無線電語音（神經網路語音，見 docs/design.md「語音」）。piper.phonemize 內含 espeak-ng（GPL-3.0）。 -->
+    <PackageReference Include="org.k2fsa.sherpa.onnx" Version="2.0.3" />
+    <PackageReference Include="com.github.csukuangfj.piper.phonemize" Version="1.6.1" />
+  </ItemGroup>
 </Project>
