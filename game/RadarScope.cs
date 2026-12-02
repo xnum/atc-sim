@@ -55,6 +55,11 @@ public partial class RadarScope : Node2D
     public Vector2? ScreenPositionOf(string callsign) =>
         _returns.TryGetValue(callsign, out var h) ? ToScreen(h[^1].Pos) : null;
 
+    /// <summary>飛機資料標籤在畫面上的範圍（最近一次繪製），找不到為 null。</summary>
+    public Rect2? LabelRectOf(string callsign) => _labelRects.TryGetValue(callsign, out var r) ? r : null;
+
+    private readonly Dictionary<string, Rect2> _labelRects = new();
+
     public override void _Process(double delta)
     {
         if (_pxPerNm == 0)
@@ -150,6 +155,7 @@ public partial class RadarScope : Node2D
         DrawMap();
         DrawGuidePath();
         _hitAreas.Clear();
+        _labelRects.Clear();
         // 依呼號順序放標籤，結果穩定；每個標籤挑和已放好的標籤、其他目標重疊最少的角落。
         var placed = new List<Rect2>();
         var targets = _returns.Values.Select(h => ToScreen(h[^1].Pos)).ToList();
@@ -158,6 +164,7 @@ public partial class RadarScope : Node2D
             Vector2 pos = ToScreen(history[^1].Pos);
             Rect2 box = PlaceLabel(callsign, pos, placed, targets);
             placed.Add(box);
+            _labelRects[callsign] = box;
             DrawTrack(history, box);
         }
 

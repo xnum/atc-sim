@@ -5,7 +5,8 @@ using Godot;
 
 namespace AtcSim.Game;
 
-/// <summary>無線電字幕，畫在左下角。只是輔助：狀態以面板與標籤動畫為準，靜音不看字幕也能玩。</summary>
+/// <summary>無線電紀錄，淡淡地畫在左下角，給漏看對話框時回頭查。主要的顯示是飛機旁的 <see cref="RadioPopups"/>。
+/// 只是輔助：狀態以面板與標籤動畫為準，靜音不看字幕也能玩。</summary>
 public partial class RadioSubtitles : Node2D
 {
     private const double ShowSeconds = 12;
@@ -34,7 +35,7 @@ public partial class RadioSubtitles : Node2D
             float alpha = (float)Math.Clamp((ShowSeconds - age) / 3, 0, 1);
             bool atc = m.Speaker == Speaker.Controller;
             string text = atc ? m.Text : "    " + m.Text;
-            DrawString(_font, new Vector2(16, y), text, fontSize: 13, modulate: (atc ? ControllerColor : PilotColor) with { A = alpha });
+            DrawString(_font, new Vector2(16, y), text, fontSize: 13, modulate: (atc ? ControllerColor : PilotColor) with { A = alpha * 0.55f });
             y += 20;
         }
     }

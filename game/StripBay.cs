@@ -29,6 +29,9 @@ public partial class StripBay : Node2D
     private readonly Font _sans = Fonts.Sans;
     private readonly Font _mono = Fonts.Mono;
     private readonly Dictionary<string, Rect2> _hitAreas = new();
+
+    /// <summary>這架飛機的進度條在畫面上的範圍，不在進度條架上為 null。</summary>
+    public Rect2? StripRectOf(string callsign) => _hitAreas.TryGetValue(callsign, out var r) ? r : null;
     private Vector2 _mouse = new(-1, -1);
     private (string Callsign, string Type, char Wake, double AtSeconds)? _lastTakeoff;
 
