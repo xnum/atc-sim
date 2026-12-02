@@ -31,20 +31,30 @@ public sealed record AircraftType(
 public sealed record Airline(string Icao, string Telephony, IReadOnlyList<string> Fleet);
 
 /// <summary>
-/// 飛行員反應的參數。延遲以秒為單位，在最小與最大值之間均勻取亂數；機率是每次通話的機率。
-/// 數值尚未定案，先放在資料檔方便調整。
+/// 飛行員反應的參數。延遲以秒為單位，在最小與最大值之間均勻取亂數。
+/// 複誦錯誤的機率依句子長短：一句裡每多一項（航向、高度、速度、進場、落地、跑道許可）多一份，一句講三項就是三倍。
+/// Say again、沒反應（沒聽到，整句不回也不做）是每次通話的機率。數值尚未定案，先放在資料檔方便調整。
 /// </summary>
 public sealed record PilotModel(
     double ReadbackDelayMinSec,
     double ReadbackDelayMaxSec,
     double ExecutionDelayMinSec,
     double ExecutionDelayMaxSec,
-    double ReadbackErrorChance,
+    double ReadbackErrorChancePerItem,
     double SayAgainChance,
-    double SpeechWordsPerSec = 0)
+    double SpeechWordsPerSec = 0,
+    double NoResponseChance = 0)
 {
     /// <summary>立即複誦、立即執行、永遠正確，講話不佔時間。</summary>
     public static readonly PilotModel Instant = new(0, 0, 0, 0, 0, 0);
+
+    /// <summary>失誤（複誦錯誤、Say again、沒反應）的機率乘上 factor：0 = 不會失誤（教學），延遲不變。</summary>
+    public PilotModel WithMistakes(double factor) => this with
+    {
+        ReadbackErrorChancePerItem = ReadbackErrorChancePerItem * factor,
+        SayAgainChance = Math.Min(1, SayAgainChance * factor),
+        NoResponseChance = Math.Min(1, NoResponseChance * factor),
+    };
 
     /// <summary>一句話講多久（步數）。SpeechWordsPerSec 為 0 表示講話不佔時間。</summary>
     internal long SpeechTicks(string text) => SpeechWordsPerSec <= 0 ? 0

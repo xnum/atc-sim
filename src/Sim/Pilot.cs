@@ -34,6 +34,11 @@ public enum ClearancePhase
 
     /// <summary>飛行員沒聽清楚，整句通話都不執行。</summary>
     SayAgain,
+
+    /// <summary>
+    /// 飛行員沒聽到，整句沒回也不執行。畫面和「說了還沒複誦」一樣，一直等不到複誦；管制員要自己發現、重講。
+    /// </summary>
+    NoResponse,
 }
 
 public abstract record LateralClearance;
@@ -82,6 +87,8 @@ public sealed record RadioMessage(long Tick, string Callsign, Speaker Speaker, s
 /// 飛行員需要知道的外界資訊，由 World 提供。
 /// FrequencyQuiet：現在沒人在講（複誦可以開口，頻率本來就留給它）。
 /// FrequencyFree：沒人在講、也沒人等著複誦（主動發話可以開口）。
+/// RoutineCallAllowed：不急的主動發話（準備好起飛、問還要等多久、要求下降）可以開口：頻率空了一陣子，
+/// 管制員有空檔接著講；也沒有五邊上的飛機在等落地許可。
 /// </summary>
 internal sealed record PilotEnvironment(
     PilotModel Model,
@@ -93,7 +100,8 @@ internal sealed record PilotEnvironment(
     Action<RadioMessage> Radio,
     Action<SimEvent> Event,
     Func<long, bool> FrequencyQuiet,
-    Func<long, bool> FrequencyFree);
+    Func<long, bool> FrequencyFree,
+    Func<long, bool> RoutineCallAllowed);
 
 /// <summary>
 /// 一架飛機的飛行員：收到通話，延遲後複誦，再延遲後操作自動駕駛。
@@ -122,6 +130,9 @@ public sealed class Pilot
     private const double LandingClearanceRequestNm = 4;
     private const double TooHighAboveGlidepathFt = 1500;
     private const double TooHighMaxNm = 20;
+
+    /// <summary>沒聽到的飛機：預計複誦的時間過了這麼久還沒開口，頻率就不再留給它（管制員等不到回應）。</summary>
+    private const double NoResponseWaitSec = 3;
 
     internal Pilot(Aircraft aircraft) => _aircraft = aircraft;
 
@@ -255,8 +266,9 @@ public sealed class Pilot
         {
             ReadbackDelayTicks = DelayTicks(model.ReadbackDelayMinSec, model.ReadbackDelayMaxSec, rng),
             ExecutionDelayTicks = DelayTicks(model.ExecutionDelayMinSec, model.ExecutionDelayMaxSec, rng),
-            SayAgain = rng.NextDouble() < model.SayAgainChance,
+            NoResponse = rng.NextDouble() < model.NoResponseChance,
         };
+        t.SayAgain = rng.NextDouble() < model.SayAgainChance && !t.NoResponse;
 
         if (Lateral is { Phase: ClearancePhase.Queued } lat)
         {
@@ -313,7 +325,9 @@ public sealed class Pilot
         env.Radio(message);
         t.ReadbackTick = message.EndTick + t.ReadbackDelayTicks;
 
-        if (!t.SayAgain && rng.NextDouble() < model.ReadbackErrorChance)
+        // 講得越長越容易錯：每一項一份機率。錯誤只會落在數值欄位上，沒有數值欄位的句子不會錯。
+        int items = new object?[] { t.Lateral, t.Altitude, t.Speed, t.Approach, t.Landing, t.Ground }.Count(x => x is not null);
+        if (!t.SayAgain && !t.NoResponse && rng.NextDouble() < model.ReadbackErrorChancePerItem * items)
         {
             PlanReadbackError(t, rng);
         }
@@ -330,6 +344,17 @@ public sealed class Pilot
     {
         foreach (var t in _pending.ToList())
         {
+            if (t.NoResponse)
+            {
+                if (tick >= t.ReadbackTick + (long)Math.Round(NoResponseWaitSec / World.TickSeconds))
+                {
+                    GiveUp(t, tick);
+                    _pending.Remove(t);
+                }
+
+                continue;
+            }
+
             // 頻率留給它複誦；萬一有人還在講（自己的通報），講完再回。
             if (!t.ReadBackDone && t.ReadbackTick <= tick && env.FrequencyQuiet(tick))
             {
@@ -371,6 +396,17 @@ public sealed class Pilot
         SayAnnouncements(tick, env);
     }
 
+    /// <summary>沒聽到的那句：還屬於它的欄位標成沒回應，不執行。</summary>
+    private void GiveUp(PendingTransmission t, long tick)
+    {
+        if (Lateral?.TransmissionId == t.Id) Lateral = Lateral with { Phase = ClearancePhase.NoResponse, PhaseTick = tick };
+        if (Altitude?.TransmissionId == t.Id) Altitude = Altitude with { Phase = ClearancePhase.NoResponse, PhaseTick = tick };
+        if (Speed?.TransmissionId == t.Id) Speed = Speed with { Phase = ClearancePhase.NoResponse, PhaseTick = tick };
+        if (Approach?.TransmissionId == t.Id) Approach = Approach with { Phase = ClearancePhase.NoResponse, PhaseTick = tick };
+        if (Landing?.TransmissionId == t.Id) Landing = Landing with { Phase = ClearancePhase.NoResponse, PhaseTick = tick };
+        if (Ground?.TransmissionId == t.Id) Ground = Ground with { Phase = ClearancePhase.NoResponse, PhaseTick = tick };
+    }
+
     /// <summary>
     /// 飛行員覺得該有指令卻沒有時主動開口，給管制員補救的機會。只是提醒，不扣分；不抽亂數。
     /// 自己還有通話沒回完、或這一步已經開過口時先不講，等下一步。
@@ -385,13 +421,19 @@ public sealed class Pilot
 
         if (a.IsDeparture)
         {
-            bool waiting = a.Phase == FlightPhase.Holding && Ground is not { Phase: ClearancePhase.Sent or ClearancePhase.ReadBack or ClearancePhase.Executing };
+            // 沒聽到的起飛許可不算：飛行員還在等。
+            bool waiting = a.Phase == FlightPhase.Holding && Ground is not { Phase: ClearancePhase.ReadBack or ClearancePhase.Executing };
             if (!waiting || a.DepartureRunway is not { } dep)
             {
                 return;
             }
 
             _waitingSinceTick ??= tick;
+            if (!env.RoutineCallAllowed(tick))
+            {
+                return;
+            }
+
             if (Once(PilotRequest.ReadyForDeparture))
             {
                 Say(env, tick, Phraseology.ReadyForDeparture(a, dep.Id));
@@ -412,7 +454,7 @@ public sealed class Pilot
         if (a.IsHolding)
         {
             _holdingSinceTick ??= tick;
-            if ((tick - _holdingSinceTick.Value) * World.TickSeconds >= HoldTooLongSec && Once(PilotRequest.HoldTooLong))
+            if ((tick - _holdingSinceTick.Value) * World.TickSeconds >= HoldTooLongSec && env.RoutineCallAllowed(tick) && Once(PilotRequest.HoldTooLong))
             {
                 Say(env, tick, Phraseology.HowLongToHold(a));
             }
@@ -448,9 +490,9 @@ public sealed class Pilot
                 return;
             }
 
-            // 對準了、快到了，還沒有落地許可。
+            // 對準了、快到了，還沒有落地許可（沒聽到的不算）。
             if (along <= LandingClearanceRequestNm && along > Ils.DecisionDistanceNm
-                && Landing is not { Phase: ClearancePhase.Sent or ClearancePhase.ReadBack or ClearancePhase.Executing }
+                && Landing is not { Phase: ClearancePhase.ReadBack or ClearancePhase.Executing }
                 && Once(PilotRequest.LandingClearance))
             {
                 Say(env, tick, Phraseology.RequestLandingClearance(a, Math.Ceiling(along)));
@@ -477,6 +519,7 @@ public sealed class Pilot
         if (along is > LandingClearanceRequestNm and <= TooHighMaxNm && Math.Abs(cross) <= 5
             && a.AltitudeFt > Ils.GlidepathFt(rwy, along) + TooHighAboveGlidepathFt
             && a.ClearedAltitudeFt >= a.AltitudeFt - 100
+            && env.RoutineCallAllowed(tick)
             && Once(PilotRequest.Lower))
         {
             Say(env, tick, Phraseology.RequestLower(a));
@@ -852,6 +895,9 @@ public sealed class Pilot
         public long ExecuteTick { get; set; }
         public bool ReadBackDone { get; set; }
         public bool SayAgain { get; set; }
+
+        /// <summary>飛行員沒聽到：不複誦、不執行，等一下頻率就不再留給它。</summary>
+        public bool NoResponse { get; init; }
         public LateralClearance? Lateral { get; set; }
         public double? Altitude { get; set; }
         public double? Speed { get; set; }

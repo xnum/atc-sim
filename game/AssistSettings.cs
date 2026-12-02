@@ -49,6 +49,33 @@ public static class AssistSettings
     /// <summary>啟動參數暫時覆寫語音開關，不寫回設定檔；玩家在 HUD 切換後就失效。</summary>
     public static bool? RadioVoiceOverride { get; set; }
 
+    /// <summary>飛行員失誤的多寡：0 不會、1 偶爾（預設，照 data/pilot.json）、2 常常（機率加倍）。開新局時套用；教學一律不會。</summary>
+    public static int PilotMistakes
+    {
+        get
+        {
+            if (_pilotMistakes is null)
+            {
+                var config = new ConfigFile();
+                config.Load(Path);
+                int value = config.GetValue("game", "pilot_mistakes", 1).AsInt32();
+                _pilotMistakes = value is >= 0 and <= 2 ? value : 1;
+            }
+
+            return _pilotMistakes.Value;
+        }
+        set
+        {
+            _pilotMistakes = value;
+            var config = new ConfigFile();
+            config.Load(Path);
+            config.SetValue("game", "pilot_mistakes", value);
+            config.Save(Path);
+        }
+    }
+
+    private static int? _pilotMistakes;
+
     private static bool Get(string key, string section = "assist")
     {
         if (!Cache.TryGetValue(key, out bool value))

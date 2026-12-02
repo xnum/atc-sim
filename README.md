@@ -38,7 +38,7 @@ dotnet build game/AtcSim.csproj && /Applications/Godot_mono.app/Contents/MacOS/G
 /Applications/Godot_mono.app/Contents/MacOS/Godot --path game -- --settings --screenshots=r4 --screenshot-dir=/tmp
 # 暫時以 1.5 倍介面大小執行，不寫回設定檔
 /Applications/Godot_mono.app/Contents/MacOS/Godot --path game -- --ui-scale=1.5
-# 固定亂數、強制複誦錯誤，並在模擬第 20 秒點 CAL101、第 22 秒點羅盤正北、第 24 秒點中心送出
+# 固定亂數、強制複誦錯誤（--no-response=1 改成強制沒反應），並在模擬第 20 秒點 CAL101、第 22 秒點羅盤正北、第 24 秒點中心送出
 /Applications/Godot_mono.app/Contents/MacOS/Godot --path game -- --seed=1 --readback-error=1 "--clicks=20:CAL101;22:~0,-150;24:~0,0"
 # 直接開始第 3 課教學；教學會暫停模擬，所以點擊與截圖用 r 開頭的真實秒數，tut 是提示框的第一個按鈕
 /Applications/Godot_mono.app/Contents/MacOS/Godot --path game -- --tutorial=3 --sim-speed=8 "--clicks=r3:tut;r5:tut" --screenshots=r2,r6 --screenshot-dir=/tmp

@@ -15,7 +15,7 @@ public class LandingClearanceTests(ITestOutputHelper output)
     private static readonly AircraftType B738 = Catalog.AircraftTypes["B738"];
 
     /// <summary>延遲照真實，但不會複誦錯或要求再說一次（這裡測的是時間夠不夠，不是糾錯）。</summary>
-    private static readonly PilotModel Pilot = Catalog.Pilot with { ReadbackErrorChance = 0, SayAgainChance = 0 };
+    private static readonly PilotModel Pilot = Catalog.Pilot.WithMistakes(0);
 
     private static Aircraft OnFinal(World world, string callsign, double alongNm, double iasKt = 160)
     {

@@ -21,9 +21,9 @@ public class FrequencyTests
     /// 重量級交通，每 12 秒對一架到場飛機下一次指令（頻率大約一半被管制員佔掉，加上複誦和主動發話就很滿）。
     /// 回傳每個指令從送出到講出去等了多久。
     /// </summary>
-    private static (World World, List<double> WaitSec) BusyShift(int seed, double hours)
+    private static (World World, List<double> WaitSec) BusyShift(int seed, double hours, PilotModel? pilot = null)
     {
-        var world = World.WithTraffic(Catalog, "ZKES", TrafficLevel.Heavy, seed);
+        var world = World.WithTraffic(Catalog, "ZKES", TrafficLevel.Heavy, seed, pilot);
         var issuedAt = new Dictionary<string, double>();
         var waits = new List<double>();
         int seen = 0;
@@ -58,7 +58,8 @@ public class FrequencyTests
     [Fact]
     public void Nobody_talks_over_anybody_and_the_called_aircraft_answers_before_anyone_else_speaks()
     {
-        var (world, waits) = BusyShift(seed: 3, hours: 1);
+        // 沒聽到的飛機本來就不回，見 An_unheard_call_holds_the_frequency_only_briefly_then_the_next_instruction_goes_out。
+        var (world, waits) = BusyShift(seed: 3, hours: 1, Catalog.Pilot with { NoResponseChance = 0 });
         var radio = world.Radio;
 
         Assert.True(waits.Count > 100, $"only {waits.Count} instructions");
@@ -103,6 +104,24 @@ public class FrequencyTests
         Assert.Empty(world.WaitingToTransmit);
         Assert.Null(world.OnFrequency);
         Assert.All(world.Aircraft, a => Assert.False(a.Pilot.HasQueued, $"{a.Callsign} still has a queued instruction"));
+    }
+
+    [Fact]
+    public void An_unheard_call_holds_the_frequency_only_briefly_then_the_next_instruction_goes_out()
+    {
+        // 管制員等不到複誦，等幾秒就換下一架，頻率不會卡死在沒聽到的飛機上。
+        var world = new World(Airport, Fixed with { NoResponseChance = 1 });
+        world.Add(new Aircraft("KTR1", B738, Rwy.Threshold.Move(Rwy.CourseDeg + 90, 20), 0, 9000, 250));
+        world.Add(new Aircraft("KTR2", B738, Rwy.Threshold.Move(Rwy.CourseDeg + 90, 30), 0, 9000, 250));
+        world.Issue(new Transmit("KTR1", HeadingDeg: 90));
+        world.Issue(new Transmit("KTR2", HeadingDeg: 90));
+
+        world.Advance(60);
+
+        var (first, second) = (world.Radio[0], world.Radio[1]);
+        Assert.Equal(("KTR1", "KTR2"), (first.Callsign, second.Callsign));
+        double gapSec = (second.Tick - first.EndTick) * World.TickSeconds;
+        Assert.InRange(gapSec, 1 + 3, 1 + 3 + 0.5); // 反應時間 1 秒，再等 3 秒
     }
 
     /// <summary>A 在 10 海浬五邊、許可了 ILS 沒許可落地；B 在遠處，用來佔頻率。</summary>

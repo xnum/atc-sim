@@ -9,7 +9,7 @@ using Godot;
 namespace AtcSim.Game;
 
 /// <summary>
-/// 設定頁：從開始畫面進來，或在遊戲中從上方資訊列打開（<see cref="Overlay"/>，蓋住整個畫面，開著時遊戲暫停）。管制輔助、介面大小、語音開關，以及神經網路語音的聲音：
+/// 設定頁：從開始畫面進來，或在遊戲中從上方資訊列打開（<see cref="Overlay"/>，蓋住整個畫面，開著時遊戲暫停）。管制輔助、飛行員失誤、介面大小、語音開關，以及神經網路語音的聲音：
 /// 挑管制員（你）的聲音，試聽飛行員的聲音、不喜歡的排除掉。試聽和遊戲裡走同一個 <see cref="RadioPlayer"/>，聽到的就是遊戲裡的樣子。
 /// 改了立刻存進設定檔，沒有「套用」。
 /// </summary>
@@ -106,6 +106,18 @@ public partial class SettingsScreen : Node2D
         Toggle(ref x, y, "高度圈", AssistSettings.AltitudeRings, v => AssistSettings.AltitudeRings = v, 80);
         Toggle(ref x, y, "截獲區", AssistSettings.LocalizerSector, v => AssistSettings.LocalizerSector = v, 80);
         DrawString(_font, new Vector2(x + 12, y + 25), "遊戲中上方資訊列也能切換；教學時一律顯示", fontSize: 14, modulate: Dim);
+        y += 70;
+
+        Heading(ref y, left, "飛行員失誤");
+        x = left;
+        string[] levels = { "不會", "偶爾", "常常" };
+        for (int i = 0; i < levels.Length; i++)
+        {
+            int level = i;
+            Toggle(ref x, y, levels[i], AssistSettings.PilotMistakes == level, _ => AssistSettings.PilotMistakes = level, 72);
+        }
+
+        DrawString(_font, new Vector2(x + 12, y + 25), "複誦錯誤（講越長越容易錯）、Say again、沒反應；下一局生效，教學一律不會", fontSize: 14, modulate: Dim);
         y += 70;
 
         Heading(ref y, left, "介面大小");

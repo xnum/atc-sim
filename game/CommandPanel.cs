@@ -299,7 +299,7 @@ public partial class CommandPanel : Node2D
         double? Hdg(LateralClearance l) => l is HeadingClearance h ? h.HeadingDeg : null;
         switch (c.Phase)
         {
-            case ClearancePhase.Queued or ClearancePhase.Sent when Hdg(c.Commanded) is { } h:
+            case ClearancePhase.Queued or ClearancePhase.Sent or ClearancePhase.NoResponse when Hdg(c.Commanded) is { } h:
                 DrawRimBug(h, Bug, filled: false);
                 break;
             case ClearancePhase.ReadBack or ClearancePhase.Executing when Hdg(c.ReadBack) is { } h:
@@ -381,7 +381,7 @@ public partial class CommandPanel : Node2D
 
         switch (c.Phase)
         {
-            case ClearancePhase.Queued or ClearancePhase.Sent:
+            case ClearancePhase.Queued or ClearancePhase.Sent or ClearancePhase.NoResponse:
                 DrawTapeBug(outer, ValueY(values, c.Commanded, top, rowH), side, Bug, filled: false);
                 break;
             case ClearancePhase.ReadBack or ClearancePhase.Executing:

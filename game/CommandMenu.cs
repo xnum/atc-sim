@@ -150,7 +150,7 @@ public partial class CommandMenu : PopupMenu
             };
             // 跑道沒淨空時寫出是誰擋著，玩家才知道要等什麼。
             string reason = command == SpecialCommand.ClearedToLand && !available
-                && aircraft.Pilot.Approach is { Phase: not (ClearancePhase.Unable or ClearancePhase.SayAgain) }
+                && aircraft.Pilot.Approach is { Phase: not (ClearancePhase.Unable or ClearancePhase.SayAgain or ClearancePhase.NoResponse) }
                 && SpecialCommands.LandingBlocker(World, aircraft) is { } blocker ? $"（{blocker}）" : "";
             string text = (wanted ? "▶ " : "") + Labels[command] + reason;
             if (GetItemText(index) != text)

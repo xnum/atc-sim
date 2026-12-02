@@ -78,7 +78,7 @@ public static class ClearanceText
         {
             case ClearancePhase.Queued:
                 return Draw(canvas, font, fontSize, at, format(c.Commanded), QueuedColor, pending: true);
-            case ClearancePhase.Sent:
+            case ClearancePhase.Sent or ClearancePhase.NoResponse: // 沒反應看起來就是一直等不到複誦
                 return Draw(canvas, font, fontSize, at, format(c.Commanded), color, pending: true);
             case ClearancePhase.ReadBack or ClearancePhase.Executing:
                 return Draw(canvas, font, fontSize, at, format(c.ReadBack), age < 1 ? Colors.White : color);

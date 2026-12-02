@@ -270,7 +270,7 @@ public class DepartureTests
     public void A_line_up_already_said_blocks_the_menu_for_the_next_aircraft()
     {
         // 飛行員還沒動，但已經叫了：選單不能讓玩家再叫第二架。
-        var world = new World(Airport, Catalog.Pilot with { ReadbackErrorChance = 0, SayAgainChance = 0 });
+        var world = new World(Airport, Catalog.Pilot.WithMistakes(0));
         var first = Departure("KTR1");
         var second = Departure("KTR2");
         world.Add(first);
@@ -281,6 +281,24 @@ public class DepartureTests
 
         Assert.False(SpecialCommands.IsAvailable(world, second, SpecialCommand.LineUpAndWait));
         Assert.False(SpecialCommands.IsAvailable(world, second, SpecialCommand.ClearedForTakeoff));
+    }
+
+    [Fact]
+    public void A_line_up_the_pilot_did_not_hear_can_be_said_again_and_does_not_block_the_next_aircraft()
+    {
+        // 沒聽到就等於沒說：選單要讓玩家重講，也不能因為它把別架擋在外面。
+        var world = new World(Airport, PilotModel.Instant with { NoResponseChance = 1 });
+        var first = Departure("KTR1");
+        var second = Departure("KTR2");
+        world.Add(first);
+        world.Add(second);
+        world.Issue(new LineUpAndWait("KTR1"));
+        world.Advance(10);
+        Assert.Equal(ClearancePhase.NoResponse, first.Pilot.Ground!.Phase);
+        Assert.Equal(FlightPhase.Holding, first.Phase);
+
+        Assert.True(SpecialCommands.IsAvailable(world, first, SpecialCommand.LineUpAndWait));
+        Assert.True(SpecialCommands.IsAvailable(world, second, SpecialCommand.LineUpAndWait));
     }
 
     [Fact]

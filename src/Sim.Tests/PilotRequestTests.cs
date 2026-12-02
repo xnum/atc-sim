@@ -47,6 +47,43 @@ public class PilotRequestTests
     }
 
     [Fact]
+    public void A_pilot_who_did_not_hear_the_landing_clearance_still_asks_for_it()
+    {
+        // 落地許可沒聽到，飛行員以為還沒拿到：照樣在 4 海浬要，管制員才有機會發現、重講。
+        // 找一個進場許可聽到、落地許可沒聽到的種子。
+        var model = PilotModel.Instant with { NoResponseChance = 0.5 };
+        for (int seed = 0; seed < 50; seed++)
+        {
+            var world = new World(Airport, model, seed);
+            var aircraft = new Aircraft("KTR1", B738, OnApproach(10), Rwy.CourseDeg, 3000, 160);
+            world.Add(aircraft);
+            world.Issue(new ClearedApproach(aircraft.Callsign, Rwy.Id));
+            world.Advance(10);
+            if (aircraft.ApproachRunway is null)
+            {
+                continue;
+            }
+
+            world.Issue(new ClearedToLand(aircraft.Callsign, Rwy.Id));
+            world.Advance(10);
+            if (aircraft.Pilot.Landing!.Phase != ClearancePhase.NoResponse)
+            {
+                continue;
+            }
+
+            while (aircraft.DistanceToThresholdNm > 3)
+            {
+                world.Advance(World.TickSeconds);
+            }
+
+            Assert.Single(Said(world, "request landing clearance"));
+            return;
+        }
+
+        Assert.Fail("no seed where the approach clearance was heard and the landing clearance was not");
+    }
+
+    [Fact]
     public void The_pilot_reports_established_when_the_localizer_is_captured_and_not_before()
     {
         // 從右側 30° 切入：許可 ILS 後還要飛一段才截獲，報告不能在許可時就講（那是在騙管制員）。
@@ -208,6 +245,45 @@ public class PilotRequestTests
         world.Advance(600);
         Assert.Equal(2, world.Radio.Count);
         Assert.Equal("NAV1, still at the holding point runway 05, ready for departure", world.Radio[1].Text);
+    }
+
+    [Fact]
+    public void A_departure_waits_with_its_ready_call_until_the_arrival_on_short_final_has_its_landing_clearance()
+    {
+        // 使用者回報：正在處理五邊上要落地的飛機，地上的飛機跑出來喊準備好起飛，佔掉要給落地許可的頻率。
+        var world = new World(Airport);
+        var arrival = new Aircraft("KTR1", B738, OnApproach(5.5), Rwy.CourseDeg, 1700, 150);
+        world.Add(arrival);
+        world.Issue(new ClearedApproach(arrival.Callsign, Rwy.Id));
+        world.Advance(2);
+        Assert.True(arrival.LocalizerCaptured);
+        world.Add(Departure());
+
+        world.Advance(30);
+        Assert.Empty(Said(world, "ready for departure"));
+
+        world.Issue(new ClearedToLand(arrival.Callsign, Rwy.Id));
+        world.Advance(5);
+        Assert.Single(Said(world, "ready for departure"));
+    }
+
+    [Fact]
+    public void Routine_calls_leave_the_controller_a_gap_after_an_exchange()
+    {
+        // 一輪問答剛結束，管制員常常還有下一句：不急的話先聽三秒再講。
+        // 要落地許可是急的，頻率一空就講（FrequencyTests.A_request_that_comes_up_while_the_frequency_is_busy_is_said_when_it_clears_not_dropped）。
+        var model = new PilotModel(1, 1, 0.5, 0.5, 0, 0, SpeechWordsPerSec: 3);
+        var world = new World(Airport, model);
+        var other = new Aircraft("KTR9", B738, Rwy.Threshold.Move(Rwy.CourseDeg + 90, 30), 0, 9000, 250);
+        world.Add(other);
+        world.Add(Departure());
+        world.Issue(new Transmit(other.Callsign, HeadingDeg: 90));
+
+        world.Advance(30);
+
+        var readback = world.Radio.Single(m => m is { Callsign: "KTR9", Speaker: Speaker.Pilot });
+        var ready = Assert.Single(Said(world, "ready for departure"));
+        Assert.Equal(World.RoutineCallGapSec, (ready.Tick - readback.EndTick) * World.TickSeconds);
     }
 
     [Fact]

@@ -22,6 +22,14 @@ public sealed class World
     /// <summary>Heavy 起飛後，後面的 Medium / Light 要等這麼久才能開始滑跑（ICAO 起飛尾流間隔）。</summary>
     public const double DepartureWakeSec = 120;
 
+    /// <summary>
+    /// 不急的主動發話要等頻率安靜這麼久：一輪問答剛結束，管制員多半還有下一句要講（真實的飛行員會先聽一下再開口）。
+    /// </summary>
+    public const double RoutineCallGapSec = 3;
+
+    /// <summary>五邊上這個距離內、已對準卻還沒拿到落地許可的飛機，管制員正要給它落地許可，不急的話先別講。</summary>
+    public const double QuietFinalNm = 6;
+
     // 吸收浮點累加誤差：1/60 秒累加 600 次會略小於 10 秒，不能因此少走一步。
     private const double Epsilon = 1e-9;
 
@@ -54,7 +62,7 @@ public sealed class World
         _rng = new Random(seed);
         _spawns = new Queue<ScheduledSpawn>(spawns.OrderBy(s => s.Tick));
         _pilotEnv = new PilotEnvironment(pilot, _rng, FixPosition, FindRunway, IsRunwayOccupied, IsThresholdOccupied, OnRadio, _events.Add,
-            tick => tick >= _frequencyBusyUntil, FrequencyFree);
+            tick => tick >= _frequencyBusyUntil, FrequencyFree, RoutineCallAllowed);
     }
 
     public AirportData? Airport { get; }
@@ -331,6 +339,12 @@ public sealed class World
 
     /// <summary>沒人在講，也沒有人欠著複誦。</summary>
     private bool FrequencyFree(long tick) => tick >= _frequencyBusyUntil && !_aircraft.Any(a => a.Pilot.AwaitingReadback);
+
+    private bool RoutineCallAllowed(long tick) =>
+        FrequencyFree(tick)
+        && (_radio.Count == 0 || tick >= _frequencyBusyUntil + (long)Math.Round(RoutineCallGapSec / TickSeconds))
+        && !_aircraft.Any(a => a is { IsDeparture: false, Phase: FlightPhase.Airborne, LocalizerCaptured: true, LandingCleared: false, ApproachRunway: { } rwy }
+            && Ils.AlongTrackNm(rwy, a.Position) <= QuietFinalNm);
 
     private void OnRadio(RadioMessage message)
     {

@@ -24,8 +24,9 @@ namespace AtcSim.Game;
 ///   --voice=on                    暫時覆寫語音開關 on / off（不寫回設定檔）。有 --screenshots 或 --clicks 的自動化執行預設 off，
 ///                                 免得截圖驗證時在喇叭上講話；加 --verbose 會印出每句的語速與實際念完的時間
 ///   --seed=42                     亂數種子（預設每次不同，啟動時印出）
-///   --readback-error=1            覆寫複誦錯誤機率
+///   --readback-error=1            覆寫複誦錯誤機率（每一項；一句三項就是三倍）
 ///   --say-again=0                 覆寫 Say again 機率
+///   --no-response=0               覆寫沒反應（沒聽到）機率
 ///   --clicks=240:CAL101;242:~0,-150;243:~0,0;250:CAL101:right
 ///                                 在模擬秒數注入滑鼠事件。目標是呼號（飛機顯示位置）、
 ///                                 @x,y（畫面座標）、~dx,dy（相對畫面中心）或 呼號+dx,dy（相對飛機，點選單用）；
@@ -151,13 +152,15 @@ public partial class Main : Node2D
     /// <summary>level 為 null 時用固定情境（除錯與截圖驗證用）。</summary>
     private void StartGame(TrafficLevel? level)
     {
-        var pilot = _catalog.Pilot with
+        var mistakes = _catalog.Pilot.WithMistakes(AssistSettings.PilotMistakes);
+        var pilot = mistakes with
         {
-            ReadbackErrorChance = Number("--readback-error=") ?? _catalog.Pilot.ReadbackErrorChance,
-            SayAgainChance = Number("--say-again=") ?? _catalog.Pilot.SayAgainChance,
+            ReadbackErrorChancePerItem = Number("--readback-error=") ?? mistakes.ReadbackErrorChancePerItem,
+            SayAgainChance = Number("--say-again=") ?? mistakes.SayAgainChance,
+            NoResponseChance = Number("--no-response=") ?? mistakes.NoResponseChance,
         };
         int seed = (int?)Number("--seed=") ?? Random.Shared.Next();
-        GD.Print($"seed {seed}");
+        GD.Print($"seed {seed}, pilot mistakes: readback error {pilot.ReadbackErrorChancePerItem:0.###}/item, say again {pilot.SayAgainChance:0.###}, no response {pilot.NoResponseChance:0.###}");
         var world = level is { } l
             ? World.WithTraffic(_catalog, "ZKES", l, seed, pilot)
             : World.FromScenario(_catalog, Arg("--scenario=") ?? "demo", seed, pilot);

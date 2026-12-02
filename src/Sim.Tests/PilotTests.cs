@@ -6,8 +6,8 @@ namespace AtcSim.Sim.Tests;
 public class PilotTests
 {
     // 固定延遲：3 秒後複誦，再 2 秒後執行。
-    private static PilotModel Delays(double errorChance = 0, double sayAgainChance = 0) =>
-        new(3, 3, 2, 2, errorChance, sayAgainChance);
+    private static PilotModel Delays(double errorChance = 0, double sayAgainChance = 0, double noResponseChance = 0) =>
+        new(3, 3, 2, 2, errorChance, sayAgainChance, NoResponseChance: noResponseChance);
 
     private static (World World, Aircraft Aircraft) Setup(PilotModel model, int seed = 0, double altitudeFt = 8000, double iasKt = 220)
     {
@@ -156,6 +156,83 @@ public class PilotTests
         Assert.Equal(ClearancePhase.SayAgain, aircraft.Pilot.Altitude!.Phase);
         Assert.Equal(0, aircraft.HeadingDeg, 1e-9);
         Assert.Equal(8000, aircraft.AltitudeFt, 1e-9);
+    }
+
+    [Fact]
+    public void Long_transmissions_are_read_back_wrong_more_often_than_short_ones()
+    {
+        // 講越長越容易錯：把三件事併成一句省了頻率，代價是比較常要糾正。機率是每一項一份。
+        static double WrongRate(Func<string, Transmit> transmit)
+        {
+            int wrong = 0;
+            const int runs = 400;
+            for (int seed = 0; seed < runs; seed++)
+            {
+                var (world, aircraft) = Setup(Delays(errorChance: 0.1), seed);
+                world.Issue(transmit(aircraft.Callsign));
+                world.Advance(4);
+                var p = aircraft.Pilot;
+                bool isWrong = p.Lateral is { } l && l.ReadBack != l.Commanded
+                    || p.Altitude is { } a && a.ReadBack != a.Commanded
+                    || p.Speed is { } s && s.ReadBack != s.Commanded;
+                wrong += isWrong ? 1 : 0;
+            }
+
+            return (double)wrong / runs;
+        }
+
+        double one = WrongRate(c => new Transmit(c, AltitudeFt: 5000));
+        double three = WrongRate(c => new Transmit(c, HeadingDeg: 90, AltitudeFt: 5000, SpeedKt: 200));
+
+        Assert.InRange(one, 0.05, 0.15);
+        Assert.InRange(three, 0.22, 0.38);
+    }
+
+    [Fact]
+    public void An_aircraft_that_did_not_hear_neither_answers_nor_acts_and_keeps_showing_the_call_as_unanswered()
+    {
+        // 沒聽到不會有任何聲音或提示：管制員要從「一直等不到複誦」自己發現。
+        var (world, aircraft) = Setup(Delays(noResponseChance: 1));
+        world.Issue(new Transmit(aircraft.Callsign, HeadingDeg: 90, AltitudeFt: 5000));
+
+        world.Advance(120);
+
+        Assert.Equal(ClearancePhase.NoResponse, aircraft.Pilot.Lateral!.Phase);
+        Assert.Equal(ClearancePhase.NoResponse, aircraft.Pilot.Altitude!.Phase);
+        Assert.Equal(new HeadingClearance(90, null), aircraft.Pilot.Lateral.Commanded);
+        Assert.Equal(0, aircraft.HeadingDeg, 1e-9);
+        Assert.Equal(8000, aircraft.AltitudeFt, 1e-9);
+        Assert.Equal(Speaker.Controller, Assert.Single(world.Radio).Speaker);
+        Assert.Null(world.AwaitingReadback);
+    }
+
+    [Fact]
+    public void Saying_it_again_after_no_response_gets_it_done()
+    {
+        // 補救的方式和糾正錯誤一樣：同一欄位重講。找一個第一次沒聽到、第二次聽到的種子。
+        for (int seed = 0; seed < 50; seed++)
+        {
+            var (world, aircraft) = Setup(Delays(noResponseChance: 0.5), seed);
+            world.Issue(new Transmit(aircraft.Callsign, HeadingDeg: 90));
+            world.Advance(20);
+            if (aircraft.Pilot.Lateral!.Phase != ClearancePhase.NoResponse)
+            {
+                continue;
+            }
+
+            world.Issue(new Transmit(aircraft.Callsign, HeadingDeg: 90));
+            world.Advance(60);
+            if (aircraft.Pilot.Lateral!.Phase == ClearancePhase.NoResponse)
+            {
+                continue;
+            }
+
+            Assert.Equal(ClearancePhase.Executing, aircraft.Pilot.Lateral.Phase);
+            Assert.Equal(90, aircraft.HeadingDeg, 1e-6);
+            return;
+        }
+
+        Assert.Fail("no seed where the first call went unheard and the second was heard");
     }
 
     [Fact]

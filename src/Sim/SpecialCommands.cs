@@ -123,8 +123,8 @@ public static class SpecialCommands
     /// <summary>落地許可（不是 continue approach）說了而且沒被拒絕。</summary>
     private static bool Cleared(Clearance<LandingClearance>? c) => Active(c) && c!.Commanded.Cleared;
 
-    /// <summary>說了而且沒被拒絕（Unable、Say again 都算沒說成）。</summary>
+    /// <summary>說了而且沒被拒絕（Unable、Say again、沒反應都算沒說成）。</summary>
     private static bool Active<T>(Clearance<T>? c)
         where T : notnull =>
-        c is { Phase: not (ClearancePhase.Unable or ClearancePhase.SayAgain) };
+        c is { Phase: not (ClearancePhase.Unable or ClearancePhase.SayAgain or ClearancePhase.NoResponse) };
 }

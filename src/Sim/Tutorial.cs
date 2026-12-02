@@ -365,9 +365,9 @@ public static class Tutorials
             airport => new[] { Fix(airport, "SENDA").Move(Fix(airport, "SENDA").BearingTo(Fix(airport, "LUMEN")), 10), Fix(airport, "SENDA"), airport.Runways[0].Threshold });
     }
 
-    /// <summary>教學的飛行員保留延遲，但不會複誦錯誤或要你再說一次：第一次玩就碰到會卡住。</summary>
+    /// <summary>教學的飛行員保留延遲，但不會複誦錯誤、要你再說一次或沒反應：第一次玩就碰到會卡住。</summary>
     private static World NewWorld(DataCatalog catalog) =>
-        new(catalog.Airports[Airport], catalog.Pilot with { ReadbackErrorChance = 0, SayAgainChance = 0 }, seed: 1);
+        new(catalog.Airports[Airport], catalog.Pilot.WithMistakes(0), seed: 1);
 
     /// <summary>在到場程序上、某航點前 nmBefore 海浬處出現，朝該航點飛，之後照程序。</summary>
     private static Aircraft ArrivalBefore(DataCatalog catalog, string star, string fix, double nmBefore, string callsign, string type, double altitudeFt, double iasKt)
