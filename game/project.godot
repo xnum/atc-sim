@@ -8,6 +8,10 @@ config/name="ATC Sim"
 run/main_scene="res://Main.tscn"
 config/features=PackedStringArray("4.7", "C#")
 
+[audio]
+
+general/text_to_speech=true
+
 [display]
 
 window/size/viewport_width=1280

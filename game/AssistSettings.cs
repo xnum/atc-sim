@@ -10,6 +10,7 @@ namespace AtcSim.Game;
 /// <item>高度圈：依離機場的距離把地圖塗成幾圈，標出大約該在的高度。</item>
 /// <item>截獲區：localizer 訊號範圍塗成扇形，飛機在裡面、朝跑道飛、已許可進場才會截獲。</item>
 /// </list>
+/// 語音（無線電念出來）也存在這裡，放在 [audio]：它不是管制輔助，只是同一個存設定的地方。
 /// </summary>
 public static class AssistSettings
 {
@@ -34,24 +35,38 @@ public static class AssistSettings
         set => Set("localizer_sector", value);
     }
 
-    private static bool Get(string key)
+    /// <summary>把無線電通話用系統語音念出來。預設開啟；<see cref="RadioVoiceOverride"/> 有值時以它為準。</summary>
+    public static bool RadioVoice
+    {
+        get => RadioVoiceOverride ?? Get("radio_voice", "audio");
+        set
+        {
+            RadioVoiceOverride = null;
+            Set("radio_voice", value, "audio");
+        }
+    }
+
+    /// <summary>啟動參數暫時覆寫語音開關，不寫回設定檔；玩家在 HUD 切換後就失效。</summary>
+    public static bool? RadioVoiceOverride { get; set; }
+
+    private static bool Get(string key, string section = "assist")
     {
         if (!Cache.TryGetValue(key, out bool value))
         {
             var config = new ConfigFile();
-            value = config.Load(Path) != Error.Ok || config.GetValue("assist", key, true).AsBool();
+            value = config.Load(Path) != Error.Ok || config.GetValue(section, key, true).AsBool();
             Cache[key] = value;
         }
 
         return value;
     }
 
-    private static void Set(string key, bool value)
+    private static void Set(string key, bool value, string section = "assist")
     {
         Cache[key] = value;
         var config = new ConfigFile();
         config.Load(Path);
-        config.SetValue("assist", key, value);
+        config.SetValue(section, key, value);
         config.Save(Path);
     }
 }

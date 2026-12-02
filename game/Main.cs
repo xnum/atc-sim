@@ -20,6 +20,8 @@ namespace AtcSim.Game;
 ///   --screenshots=60,300,600      在這些模擬秒數截圖，截完後結束程式
 ///   --screenshot-dir=/some/path   截圖存放位置
 ///   --ui-scale=1.25               暫時覆寫介面大小（不寫回設定檔）
+///   --voice=on                    暫時覆寫語音開關 on / off（不寫回設定檔）。有 --screenshots 或 --clicks 的自動化執行預設 off，
+///                                 免得截圖驗證時在喇叭上講話；加 --verbose 會印出每句的語速與實際念完的時間
 ///   --seed=42                     亂數種子（預設每次不同，啟動時印出）
 ///   --readback-error=1            覆寫複誦錯誤機率
 ///   --say-again=0                 覆寫 Say again 機率
@@ -62,6 +64,8 @@ public partial class Main : Node2D
             .Select(c => c.Split(':'))
             .Select(p => (Trigger.Parse(p[0]), p[1], p.Length > 2 ? p[2] : "left")));
         _screenshotDir = Arg("--screenshot-dir=") ?? OS.GetUserDataDir();
+        AssistSettings.RadioVoiceOverride = Arg("--voice=") is { } voice ? voice == "on"
+            : _screenshots.Count > 0 || _clicks.Count > 0 ? false : null;
 
         if (Arg("--start-screen") is not null)
         {
@@ -183,6 +187,7 @@ public partial class Main : Node2D
         _game = new Node2D { Name = "Game" };
         _game.AddChild(_radar);
         _game.AddChild(new RadioSubtitles { World = world });
+        _game.AddChild(new RadioVoice { World = world, Clock = _clock });
         _game.AddChild(new ProfileView { World = world, Tutorial = tutorial });
         _game.AddChild(strips); // 在雷達之後：進度條蓋在地圖上，點擊先給進度條
         _game.AddChild(arrivals);
