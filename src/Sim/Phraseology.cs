@@ -81,7 +81,7 @@ internal static class Phraseology
         return string.Join(", ", parts);
     }
 
-    public static string Readback(Aircraft aircraft, Content content, double? unableSpeedKt)
+    public static string Readback(Aircraft aircraft, Content content, double? unableSpeedKt, double? unableAltitudeFt = null)
     {
         var (lateral, altitudeFt, speedKt, approach, landing, ground) = content;
         var parts = new List<string>();
@@ -146,6 +146,11 @@ internal static class Phraseology
         if (unableSpeedKt is { } unable)
         {
             parts.Add($"unable speed {unable:0}");
+        }
+
+        if (unableAltitudeFt is { } unableAlt)
+        {
+            parts.Add($"unable {Ft(unableAlt)}, established on the glideslope");
         }
 
         parts.Add(aircraft.SpokenCallsign);

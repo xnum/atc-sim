@@ -203,7 +203,11 @@ public sealed class Pilot
         {
             Altitude = Supersede(Altitude, alt, tick, id);
             t.Altitude = alt;
+            // 已在下滑道上，高度由下滑道決定：飛行員不會為了一個高度指令離開進場。要中斷就叫它重飛。
+            t.AltitudeUnable = _aircraft.GlideslopeCaptured;
         }
+
+        t.LocalizerCapturedWhenSaid = _aircraft.LocalizerCaptured;
 
         if (speed is { } spd)
         {
@@ -446,7 +450,7 @@ public sealed class Pilot
         _aircraft.GoAround(rwy);
         ResetApproachRequests();
         ShowMissedApproach(rwy, tick, _nextId++);
-        Say(env.Radio, tick, $"Going around, {reason}, {_aircraft.Callsign}");
+        Say(env.Radio, tick, $"Going around, {reason}, {_aircraft.SpokenCallsign}");
         env.Event(new SimEvent(tick, SimEventKind.GoAround, _aircraft.Callsign, Detail: reason));
     }
 
@@ -490,12 +494,18 @@ public sealed class Pilot
         }
 
         LateralClearance? lateral = ownsLateral ? t.LateralReadBack ?? t.Lateral : null;
-        double? altitude = ownsAltitude ? t.AltitudeReadBack ?? t.Altitude : null;
+        double? altitude = ownsAltitude && !t.AltitudeUnable ? t.AltitudeReadBack ?? t.Altitude : null;
+        double? unableAltitude = ownsAltitude && t.AltitudeUnable ? t.Altitude : null;
         double? speed = ownsSpeed && !t.SpeedUnable ? t.SpeedReadBack ?? t.Speed : null;
         double? unableSpeed = ownsSpeed && t.SpeedUnable ? t.Speed : null;
 
         if (ownsLateral) Lateral = Lateral! with { ReadBack = lateral!, Phase = ClearancePhase.ReadBack, PhaseTick = tick };
-        if (ownsAltitude) Altitude = Altitude! with { ReadBack = altitude!.Value, Phase = ClearancePhase.ReadBack, PhaseTick = tick };
+        if (ownsAltitude)
+        {
+            Altitude = t.AltitudeUnable
+                ? Altitude! with { Phase = ClearancePhase.Unable, PhaseTick = tick }
+                : Altitude! with { ReadBack = altitude!.Value, Phase = ClearancePhase.ReadBack, PhaseTick = tick };
+        }
         if (ownsSpeed)
         {
             Speed = t.SpeedUnable
@@ -515,10 +525,10 @@ public sealed class Pilot
         }
 
         Say(radio, tick, cannotStop
-            ? $"Unable to stop, continuing takeoff, {_aircraft.Callsign}"
+            ? $"Unable to stop, continuing takeoff, {_aircraft.SpokenCallsign}"
             : Phraseology.Readback(_aircraft,
                 new(lateral, altitude, speed, ownsApproach ? t.Approach : null, ownsLanding ? t.Landing : null, ownsGround ? t.Ground : null),
-                unableSpeed));
+                unableSpeed, unableAltitude));
     }
 
     private void Execute(PendingTransmission t, long tick, PilotEnvironment env)
@@ -540,7 +550,7 @@ public sealed class Pilot
                 && env.ThresholdOccupied(dep, _aircraft))
             {
                 Ground = gnd with { Phase = ClearancePhase.Unable, PhaseTick = tick };
-                Say(env.Radio, tick, $"Unable, traffic lined up on the runway, {_aircraft.Callsign}");
+                Say(env.Radio, tick, $"Unable, traffic lined up on the runway, {_aircraft.SpokenCallsign}");
                 return;
             }
 
@@ -566,13 +576,13 @@ public sealed class Pilot
             Landing = land with { Phase = ClearancePhase.Executing, PhaseTick = tick };
         }
 
-        // 截獲 localizer 後給航向、或截獲下滑道後給高度，就是中斷進場。
-        // 只截獲 localizer 時給高度是常見的「下降 3000，維持到截獲下滑道」，進場許可仍有效：
-        // 不然從延長線上直進、先許可 ILS 再叫它下降的飛機會在玩家不知情下被中斷進場。
+        // 截獲 localizer 後才說的航向就是中斷進場。看的是說的當下，不是執行的當下：
+        // 截獲前幾秒給的切入航向，複誦加執行要 3–7 秒，期間截獲了也不能算中斷。
+        // 高度不會中斷進場：截獲 localizer 後給高度是常見的「下降 3000，維持到截獲下滑道」，
+        // 截獲下滑道後給的高度飛行員回 Unable。
         bool ownsLateralNow = Lateral is { Phase: ClearancePhase.ReadBack } && Lateral.TransmissionId == t.Id;
         bool ownsAltitudeNow = Altitude is { Phase: ClearancePhase.ReadBack } && Altitude.TransmissionId == t.Id;
-        if ((ownsLateralNow && Lateral!.ReadBack is not GoAroundClearance && _aircraft.LocalizerCaptured)
-            || (ownsAltitudeNow && _aircraft.GlideslopeCaptured))
+        if (ownsLateralNow && Lateral!.ReadBack is not GoAroundClearance && t.LocalizerCapturedWhenSaid)
         {
             bool wasOnGlideslope = _aircraft.GlideslopeCaptured;
             _aircraft.CancelApproach();
@@ -720,6 +730,12 @@ public sealed class Pilot
         public double? Altitude { get; set; }
         public double? Speed { get; set; }
         public bool SpeedUnable { get; set; }
+
+        /// <summary>收到時已在下滑道上：高度回 Unable。</summary>
+        public bool AltitudeUnable { get; set; }
+
+        /// <summary>收到時已截獲 localizer：這時給的航向是中斷進場，之前給的只是切入航向。</summary>
+        public bool LocalizerCapturedWhenSaid { get; set; }
         public Vec2? FixPos { get; set; }
         public LateralClearance? LateralReadBack { get; set; }
         public double? AltitudeReadBack { get; set; }

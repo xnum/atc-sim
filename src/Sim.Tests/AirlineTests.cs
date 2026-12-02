@@ -48,6 +48,23 @@ public class AirlineTests
     }
 
     [Fact]
+    public void Nothing_on_the_radio_spells_out_the_ICAO_callsign()
+    {
+        // 飛行員自己決定重飛時的那句話也一樣唸通話代號。
+        var rwy = Catalog.Airports["ZKES"].Runways[0];
+        var aircraft = new Aircraft("CAL101", Catalog.AircraftTypes["B738"], rwy.Threshold.Move(rwy.CourseDeg + 180, 8), rwy.CourseDeg, 2600, 160,
+            spokenCallsign: Catalog.SpokenCallsign("CAL101"));
+        var world = new World(Catalog.Airports["ZKES"]);
+        world.Add(aircraft);
+        world.Issue(new ClearedApproach(aircraft.Callsign, "05"));
+
+        world.Advance(300);
+
+        Assert.Contains(world.Radio, m => m.Text == "Going around, no landing clearance, Dynasty 101");
+        Assert.DoesNotContain(world.Radio, m => m.Text.Contains("CAL101"));
+    }
+
+    [Fact]
     public void An_unknown_prefix_is_spoken_as_written()
     {
         Assert.Equal("TST1", Catalog.SpokenCallsign("TST1"));

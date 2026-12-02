@@ -231,21 +231,91 @@ public class ApproachTests
     }
 
     [Fact]
-    public void An_altitude_after_glideslope_capture_breaks_off_the_approach()
+    public void An_altitude_on_the_glideslope_is_unable_and_the_approach_continues()
     {
+        // 截獲下滑道後高度由下滑道決定：飛行員回 Unable 並繼續進場，不會默默放棄落地、沿跑道航向飛出去。
+        // 要中斷進場就用重飛。
         var (world, aircraft) = Setup(OnApproach(10), Rwy.CourseDeg, 3000, 180);
         world.Issue(new ClearedApproach(aircraft.Callsign, "05"));
+        world.Issue(new ClearedToLand(aircraft.Callsign, "05"));
         for (int i = 0; i < 400 && !aircraft.GlideslopeCaptured; i++)
         {
             world.Advance(World.TickSeconds);
         }
 
         Assert.True(aircraft.GlideslopeCaptured);
+        world.Issue(new Transmit(aircraft.Callsign, AltitudeFt: 2000));
+        world.Advance(1);
+
+        Assert.Equal("Unable 2000, established on the glideslope, KTR1", world.Radio[^1].Text);
+        Assert.Equal(ClearancePhase.Unable, aircraft.Pilot.Altitude!.Phase);
+        Fly(world, aircraft, 600);
+        Assert.Contains(world.Events, e => e is { Kind: SimEventKind.Landed, Callsign: "KTR1" });
+    }
+
+    /// <summary>複誦 4 秒、執行再 3 秒：截獲前幾秒說的話，執行時已經截獲了。</summary>
+    private static readonly PilotModel SlowPilot = PilotModel.Instant with { ReadbackDelayMinSec = 4, ReadbackDelayMaxSec = 4, ExecutionDelayMinSec = 3, ExecutionDelayMaxSec = 3 };
+
+    [Fact]
+    public void An_altitude_said_just_before_glideslope_capture_does_not_cancel_the_approach()
+    {
+        // 玩家回報的 bug：下降指令在截獲下滑道前說出，執行時已經截獲，以前被當成「截獲後給高度」而取消進場，飛機飛過機場。
+        var world = new World(Airport, SlowPilot);
+        var aircraft = new Aircraft("KTR1", B738, OnApproach(14), Rwy.CourseDeg, 4000, 180);
+        world.Add(aircraft);
+        world.Issue(new ClearedApproach(aircraft.Callsign, "05"));
+        world.Issue(new ClearedToLand(aircraft.Callsign, "05"));
+        while (Ils.GlidepathFt(Rwy, Ils.AlongTrackNm(Rwy, aircraft.Position)) - aircraft.AltitudeFt > 100)
+        {
+            world.Advance(World.TickSeconds);
+        }
+
+        Assert.True(aircraft.LocalizerCaptured && !aircraft.GlideslopeCaptured);
         world.Issue(new Transmit(aircraft.Callsign, AltitudeFt: 3000));
+        double? capturedAt = null, executedAt = null;
+        for (int i = 0; i < 80; i++)
+        {
+            world.Advance(World.TickSeconds);
+            capturedAt ??= aircraft.GlideslopeCaptured ? world.TimeSeconds : null;
+            executedAt ??= aircraft.Pilot.Altitude is null or { Phase: ClearancePhase.Executing } ? world.TimeSeconds : null;
+        }
+
+        Assert.True(capturedAt < executedAt, $"the race needs capture ({capturedAt}) before execution ({executedAt})");
+        Fly(world, aircraft, 600);
+        Assert.Contains(world.Events, e => e is { Kind: SimEventKind.Landed, Callsign: "KTR1" });
+    }
+
+    [Fact]
+    public void An_intercept_heading_said_just_before_localizer_capture_does_not_cancel_the_approach()
+    {
+        // 同一個時間差：「左轉 030 切入」說完、飛行員還沒執行就截獲了 localizer，那仍然是切入航向，不是中斷進場。
+        double interceptHeading = Rwy.CourseDeg - 30;
+        World Start(out Aircraft aircraft)
+        {
+            var world = new World(Airport, SlowPilot);
+            aircraft = new Aircraft("KTR1", B738, OnApproach(14, rightNm: 2), interceptHeading, 3000, 180);
+            world.Add(aircraft);
+            world.Issue(new ClearedApproach(aircraft.Callsign, "05"));
+            world.Issue(new ClearedToLand(aircraft.Callsign, "05"));
+            return world;
+        }
+
+        // 先試飛一次找出截獲時間，再在截獲前 5 秒說航向。
+        var probe = Start(out var probeAircraft);
+        while (!probeAircraft.LocalizerCaptured)
+        {
+            probe.Advance(World.TickSeconds);
+        }
+
+        var world = Start(out var aircraft);
+        world.Advance(probe.TimeSeconds - 5);
+        Assert.False(aircraft.LocalizerCaptured);
+        world.Issue(new Transmit(aircraft.Callsign, HeadingDeg: interceptHeading));
         world.Advance(10);
 
-        Assert.Null(aircraft.ApproachRunway);
-        Assert.Null(aircraft.Pilot.Approach);
+        Assert.True(aircraft.LocalizerCaptured, "the heading must not break off the approach");
+        Fly(world, aircraft, 600);
+        Assert.Contains(world.Events, e => e is { Kind: SimEventKind.Landed, Callsign: "KTR1" });
     }
 
     [Fact]
