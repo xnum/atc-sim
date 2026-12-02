@@ -36,6 +36,7 @@ public partial class RadarScope : Node2D
     private static readonly Color BandLabel = new(0.45f, 0.60f, 0.76f, 0.55f);
     private static readonly Color SectorFill = new(0.62f, 0.48f, 0.92f, 0.16f);
     private static readonly Color SectorEdge = new(0.62f, 0.48f, 0.92f, 0.5f);
+    private static readonly Color HoverColor = new("8fd0ff");
 
     private readonly Dictionary<string, List<RadarReturn>> _returns = new();
     private readonly Dictionary<string, Rect2> _hitAreas = new();
@@ -52,6 +53,12 @@ public partial class RadarScope : Node2D
 
     /// <summary>教學中：畫建議路線、標出要看的飛機或延長線，並一律顯示下滑道高度。</summary>
     public TutorialRun? Tutorial { get; init; }
+
+    /// <summary>到場進度條架：滑鼠停在哪張進度條上，這裡就把那架飛機亮起來。</summary>
+    public ArrivalBay? Arrivals { get; set; }
+
+    /// <summary>滑鼠停在哪架飛機（目標或標籤）上，沒有為 null。</summary>
+    public string? Hovered { get; private set; }
 
     /// <summary>點到飛機（目標或標籤）：呼號、按鍵、點擊位置。</summary>
     public event Action<string, MouseButton, Vector2>? AircraftClicked;
@@ -81,8 +88,20 @@ public partial class RadarScope : Node2D
             Sweep();
         }
 
+        Hovered = Arrivals?.Covers(_mouse) == true ? null : _hitAreas.FirstOrDefault(kv => kv.Value.HasPoint(_mouse)).Key;
         QueueRedraw();
     }
+
+    // 用 _Input：游標停在哪裡，不管別的節點有沒有處理這個移動事件。
+    public override void _Input(InputEvent @event)
+    {
+        if (@event is InputEventMouseMotion motion)
+        {
+            _mouse = motion.Position;
+        }
+    }
+
+    private Vector2 _mouse = new(-1, -1);
 
     public override void _UnhandledInput(InputEvent @event)
     {
@@ -450,6 +469,13 @@ public partial class RadarScope : Node2D
         bool handedOff = World.Aircraft.FirstOrDefault(a => a.Callsign == r.Callsign)?.HandedOff == true;
         _labelColor = alert ? AlertColor : handedOff ? HandedOffColor : LabelColor;
 
+        // 滑鼠停在這架的到場進度條上：圈出目標、框出標籤，看得出是哪一架。
+        if (Arrivals?.Hovered == r.Callsign)
+        {
+            DrawArc(pos, 13, 0, Mathf.Tau, 40, HoverColor, 2f, true);
+            DrawRect(labelBox.Grow(3), HoverColor, filled: false, width: 1.5f);
+        }
+
         // 速度向量線：一分鐘後的位置。
         DrawLine(pos, ToScreen(r.Pos.Move(r.HeadingDeg, r.GroundSpeedKt / 60.0)), target, 1f, true);
         DrawRect(new Rect2(pos - new Vector2(3, 3), new Vector2(6, 6)), target, filled: false, width: 1.5f);
@@ -514,7 +540,7 @@ public partial class RadarScope : Node2D
         where T : notnull =>
         ClearanceText.Draw(this, _font, FontSize, World.TimeSeconds, at, c, format, _labelColor);
 
-    private static string LateralText(LateralClearance l) => l switch
+    internal static string LateralText(LateralClearance l) => l switch
     {
         HeadingClearance h => $"H{(h.HeadingDeg == 0 ? 360 : h.HeadingDeg):000}",
         DirectClearance d => $">{d.Fix}",

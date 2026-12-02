@@ -142,7 +142,7 @@ public partial class Main : Node2D
         var panel = new CommandPanel { World = world, Tutorial = tutorial };
         var menu = new CommandMenu { World = world, Tutorial = tutorial };
         _radar = new RadarScope { World = world, Panel = panel, Tutorial = tutorial };
-        _radar.AircraftClicked += (callsign, button, at) =>
+        void AircraftClicked(string callsign, MouseButton button, Vector2 at)
         {
             // 雷達回波最多晚 4 秒：飛機可能已經落地離開。
             if (world.Aircraft.FirstOrDefault(a => a.Callsign == callsign) is not { } aircraft)
@@ -161,7 +161,14 @@ public partial class Main : Node2D
             {
                 menu.Open(aircraft, at);
             }
-        };
+        }
+
+        _radar.AircraftClicked += AircraftClicked;
+
+        // 到場進度條和雷達上的飛機是同一架：點哪裡都一樣。
+        var arrivals = new ArrivalBay { World = world, Tutorial = tutorial, Radar = _radar };
+        arrivals.StripClicked += AircraftClicked;
+        _radar.Arrivals = arrivals;
 
         // 地面上的離場飛機只在進度條上，沒有面板可用：左右鍵都開選單。
         var strips = new StripBay { World = world, Tutorial = tutorial };
@@ -178,6 +185,7 @@ public partial class Main : Node2D
         _game.AddChild(new RadioSubtitles { World = world });
         _game.AddChild(new ProfileView { World = world, Tutorial = tutorial });
         _game.AddChild(strips); // 在雷達之後：進度條蓋在地圖上，點擊先給進度條
+        _game.AddChild(arrivals);
         _game.AddChild(new RadioPopups { World = world, Clock = _clock, Radar = _radar, Strips = strips }); // 面板之下：開面板時不擋羅盤
         _game.AddChild(panel); // 在雷達之後：先收到輸入，也畫在上層
         _game.AddChild(new Hud { World = world, Clock = _clock, OnQuit = ShowStartScreen }); // 再之後：面板開著時仍可按暫停

@@ -22,8 +22,10 @@ public sealed record TrafficSettings(double ArrivalIntervalSec, double Departure
 }
 
 /// <summary>
-/// 不斷產生到場飛機，並在跑道頭的等待點產生離場飛機。用自己的亂數，不和飛行員共用，
-/// 所以玩家的指令不會改變之後出現的飛機；同樣的種子得到同樣的交通。
+/// 不斷產生到場飛機，並在跑道頭的等待點產生離場飛機。用自己的亂數，不和飛行員共用；
+/// 同樣的種子得到同樣的交通。
+/// 到場飛機提早 <see cref="World.ArrivalNoticeSec"/> 排定（呼號、機型、到場程序、預計時間），進度條架上先出現預告條。
+/// 排定只看時間和到場專用的亂數，所以玩家的指令（包括放不放離場機）不會改變之後來的到場飛機。
 /// </summary>
 internal sealed class TrafficGenerator
 {
@@ -31,14 +33,16 @@ internal sealed class TrafficGenerator
     /// <summary>入口附近有飛機時延後，免得新飛機一出現就和別人失隔。</summary>
     private const double EntryClearNm = 8;
     private const double EntryClearFt = 2000;
-    private const double RetrySec = 20;
+    private const double RetrySec = 20; // 離場隊伍滿了，多久後再試
 
     private readonly Random _rng;
+    private readonly Random _arrivalRng;
     private readonly DataCatalog _catalog;
     private readonly AirportData _airport;
     private readonly TrafficSettings _settings;
     private readonly TrafficMix _mix;
     private readonly HashSet<string> _callsigns = new();
+    private readonly List<(ExpectedArrival Flight, IReadOnlyList<RoutePoint> Route)> _planned = new();
     private double _nextArrivalSec;
     private double _nextDepartureSec;
 
@@ -49,9 +53,13 @@ internal sealed class TrafficGenerator
         _settings = settings;
         _mix = airport.Traffic ?? throw new InvalidOperationException($"{airport.Icao} has no traffic mix in its airport data");
         _rng = new Random(unchecked(seed * 7919 + 17));
+        _arrivalRng = new Random(unchecked(seed * 104729 + 31));
         _nextArrivalSec = 5;
         _nextDepartureSec = 60;
     }
+
+    /// <summary>已排定、還沒出現的到場飛機，依預計時間排列。</summary>
+    public IEnumerable<ExpectedArrival> Planned => _planned.Select(p => p.Flight);
 
     public IEnumerable<Aircraft> Spawn(double timeSec, IReadOnlyList<Aircraft> existing)
     {
@@ -60,23 +68,31 @@ internal sealed class TrafficGenerator
             yield return departure;
         }
 
-        if (timeSec < _nextArrivalSec)
+        PlanArrivals(timeSec);
+
+        // 到了預計時間、入口也沒人的第一架進來，一次一架。入口有人就原地等（現實中是區管讓它等），
+        // 不換程序：預告條已經寫了它從哪裡來。後面入口沒人的照常進來。
+        int due = _planned.FindIndex(p => p.Flight.DueSec <= timeSec && EntryIsClear(p.Route[0], existing));
+        if (due < 0)
         {
             yield break;
         }
 
-        // 抽一條到場程序；入口有人就換一條，都有人就晚點再來。
-        var stars = _airport.Stars.OrderBy(_ => _rng.Next()).ToList();
-        var star = stars.FirstOrDefault(s => EntryIsClear(World.RouteOf(_airport, s)[0], existing));
-        if (star is null)
-        {
-            _nextArrivalSec = timeSec + RetrySec;
-            yield break;
-        }
+        var (flight, route) = _planned[due];
+        _planned.RemoveAt(due);
+        yield return World.CreateArrival(flight.Callsign, _catalog.SpokenCallsign(flight.Callsign), flight.Type, route, flight.Star);
+    }
 
-        _nextArrivalSec = timeSec + _settings.ArrivalIntervalSec * (0.6 + 0.8 * _rng.NextDouble());
-        var (callsign, type) = NewFlight();
-        yield return World.CreateArrival(callsign, _catalog.SpokenCallsign(callsign), type, World.RouteOf(_airport, star));
+    private void PlanArrivals(double timeSec)
+    {
+        while (_nextArrivalSec <= timeSec + World.ArrivalNoticeSec)
+        {
+            var star = _airport.Stars[_arrivalRng.Next(_airport.Stars.Count)];
+            var route = World.RouteOf(_airport, star);
+            var (callsign, type) = NewFlight(_arrivalRng);
+            _planned.Add((new ExpectedArrival(callsign, type, star.Name, route[0].Name, _nextArrivalSec), route));
+            _nextArrivalSec += _settings.ArrivalIntervalSec * (0.6 + 0.8 * _arrivalRng.NextDouble());
+        }
     }
 
     private Aircraft? SpawnDeparture(double timeSec, IReadOnlyList<Aircraft> existing)
@@ -97,7 +113,7 @@ internal sealed class TrafficGenerator
         _nextDepartureSec = timeSec + _settings.DepartureIntervalSec * (0.6 + 0.8 * _rng.NextDouble());
         var sid = sids[_rng.Next(sids.Count)];
         var route = sid.Fixes.Select(f => new RoutePoint(f.Fix, _airport.Fixes.First(x => x.Name == f.Fix).Pos, f.AltFt, f.SpeedKt)).ToList();
-        var (callsign, type) = NewFlight();
+        var (callsign, type) = NewFlight(_rng);
         return Aircraft.Departure(callsign, type, runway!, route, sid.Name, _catalog.SpokenCallsign(callsign));
     }
 
@@ -105,9 +121,9 @@ internal sealed class TrafficGenerator
         !existing.Any(a => Vec2.Distance(a.Position, entry.Pos) < EntryClearNm
             && Math.Abs(a.AltitudeFt - entry.AltFt!.Value) < EntryClearFt);
 
-    private string PickType()
+    private string PickType(Random rng)
     {
-        double roll = _rng.NextDouble() * _mix.Types.Sum(s => s.Weight);
+        double roll = rng.NextDouble() * _mix.Types.Sum(s => s.Weight);
         foreach (var share in _mix.Types)
         {
             if ((roll -= share.Weight) < 0)
@@ -120,14 +136,14 @@ internal sealed class TrafficGenerator
     }
 
     /// <summary>先依機場的機型比重抽機型，再從有飛這座機場、也有這個機型的航空公司裡抽一家：比例不變，也不會出現長榮的 737。</summary>
-    private (string Callsign, AircraftType Type) NewFlight()
+    private (string Callsign, AircraftType Type) NewFlight(Random rng)
     {
-        string type = PickType();
+        string type = PickType(rng);
         var operators = _mix.Airlines.Select(a => _catalog.Airlines[a]).Where(a => a.Fleet.Contains(type)).ToList();
 
         while (true)
         {
-            string callsign = $"{operators[_rng.Next(operators.Count)].Icao}{_rng.Next(100, 1000)}";
+            string callsign = $"{operators[rng.Next(operators.Count)].Icao}{rng.Next(100, 1000)}";
             if (_callsigns.Add(callsign))
             {
                 return (callsign, _catalog.AircraftTypes[type]);

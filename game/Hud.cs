@@ -148,7 +148,8 @@ public partial class Hud : Node2D
             string text = $"{(points > 0 ? "+" : "")}{points}  {Describe(e)}";
             float w = _font.GetStringSize(text, HorizontalAlignment.Left, -1, 15).X;
             float alpha = (float)Math.Clamp((FeedSeconds - age) / 3, 0, 1);
-            DrawString(_font, new Vector2(size.X - 16 - w, y), text, fontSize: 15, modulate: (points >= 0 ? Good : Bad) with { A = alpha });
+            // 靠右，但在到場進度條架的左邊。
+            DrawString(_font, new Vector2(size.X - 32 - ArrivalBay.Width - w, y), text, fontSize: 15, modulate: (points >= 0 ? Good : Bad) with { A = alpha });
             y += 22;
         }
     }

@@ -1,0 +1,239 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using AtcSim.Sim;
+using Godot;
+
+namespace AtcSim.Game;
+
+/// <summary>
+/// 右側的到場進度條：最上面是下一架落地的（順序見 <see cref="World.ArrivalOrder"/>），
+/// 最下面是還沒進來、預告要來的飛機（淡色，像真實系統提早印出的進度條）。
+/// 點進度條等於點雷達上那架飛機；滑鼠停在進度條上，雷達上那架會亮起來，反過來也一樣。
+/// 順序和距離跟著雷達掃描（每 4 秒）更新，不會在游標底下跳來跳去。
+/// </summary>
+public partial class ArrivalBay : Node2D
+{
+    public const float Width = 280;
+    private const float Right = 16;
+    private const float StripHeight = 46;
+    private const float Gap = 6;
+    private const double SweepSeconds = 4.0;
+
+    private static readonly Color Text = new("c4d4e4");
+    private static readonly Color Dim = new("6f86a0");
+    private static readonly Color StripBg = new(0.05f, 0.09f, 0.14f, 0.9f);
+    private static readonly Color NoticeBg = new(0.05f, 0.09f, 0.14f, 0.45f);
+    private static readonly Color HoverBg = new(0.1f, 0.18f, 0.27f, 0.95f);
+    private static readonly Color Highlight = new("8fd0ff");
+    private static readonly Color Unestablished = new("6f86a0");
+    private static readonly Color Established = new("f0c060");
+    private static readonly Color Cleared = new("8fe39a");
+
+    private readonly Font _sans = Fonts.Sans;
+    private readonly Font _mono = Fonts.Mono;
+    private readonly Dictionary<string, Rect2> _hitAreas = new();
+    private readonly Dictionary<string, double> _distanceNm = new();
+    private List<string> _order = new();
+    private long _lastSweep = -1;
+    private Rect2 _area;
+    private Vector2 _mouse = new(-1, -1);
+
+    public World World { get; init; } = null!;
+    public TutorialRun? Tutorial { get; init; }
+
+    /// <summary>雷達：滑鼠停在雷達上哪架飛機，這裡就把它的進度條亮起來。</summary>
+    public RadarScope? Radar { get; set; }
+
+    /// <summary>點到進度條：呼號、按鍵、點擊位置。預告條不能點（飛機還沒在頻道上）。</summary>
+    public event Action<string, MouseButton, Vector2>? StripClicked;
+
+    /// <summary>滑鼠停在哪架飛機的進度條上，沒有為 null。</summary>
+    public string? Hovered { get; private set; }
+
+    /// <summary>這一點在進度條架上（雷達不要把它當成指到底下的飛機）。</summary>
+    public bool Covers(Vector2 point) => _area.HasPoint(point);
+
+    public override void _Process(double delta)
+    {
+        long sweep = (long)Math.Floor(World.TimeSeconds / SweepSeconds);
+        var arrivals = World.ArrivalOrder();
+        if (sweep != _lastSweep)
+        {
+            _lastSweep = sweep;
+            _order = arrivals.Select(a => a.Callsign).ToList();
+            _distanceNm.Clear();
+            if (World.ActiveRunway is { } rwy)
+            {
+                foreach (var a in arrivals)
+                {
+                    _distanceNm[a.Callsign] = Vec2.Distance(a.Position, rwy.Threshold);
+                }
+            }
+        }
+        else
+        {
+            // 掃描之間：落地離開的拿掉，新進來的接在最後（剛進來的一定最遠）。
+            var alive = arrivals.Select(a => a.Callsign).ToHashSet();
+            _order.RemoveAll(c => !alive.Contains(c));
+            foreach (var a in arrivals.Where(a => !_order.Contains(a.Callsign)))
+            {
+                _order.Add(a.Callsign);
+                if (World.ActiveRunway is { } rwy)
+                {
+                    _distanceNm[a.Callsign] = Vec2.Distance(a.Position, rwy.Threshold);
+                }
+            }
+        }
+
+        Hovered = _hitAreas.FirstOrDefault(kv => kv.Value.HasPoint(_mouse)).Key;
+        QueueRedraw();
+    }
+
+    // 用 _Input：游標停在哪裡，不管別的節點有沒有處理這個移動事件。
+    public override void _Input(InputEvent @event)
+    {
+        if (@event is InputEventMouseMotion motion)
+        {
+            _mouse = motion.Position;
+        }
+    }
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left or MouseButton.Right } click
+            && _hitAreas.FirstOrDefault(kv => kv.Value.HasPoint(click.Position)).Key is { } callsign)
+        {
+            GetViewport().SetInputAsHandled();
+            StripClicked?.Invoke(callsign, click.ButtonIndex, click.Position);
+        }
+    }
+
+    public override void _Draw()
+    {
+        _hitAreas.Clear();
+        if (World.ActiveRunway is not { } runway)
+        {
+            _area = default;
+            return;
+        }
+
+        Vector2 size = GetViewportRect().Size;
+        float left = size.X - Right - Width;
+        // 下緣：教學時讓出教學提示框，開著高度輔助時讓出右下角的下滑道剖面。
+        float bottom = Tutorial is not null ? TutorialOverlay.Top - 8
+            : AssistSettings.AltitudeAssist ? size.Y - ProfileView.Height - ProfileView.Margin * 2
+            : size.Y - 16;
+
+        float y = Hud.BarHeight + 28;
+        DrawString(_sans, new Vector2(left, y), $"到場　跑道 {runway.Id}", fontSize: 16, modulate: Colors.White);
+        y += 12;
+
+        var aircraft = _order.Select(c => World.Aircraft.FirstOrDefault(a => a.Callsign == c)).OfType<Aircraft>().ToList();
+        var notices = World.ExpectedArrivals;
+        if (aircraft.Count == 0 && notices.Count == 0)
+        {
+            DrawString(_sans, new Vector2(left, y + 24), "沒有到場飛機", fontSize: 14, modulate: Dim);
+        }
+
+        int total = aircraft.Count + notices.Count;
+        int shown = 0;
+        bool Fits() => y + StripHeight <= bottom - (shown + 1 < total ? 22 : 0);
+        foreach (var a in aircraft)
+        {
+            if (!Fits())
+            {
+                break;
+            }
+
+            DrawStrip(a, new Rect2(left, y, Width, StripHeight));
+            y += StripHeight + Gap;
+            shown++;
+        }
+
+        foreach (var e in notices)
+        {
+            if (shown < aircraft.Count || !Fits())
+            {
+                break;
+            }
+
+            DrawNotice(e, new Rect2(left, y, Width, StripHeight));
+            y += StripHeight + Gap;
+            shown++;
+        }
+
+        if (shown < total)
+        {
+            DrawString(_sans, new Vector2(left, y + 14), $"還有 {total - shown} 架", fontSize: 14, modulate: Dim);
+            y += 22;
+        }
+
+        _area = new Rect2(left, Hud.BarHeight, Width, y - Hud.BarHeight);
+    }
+
+    private void DrawStrip(Aircraft a, Rect2 rect)
+    {
+        _hitAreas[a.Callsign] = rect;
+        bool lit = Hovered == a.Callsign || Radar?.Hovered == a.Callsign;
+        DrawRect(rect, lit ? HoverBg : StripBg);
+        if (lit)
+        {
+            DrawRect(rect, Highlight, filled: false, width: 1.5f);
+        }
+
+        // 左邊色條：灰 = 還沒對準，金 = 已對準 localizer、還沒許可落地，綠 = 已許可落地。
+        Color status = a.LandingCleared ? Cleared : a.LocalizerCaptured ? Established : Unestablished;
+        DrawRect(new Rect2(rect.Position, new Vector2(5, rect.Size.Y)), status);
+
+        float x = rect.Position.X + 14;
+        float line1 = rect.Position.Y + 19;
+        float line2 = rect.Position.Y + 38;
+        DrawString(_mono, new Vector2(x, line1), a.Callsign, fontSize: 15, modulate: Colors.White);
+        DrawString(_mono, new Vector2(x + 88, line1), $"{a.Type.Icao} {a.Type.Wake.ToString()[0]}", fontSize: 13, modulate: Text);
+        DrawString(_mono, new Vector2(x + 160, line1), a.Procedure ?? "", fontSize: 13, modulate: Text);
+
+        string where = a.OnRunway is not null ? "落地滑跑"
+            : _distanceNm.TryGetValue(a.Callsign, out double nm) ? $"{nm:0}nm" : "";
+        float fx = x + DrawStringWidth(new Vector2(x, line2), where, _sans, status) + 12;
+        var pilot = a.Pilot;
+        void Field<T>(Clearance<T>? c, Func<T, string> format)
+            where T : notnull
+        {
+            if (c is not null && ClearanceText.Draw(this, _mono, 13, World.TimeSeconds, new Vector2(fx, line2), c, format, Text) is var w and > 0)
+            {
+                fx += w + 8;
+            }
+        }
+
+        Field(pilot.Lateral, RadarScope.LateralText);
+        Field(pilot.Speed, v => $"S{v:0}");
+        Field(pilot.Approach, rwy => $"ILS{rwy}");
+        Field(pilot.Landing, _ => "LAND");
+    }
+
+    /// <summary>預告條：還沒進來的飛機。過了預計時間還沒進來 = 入口附近有飛機，正在等。</summary>
+    private void DrawNotice(ExpectedArrival e, Rect2 rect)
+    {
+        DrawRect(rect, NoticeBg);
+        DrawRect(rect, Dim with { A = 0.5f }, filled: false, width: 1);
+
+        float x = rect.Position.X + 14;
+        float line1 = rect.Position.Y + 19;
+        float line2 = rect.Position.Y + 38;
+        DrawString(_mono, new Vector2(x, line1), e.Callsign, fontSize: 15, modulate: Dim);
+        DrawString(_mono, new Vector2(x + 88, line1), $"{e.Type.Icao} {e.Type.Wake.ToString()[0]}", fontSize: 13, modulate: Dim);
+        DrawString(_mono, new Vector2(x + 160, line1), e.Star, fontSize: 13, modulate: Dim);
+
+        double left = e.DueSec - World.TimeSeconds;
+        var t = TimeSpan.FromSeconds(Math.Max(0, Math.Ceiling(left)));
+        string text = left > 0 ? $"約 {(int)t.TotalMinutes}:{t.Seconds:00} 後從 {e.EntryFix} 進入" : $"{e.EntryFix} 附近有飛機，等待進入";
+        DrawString(_sans, new Vector2(x, line2), text, fontSize: 13, modulate: Dim);
+    }
+
+    private float DrawStringWidth(Vector2 at, string text, Font font, Color color)
+    {
+        DrawString(font, at, text, fontSize: 13, modulate: color);
+        return font.GetStringSize(text, HorizontalAlignment.Left, -1, 13).X;
+    }
+}

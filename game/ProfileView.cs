@@ -13,8 +13,8 @@ namespace AtcSim.Game;
 public partial class ProfileView : Node2D
 {
     private const float Width = 440;
-    private const float Height = 220;
-    private const float Margin = 16;
+    public const float Height = 220;
+    public const float Margin = 16;
     private const double MaxNm = 20;
     private const double MaxFt = 7000;
 

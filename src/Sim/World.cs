@@ -16,6 +16,9 @@ public sealed class World
     /// <summary>離場飛機飛完 SID，或離機場超過這個距離，就交給區管。</summary>
     public const double HandoffRangeNm = 30;
 
+    /// <summary>到場飛機出現前多久就知道它要來（進度條架上的預告條）。真實系統提早 15–30 分鐘印出進度條，遊戲縮短成 3 分鐘。</summary>
+    public const double ArrivalNoticeSec = 180;
+
     /// <summary>Heavy 起飛後，後面的 Medium / Light 要等這麼久才能開始滑跑（ICAO 起飛尾流間隔）。</summary>
     public const double DepartureWakeSec = 120;
 
@@ -72,6 +75,31 @@ public sealed class World
 
     public SeparationMonitor Separation { get; } = new();
 
+    /// <summary>
+    /// <see cref="ArrivalNoticeSec"/> 內會出現的到場飛機，依預計時間排列。過了預計時間還在這裡 = 入口有人，正在等。
+    /// </summary>
+    public IReadOnlyList<ExpectedArrival> ExpectedArrivals =>
+        _spawns.Select(s => new ExpectedArrival(s.Callsign, s.Type, s.Star, s.Route[0].Name, s.Tick * TickSeconds))
+            .Concat(_traffic?.Planned ?? Enumerable.Empty<ExpectedArrival>())
+            .Where(e => e.DueSec - TimeSeconds <= ArrivalNoticeSec)
+            .OrderBy(e => e.DueSec)
+            .ToList();
+
+    /// <summary>
+    /// 到場進度條的順序，最上面是下一架落地的：跑道上和已對準 localizer 的排前面，依離跑道頭的距離；
+    /// 其他依直線距離。直線距離不是還要飛的距離（三邊上的飛機離跑道近、卻還要飛很久），
+    /// 所以已對準的一律排在還沒對準的前面。
+    /// </summary>
+    public IReadOnlyList<Aircraft> ArrivalOrder()
+    {
+        var rwy = ActiveRunway;
+        return _aircraft
+            .Where(a => !a.IsDeparture)
+            .OrderBy(a => a.OnRunway is null && !a.LocalizerCaptured)
+            .ThenBy(a => rwy is null ? a.Position.Length : Vec2.Distance(a.Position, rwy.Threshold))
+            .ToList();
+    }
+
     /// <summary>目前分數，由事件算出。</summary>
     public int Score => Scoring.Total(_events);
 
@@ -109,6 +137,7 @@ public sealed class World
             s.Callsign,
             catalog.SpokenCallsign(s.Callsign),
             catalog.AircraftTypes[s.Type],
+            s.Star,
             RouteOf(airport, stars[s.Star])));
 
         return new World(airport, spawns, pilot ?? catalog.Pilot, seed);
@@ -126,10 +155,13 @@ public sealed class World
         star.Fixes.Select(f => new RoutePoint(f.Fix, airport.Fixes.First(x => x.Name == f.Fix).Pos, f.AltFt, f.SpeedKt)).ToList();
 
     /// <summary>到場飛機在程序第一個航點出現，用該點的高度與速度，朝第二個航點飛。</summary>
-    internal static Aircraft CreateArrival(string callsign, string spokenCallsign, AircraftType type, IReadOnlyList<RoutePoint> route)
+    internal static Aircraft CreateArrival(string callsign, string spokenCallsign, AircraftType type, IReadOnlyList<RoutePoint> route, string star)
     {
         var entry = route[0];
-        return new Aircraft(callsign, type, entry.Pos, entry.Pos.BearingTo(route[1].Pos), entry.AltFt!.Value, entry.SpeedKt!.Value, route, spokenCallsign);
+        return new Aircraft(callsign, type, entry.Pos, entry.Pos.BearingTo(route[1].Pos), entry.AltFt!.Value, entry.SpeedKt!.Value, route, spokenCallsign)
+        {
+            Procedure = star,
+        };
     }
 
     public void Add(Aircraft aircraft) => _aircraft.Add(aircraft);
@@ -156,7 +188,7 @@ public sealed class World
         while (_spawns.TryPeek(out var spawn) && spawn.Tick <= Tick)
         {
             _spawns.Dequeue();
-            _aircraft.Add(CreateArrival(spawn.Callsign, spawn.SpokenCallsign, spawn.Type, spawn.Route));
+            _aircraft.Add(CreateArrival(spawn.Callsign, spawn.SpokenCallsign, spawn.Type, spawn.Route, spawn.Star));
         }
 
         if (_traffic is not null)
@@ -254,8 +286,11 @@ public sealed class World
     /// <summary>依編號找跑道；null 表示使用中的跑道。</summary>
     private Runway? FindRunway(string? id) => id is null ? ActiveRunway : Airport?.Runways.FirstOrDefault(r => r.Id == id);
 
-    private sealed record ScheduledSpawn(long Tick, string Callsign, string SpokenCallsign, AircraftType Type, IReadOnlyList<RoutePoint> Route);
+    private sealed record ScheduledSpawn(long Tick, string Callsign, string SpokenCallsign, AircraftType Type, string Star, IReadOnlyList<RoutePoint> Route);
 }
 
 /// <summary>一個下過的指令與當時的步數。</summary>
 public sealed record IssuedCommand(long Tick, Command Command);
+
+/// <summary>排定要來、還沒出現的到場飛機：從 <paramref name="EntryFix"/>（<paramref name="Star"/> 的第一個點）進入，預計 <paramref name="DueSec"/> 出現。</summary>
+public sealed record ExpectedArrival(string Callsign, AircraftType Type, string Star, string EntryFix, double DueSec);

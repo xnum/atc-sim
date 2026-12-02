@@ -16,6 +16,9 @@ public partial class TutorialOverlay : Node2D
     public static readonly Color Accent = new("f2c14e");
 
     private const float Width = 380;
+
+    /// <summary>提示框上緣；右側的到場進度條架在教學時只用到這裡為止。</summary>
+    public const float Top = Hud.BarHeight + 150;
     private const float Pad = 18;
     private const int FontSize = 15;
 
@@ -94,7 +97,7 @@ public partial class TutorialOverlay : Node2D
         float bodyHeight = _font.GetMultilineStringSize(body, HorizontalAlignment.Left, textWidth, FontSize).Y;
         float hintHeight = Run.Hint is { } hint ? _font.GetMultilineStringSize(hint, HorizontalAlignment.Left, textWidth, FontSize).Y + 12 : 0;
         float height = Pad + 22 + 10 + bodyHeight + hintHeight + 16 + 34 + Pad;
-        var rect = new Rect2(x, Hud.BarHeight + 150, Width, height);
+        var rect = new Rect2(x, Top, Width, height);
         DrawStyleBox(UiButton.Box(new Color(0.03f, 0.06f, 0.1f, 0.95f), Accent with { A = 0.7f }, 10), rect);
 
         float y = rect.Position.Y + Pad + 14;
