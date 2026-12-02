@@ -309,7 +309,7 @@ public partial class RadarScope : Node2D
             }
 
             // 輔助：5、10、15 海浬刻度旁標出下滑道在那裡的高度（百呎，和標籤同單位）。
-            if (AssistSettings.GlidepathLabels || Tutorial is not null)
+            if (AssistSettings.AltitudeAssist || Tutorial is not null)
             {
                 for (int nm = 5; nm <= 15; nm += 5)
                 {

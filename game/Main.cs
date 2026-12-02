@@ -176,6 +176,7 @@ public partial class Main : Node2D
         _game = new Node2D { Name = "Game" };
         _game.AddChild(_radar);
         _game.AddChild(new RadioSubtitles { World = world });
+        _game.AddChild(new ProfileView { World = world, Tutorial = tutorial });
         _game.AddChild(strips); // 在雷達之後：進度條蓋在地圖上，點擊先給進度條
         _game.AddChild(panel); // 在雷達之後：先收到輸入，也畫在上層
         _game.AddChild(new Hud { World = world, Clock = _clock, OnQuit = ShowStartScreen }); // 再之後：面板開著時仍可按暫停
