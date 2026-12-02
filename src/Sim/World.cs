@@ -70,6 +70,9 @@ public sealed class World
     /// <summary>現在正在講的那一句；頻率空著為 null。</summary>
     public RadioMessage? OnFrequency => _radio.Count > 0 && _radio[^1].EndTick > Tick ? _radio[^1] : null;
 
+    /// <summary>管制員講完了、還在等這架複誦（頻率留給它）；沒有為 null。</summary>
+    public string? AwaitingReadback => _aircraft.FirstOrDefault(a => a.Pilot.AwaitingReadback)?.Callsign;
+
     /// <summary>管制員按了送出、還在等頻率空出來的飛機，依送出順序。</summary>
     public IReadOnlyList<string> WaitingToTransmit => _waitingToTransmit;
 

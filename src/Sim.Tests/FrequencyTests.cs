@@ -70,14 +70,21 @@ public class FrequencyTests
         }
 
         // 管制員叫了誰，下一句就是誰回（複誦或 Say again），中間沒有別人插話。
-        var gone = new HashSet<string>(world.Events.Where(e => e.Kind is SimEventKind.Landed or SimEventKind.LeftAirspace or SimEventKind.Departed).Select(e => e.Callsign));
+        // 只有在複誦前就離開頻道（落地、交接）的飛機例外。
+        var goneAt = world.Events.Where(e => e.Kind is SimEventKind.Landed or SimEventKind.LeftAirspace or SimEventKind.Departed)
+            .GroupBy(e => e.Callsign).ToDictionary(g => g.Key, g => g.First().Tick);
+        int checkedPairs = 0;
         for (int i = 0; i < radio.Count - 1; i++)
         {
-            if (radio[i].Speaker == Speaker.Controller && !gone.Contains(radio[i].Callsign))
+            if (radio[i].Speaker == Speaker.Controller
+                && !(goneAt.TryGetValue(radio[i].Callsign, out long gone) && gone <= radio[i + 1].Tick))
             {
                 Assert.Equal((Speaker.Pilot, radio[i].Callsign), (radio[i + 1].Speaker, radio[i + 1].Callsign));
+                checkedPairs++;
             }
         }
+
+        Assert.True(checkedPairs > 100, $"only {checkedPairs} instruction/readback pairs checked");
     }
 
     [Fact]
@@ -186,5 +193,50 @@ public class FrequencyTests
         Assert.Single(world.Radio, m => m.Callsign == "KTR2" && m.Speaker == Speaker.Pilot);
         Assert.Equal(ClearancePhase.Executing, b.Pilot.Speed!.Phase);
         Assert.Equal(230, b.AssignedSpeedKt);
+    }
+
+    [Fact]
+    public void An_instruction_queued_behind_resume_own_navigation_is_not_wiped_when_the_resume_is_carried_out()
+    {
+        // 恢復程序會清掉之前指定的高度、速度；排在它後面還沒講出去的速度是之後的指令，要留著照講。
+        var world = World.FromScenario(Catalog, "demo", pilot: Fixed);
+        world.Advance(1);
+        var a = world.Aircraft.Single(x => x.Callsign == "CAL101");
+        world.Issue(new Transmit("CAL101", HeadingDeg: Heading.Normalize(a.HeadingDeg + 30)));
+        world.Advance(20);
+        world.Issue(new ResumeOwnNavigation("CAL101"));
+        world.Advance(World.TickSeconds);
+        world.Issue(new Transmit("CAL101", SpeedKt: 220));
+        world.Advance(1);
+        Assert.Equal(ClearancePhase.Queued, a.Pilot.Speed!.Phase);
+
+        world.Advance(40);
+        Assert.Contains(world.Radio, m => m.Speaker == Speaker.Controller && m.Callsign == "CAL101" && m.Text.Contains("220"));
+        Assert.Equal(ClearancePhase.Executing, a.Pilot.Speed!.Phase);
+        Assert.Equal(220, a.AssignedSpeedKt);
+    }
+
+    [Fact]
+    public void A_landing_clearance_stuck_in_the_queue_when_the_aircraft_goes_around_is_never_said()
+    {
+        var (quiet, _, _) = FinalAndFiller();
+        FirstTick(quiet, w => w.Events.Any(e => e.Kind == SimEventKind.GoAround));
+        long goAround = quiet.Events.First(e => e.Kind == SimEventKind.GoAround).Tick;
+
+        // B 佔著頻率時才許可落地：排隊，來不及講，飛機到決斷高度重飛。
+        var (busy, a, _) = FinalAndFiller();
+        FirstTick(busy, w => w.Tick >= goAround - (long)(2 / World.TickSeconds));
+        busy.Issue(new Transmit("KTR2", HeadingDeg: 180, AltitudeFt: 8000, SpeedKt: 240));
+        busy.Advance(World.TickSeconds);
+        busy.Issue(new ClearedToLand("KTR1", Rwy.Id));
+        busy.Advance(1);
+        Assert.Equal(ClearancePhase.Queued, a.Pilot.Landing!.Phase);
+
+        busy.Advance(60);
+        Assert.Equal(goAround, busy.Events.First(e => e.Kind == SimEventKind.GoAround).Tick);
+        Assert.DoesNotContain(busy.Radio, m => m.Speaker == Speaker.Controller && m.Callsign == "KTR1" && m.Text.Contains("cleared to land"));
+        Assert.Null(a.Pilot.Landing);
+        Assert.False(a.LandingCleared);
+        Assert.Empty(busy.WaitingToTransmit);
     }
 }

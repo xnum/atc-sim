@@ -561,12 +561,13 @@ public sealed class Pilot
     /// <summary>重飛後欄位顯示飛行員實際在飛的值：跑道航向、重飛高度、重飛速度。</summary>
     private void ShowMissedApproach(Runway rwy, long tick, int id)
     {
-        // 排隊還沒講出去的指令留著，頻率空出來照樣講（例如重飛後要給的航向）。
+        // 排隊還沒講出去的航向、高度、速度留著，頻率空出來照樣講（例如重飛後要給的航向）。
+        // 排隊中的進場、落地許可作廢：這次進場已經結束，重飛後才聽到「cleared to land」是錯的。
         Lateral = KeepQueued(Lateral, Confirmed<LateralClearance>(new HeadingClearance(rwy.CourseDeg, null), tick, id));
         Altitude = KeepQueued(Altitude, Confirmed(_aircraft.AssignedAltitudeFt!.Value, tick, id));
         Speed = KeepQueued(Speed, Confirmed(_aircraft.AssignedSpeedKt!.Value, tick, id));
-        Approach = Approach is { Phase: ClearancePhase.Queued } ? Approach with { Previous = null } : null;
-        Landing = Landing is { Phase: ClearancePhase.Queued } ? Landing with { Previous = null } : null;
+        Approach = null;
+        Landing = null;
     }
 
     private static Clearance<T> KeepQueued<T>(Clearance<T>? current, Clearance<T> shown)
@@ -695,11 +696,11 @@ public sealed class Pilot
         {
             bool wasOnGlideslope = _aircraft.GlideslopeCaptured;
             _aircraft.CancelApproach();
-            Approach = null;
+            Approach = null; // 排隊中的進場、落地許可一起作廢：進場已經中斷了
             Landing = null;
             if (wasOnGlideslope && !ownsAltitudeNow)
             {
-                Altitude = Confirmed(_aircraft.AssignedAltitudeFt!.Value, tick, t.Id);
+                Altitude = KeepQueued(Altitude, Confirmed(_aircraft.AssignedAltitudeFt!.Value, tick, t.Id));
             }
         }
 
@@ -726,8 +727,9 @@ public sealed class Pilot
                 case OwnNavigationClearance:
                     _aircraft.ResumeOwnNavigation();
                     // 程序上的高度與速度限制取代先前指定的值。
-                    if (Altitude?.TransmissionId < t.Id) Altitude = null;
-                    if (Speed?.TransmissionId < t.Id) Speed = null;
+                    // 排隊還沒講出去的是之後的指令，不能清掉。
+                    if (Altitude is { Phase: not ClearancePhase.Queued } && Altitude.TransmissionId < t.Id) Altitude = null;
+                    if (Speed is { Phase: not ClearancePhase.Queued } && Speed.TransmissionId < t.Id) Speed = null;
                     break;
             }
 

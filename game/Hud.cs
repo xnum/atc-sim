@@ -117,8 +117,12 @@ public partial class Hud : Node2D
     private void DrawFrequency(float x)
     {
         var on = World.OnFrequency;
-        string who = on is null ? "空" : on.Speaker == Speaker.Controller ? $"你 → {on.Callsign}" : on.Callsign;
-        Color color = on is null ? Dim : on.Speaker == Speaker.Controller ? ClearanceText.QueuedColor : PilotVoice;
+        // 管制員講完、飛行員還沒開口的那一兩秒，頻率是留給它的，不是空的。
+        string? awaiting = on is null ? World.AwaitingReadback : null;
+        string who = on is not null ? on.Speaker == Speaker.Controller ? $"你 → {on.Callsign}" : on.Callsign
+            : awaiting is not null ? $"等 {awaiting} 複誦" : "空";
+        Color color = on is not null ? on.Speaker == Speaker.Controller ? ClearanceText.QueuedColor : PilotVoice
+            : awaiting is not null ? PilotVoice with { A = 0.6f } : Dim;
         DrawString(_font, new Vector2(x, 26), "頻率", fontSize: 15, modulate: Dim);
         DrawString(_mono, new Vector2(x + 40, 26), who, fontSize: 15, modulate: color);
 
