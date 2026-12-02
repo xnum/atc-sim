@@ -8,6 +8,7 @@ namespace AtcSim.Game;
 /// <list type="bullet">
 /// <item>高度輔助：延長線刻度旁標出下滑道高度，以及右下角的下滑道剖面。</item>
 /// <item>高度圈：依離機場的距離把地圖塗成幾圈，標出大約該在的高度。</item>
+/// <item>截獲區：localizer 訊號範圍塗成扇形，飛機在裡面、朝跑道飛、已許可進場才會截獲。</item>
 /// </list>
 /// </summary>
 public static class AssistSettings
@@ -25,6 +26,12 @@ public static class AssistSettings
     {
         get => Get("altitude_rings");
         set => Set("altitude_rings", value);
+    }
+
+    public static bool LocalizerSector
+    {
+        get => Get("localizer_sector");
+        set => Set("localizer_sector", value);
     }
 
     private static bool Get(string key)

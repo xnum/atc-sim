@@ -83,6 +83,7 @@ public partial class Hud : Node2D
         AddButton(ref x, "說明", _help, OpenHelp, 64);
         AddButton(ref x, "高度輔助", AssistSettings.AltitudeAssist, () => AssistSettings.AltitudeAssist = !AssistSettings.AltitudeAssist, 88);
         AddButton(ref x, "高度圈", AssistSettings.AltitudeRings, () => AssistSettings.AltitudeRings = !AssistSettings.AltitudeRings, 72);
+        AddButton(ref x, "截獲區", AssistSettings.LocalizerSector, () => AssistSettings.LocalizerSector = !AssistSettings.LocalizerSector, 72);
         if (OnQuit is { } quit)
         {
             AddButton(ref x, "結束", false, () => CallDeferred(MethodName.Quit), 64);

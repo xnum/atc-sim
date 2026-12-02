@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using AtcSim.Sim;
+using AtcSim.Sim.Data;
 using Godot;
 
 namespace AtcSim.Game;
@@ -33,6 +34,8 @@ public partial class RadarScope : Node2D
     private static readonly Color HandedOffColor = new("5f7690");
     private static readonly Color BandTint = new(0.16f, 0.30f, 0.46f, 0.07f);
     private static readonly Color BandLabel = new(0.45f, 0.60f, 0.76f, 0.55f);
+    private static readonly Color SectorFill = new(0.62f, 0.48f, 0.92f, 0.16f);
+    private static readonly Color SectorEdge = new(0.62f, 0.48f, 0.92f, 0.5f);
 
     private readonly Dictionary<string, List<RadarReturn>> _returns = new();
     private readonly Dictionary<string, Rect2> _hitAreas = new();
@@ -292,6 +295,23 @@ public partial class RadarScope : Node2D
         }
     }
 
+    /// <summary>
+    /// localizer 截獲區：訊號從跑道另一端的天線往外張開 ±2.5°，離跑道頭 1–25 海浬內可以截獲。
+    /// 和 <see cref="Ils.LocalizerDeviationDeg"/>、Aircraft.UpdateApproachCapture 用同一組數字，畫的就是真的判斷範圍。
+    /// </summary>
+    private void DrawLocalizerSector(Runway rwy, double back)
+    {
+        double tan = Math.Tan(Ils.LocalizerHalfWidthDeg * Math.PI / 180);
+        Vector2 Edge(double alongNm, int side) => ToScreen(rwy.Threshold.Move(back, alongNm)
+            .Move(back + side * 90, (alongNm + rwy.LengthNm) * tan));
+
+        var near = (Left: Edge(1, -1), Right: Edge(1, 1));
+        var far = (Left: Edge(Ils.MaxCaptureRangeNm, -1), Right: Edge(Ils.MaxCaptureRangeNm, 1));
+        DrawColoredPolygon(new[] { near.Left, far.Left, far.Right, near.Right }, SectorFill);
+        DrawLine(near.Left, far.Left, SectorEdge, 1f, true);
+        DrawLine(near.Right, far.Right, SectorEdge, 1f, true);
+    }
+
     private void DrawMap()
     {
         var airport = World.Airport;
@@ -348,6 +368,11 @@ public partial class RadarScope : Node2D
 
             // 跑道延長線與每海浬刻度，5、10、15 海浬刻度較長。
             double back = Heading.Normalize(rwy.CourseDeg + 180);
+            if (AssistSettings.LocalizerSector || Tutorial is not null)
+            {
+                DrawLocalizerSector(rwy, back);
+            }
+
             DrawDashedLine(ToScreen(rwy.Threshold), ToScreen(rwy.Threshold.Move(back, 15)), Centerline, 1f, 6f);
             for (int nm = 1; nm <= 15; nm++)
             {
