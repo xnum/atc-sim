@@ -6,7 +6,7 @@ using Godot;
 
 namespace AtcSim.Game;
 
-/// <summary>開始畫面：選交通量，順便看一次操作說明。</summary>
+/// <summary>開始畫面：選教學或交通量，順便看一次操作說明。規則在遊戲中的「說明」裡。</summary>
 public partial class StartScreen : Node2D
 {
     private static readonly (TrafficLevel Level, string Label, string Detail)[] Levels =
@@ -21,10 +21,14 @@ public partial class StartScreen : Node2D
 
     private readonly Font _font = Fonts.Sans;
     private readonly List<(UiButton Button, TrafficLevel Level)> _buttons = new();
+    private readonly List<(UiButton Button, int Lesson)> _lessons = new();
 
     public string AirportName { get; init; } = "";
 
     public event Action<TrafficLevel>? Chosen;
+
+    /// <summary>選了第幾課（從 0 起算）。</summary>
+    public event Action<int>? TutorialChosen;
 
     public override void _Process(double delta) => QueueRedraw();
 
@@ -35,6 +39,12 @@ public partial class StartScreen : Node2D
         {
             GetViewport().SetInputAsHandled();
             Chosen?.Invoke(hit.Level);
+        }
+        else if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } c
+            && _lessons.FirstOrDefault(b => b.Button.Rect.HasPoint(c.Position)) is { Button.Label: not null } lesson)
+        {
+            GetViewport().SetInputAsHandled();
+            TutorialChosen?.Invoke(lesson.Lesson);
         }
     }
 
@@ -49,6 +59,20 @@ public partial class StartScreen : Node2D
         DrawString(_font, new Vector2(left, y), $"{AirportName}　進近 + 塔台", fontSize: 18, modulate: Text);
         y += 50;
 
+        DrawString(_font, new Vector2(left, y), "第一次玩？從教學開始", fontSize: 17, modulate: Colors.White);
+        y += 16;
+        _lessons.Clear();
+        for (int i = 0; i < Tutorials.All.Count; i++)
+        {
+            var lesson = Tutorials.All[i];
+            var button = new UiButton(new Rect2(left, y, 150, 40), $"{i + 1}　{lesson.Title}");
+            _lessons.Add((button, i));
+            button.Draw(this, _font, 16);
+            DrawString(_font, new Vector2(left + 168, y + 26), lesson.Summary, fontSize: 15, modulate: Text);
+            y += 52;
+        }
+
+        y += 30;
         DrawString(_font, new Vector2(left, y), "選擇交通量開始", fontSize: 17, modulate: Colors.White);
         y += 16;
         _buttons.Clear();
@@ -71,15 +95,6 @@ public partial class StartScreen : Node2D
         }
 
         y += 16;
-        DrawString(_font, new Vector2(left, y), "規則", fontSize: 17, modulate: Colors.White);
-        y += 28;
-        foreach (string s in HelpText.Rules)
-        {
-            DrawString(_font, new Vector2(left, y), s, fontSize: 15, modulate: Text);
-            y += 25;
-        }
-
-        y += 16;
-        DrawString(_font, new Vector2(left, y), "遊戲中可隨時按上方的「說明」再看一次。", fontSize: 14, modulate: Dim);
+        DrawString(_font, new Vector2(left, y), "規則與標籤的意思在遊戲中上方的「說明」裡。", fontSize: 14, modulate: Dim);
     }
 }

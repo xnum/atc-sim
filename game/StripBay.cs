@@ -34,6 +34,8 @@ public partial class StripBay : Node2D
 
     public World World { get; init; } = null!;
 
+    public TutorialRun? Tutorial { get; init; }
+
     /// <summary>點到進度條：呼號、按鍵、點擊位置。</summary>
     public event Action<string, MouseButton, Vector2>? StripClicked;
 
@@ -121,6 +123,10 @@ public partial class StripBay : Node2D
             _ => OnRunway,
         };
         DrawRect(new Rect2(rect.Position, new Vector2(5, rect.Size.Y)), status);
+        if (Tutorial?.Current?.Focus == a.Callsign)
+        {
+            DrawRect(rect.Grow(3), TutorialOverlay.Accent with { A = 0.5f + 0.5f * TutorialOverlay.Pulse }, filled: false, width: 2.5f);
+        }
 
         float x = rect.Position.X + 14;
         float line1 = rect.Position.Y + 19;

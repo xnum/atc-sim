@@ -45,6 +45,9 @@ public partial class RadarScope : Node2D
     public World World { get; init; } = null!;
     public CommandPanel? Panel { get; set; }
 
+    /// <summary>教學中：畫建議路線、標出要看的飛機或延長線，並一律顯示下滑道高度。</summary>
+    public TutorialRun? Tutorial { get; init; }
+
     /// <summary>點到飛機（目標或標籤）：呼號、按鍵、點擊位置。</summary>
     public event Action<string, MouseButton, Vector2>? AircraftClicked;
 
@@ -145,6 +148,7 @@ public partial class RadarScope : Node2D
     public override void _Draw()
     {
         DrawMap();
+        DrawGuidePath();
         _hitAreas.Clear();
         // 依呼號順序放標籤，結果穩定；每個標籤挑和已放好的標籤、其他目標重疊最少的角落。
         var placed = new List<Rect2>();
@@ -160,6 +164,26 @@ public partial class RadarScope : Node2D
         DrawConflictLines();
         DrawHeadingPreview();
         DrawMeasure();
+        DrawTutorialFocus();
+    }
+
+    /// <summary>教學的建議路線：淡色粗線，只是參考，飛機不會自己照著飛。</summary>
+    private void DrawGuidePath()
+    {
+        if (Tutorial?.GuidePath is { Count: > 1 } path)
+        {
+            DrawPolyline(path.Select(ToScreen).ToArray(), TutorialOverlay.Accent with { A = 0.18f }, 6f, true);
+        }
+    }
+
+    /// <summary>教學要你看的飛機：閃爍的圓圈。</summary>
+    private void DrawTutorialFocus()
+    {
+        if (Tutorial?.Current?.Focus is { } focus && ScreenPositionOf(focus) is { } p)
+        {
+            float pulse = TutorialOverlay.Pulse;
+            DrawArc(p, 16 + 6 * pulse, 0, Mathf.Tau, 48, TutorialOverlay.Accent with { A = 0.5f + 0.5f * pulse }, 2.5f, true);
+        }
     }
 
     /// <summary>失隔的兩機之間畫紅線（STCA 只讓標籤閃，不畫線）。</summary>
@@ -276,6 +300,23 @@ public partial class RadarScope : Node2D
                 Vec2 at = rwy.Threshold.Move(back, nm);
                 double half = nm % 5 == 0 ? 0.6 : 0.25;
                 DrawLine(ToScreen(at.Move(back + 90, half)), ToScreen(at.Move(back - 90, half)), Centerline, 1f, true);
+            }
+
+            if (Tutorial?.Current?.Focus == TutorialStep.Centerline)
+            {
+                DrawLine(ToScreen(rwy.Threshold), ToScreen(rwy.Threshold.Move(back, 15)),
+                    TutorialOverlay.Accent with { A = 0.3f + 0.5f * TutorialOverlay.Pulse }, 4f, true);
+            }
+
+            // 輔助：5、10、15 海浬刻度旁標出下滑道在那裡的高度（百呎，和標籤同單位）。
+            if (AssistSettings.GlidepathLabels || Tutorial is not null)
+            {
+                for (int nm = 5; nm <= 15; nm += 5)
+                {
+                    Vec2 end = rwy.Threshold.Move(back, nm).Move(back - 90, 0.6);
+                    string text = $"{nm}nm {Hundreds(Ils.GlidepathFt(rwy, nm))}";
+                    DrawString(_font, ToScreen(end) + new Vector2(6, 12), text, fontSize: 11, modulate: Hud);
+                }
             }
         }
     }

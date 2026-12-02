@@ -51,6 +51,9 @@ public partial class CommandPanel : Node2D
 
     public World World { get; init; } = null!;
 
+    /// <summary>教學中：標出這一步要點的格子與航向。</summary>
+    public TutorialRun? Tutorial { get; init; }
+
     public Aircraft? Target { get; private set; }
     public double? DraftHeading { get; private set; }
     public TurnDirection? DraftTurn { get; private set; }
@@ -216,9 +219,18 @@ public partial class CommandPanel : Node2D
         float hintWidth = _font.GetStringSize("點外面取消", HorizontalAlignment.Left, -1, 12).X;
         DrawString(_font, C + new Vector2(HalfWidth - 24 - hintWidth, -HalfHeight + 30), "點外面取消", fontSize: 12, modulate: Dim);
 
+        var expect = Tutorial?.Expecting is { } e && e.Callsign == a.Callsign ? e : null;
         DrawCompass(a);
-        DrawTape(a, -1, SpeedValues, a.IasKt, DraftSpeed, a.Pilot.Speed, "KT", v => $"{v:0}");
-        DrawTape(a, 1, AltitudeValues, a.AltitudeFt, DraftAltitude, a.Pilot.Altitude, "FT", v => $"{v / 100:000}");
+        if (expect?.HeadingDeg is { } wantHeading)
+        {
+            Vector2 dir = Dir(wantHeading);
+            Color accent = TutorialOverlay.Accent with { A = 0.5f + 0.5f * TutorialOverlay.Pulse };
+            DrawLine(C + dir * (CompassRadius - 26), C + dir * (CompassRadius + 8), accent, 5f, true);
+            DrawCentered(((int)Heading.Normalize(wantHeading)).ToString("000"), C + dir * (CompassRadius + 26), 15, accent);
+        }
+
+        DrawTape(a, -1, SpeedValues, a.IasKt, DraftSpeed, a.Pilot.Speed, "KT", v => $"{v:0}", expect?.SpeedKt);
+        DrawTape(a, 1, AltitudeValues, a.AltitudeFt, DraftAltitude, a.Pilot.Altitude, "FT", v => $"{v / 100:000}", expect?.AltitudeFt);
 
         if (_closingSince is { } s)
         {
@@ -303,7 +315,7 @@ public partial class CommandPanel : Node2D
     }
 
     private void DrawTape(Aircraft a, int side, double[] values, double current, double? draft,
-        Clearance<double>? clearance, string unit, Func<double, string> format)
+        Clearance<double>? clearance, string unit, Func<double, string> format, double? expected)
     {
         float x = C.X + side * TapeOffset;
         float rowH = TapeHalfHeight * 2 / values.Length;
@@ -318,6 +330,11 @@ public partial class CommandPanel : Node2D
             if (row.HasPoint(_mouse))
             {
                 DrawRect(row, ScaleColor with { A = 0.12f });
+            }
+
+            if (expected == values[i])
+            {
+                DrawRect(row.Grow(1), TutorialOverlay.Accent with { A = 0.5f + 0.5f * TutorialOverlay.Pulse }, filled: false, width: 3f);
             }
 
             if (draft == values[i])

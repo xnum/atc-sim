@@ -14,6 +14,7 @@ namespace AtcSim.Game;
 /// 除錯用啟動參數（不是已定案的遊戲功能），放在 `--` 之後。帶了任何一個就跳過開始畫面：
 ///   --start-screen                顯示開始畫面，截一張圖後結束（驗證開始畫面排版用）
 ///   --level=medium                直接開始，交通量 light / medium / heavy
+///   --tutorial=1                  直接開始第幾課教學
 ///   --scenario=demo               用固定情境而不是交通產生器（--clicks、--screenshots 沒指定時的預設）
 ///   --sim-speed=8                 模擬時間快轉
 ///   --screenshots=60,300,600      在這些模擬秒數截圖，截完後結束程式
@@ -25,7 +26,8 @@ namespace AtcSim.Game;
 ///   --clicks=240:KTR101;242:~0,-150;243:~0,0;250:KTR101:right
 ///                                 在模擬秒數注入滑鼠事件。目標是呼號（飛機顯示位置）、
 ///                                 @x,y（畫面座標）、~dx,dy（相對畫面中心）或 呼號+dx,dy（相對飛機，點選單用）；
-///                                 可加 :right 或 :move。選單項目在右鍵點擊處 +36, 36+20×順序（0 = 許可 ILS 進場）。
+///                                 tut = 教學提示框的第一個按鈕。可加 :right 或 :move。選單項目在右鍵點擊處 +36, 36+20×順序（0 = 許可 ILS 進場）。
+///   截圖與點擊的時間前面加 r（例如 r12）表示開局後的真實秒數：教學會暫停模擬，用模擬時間就永遠等不到。
 /// </summary>
 public partial class Main : Node2D
 {
@@ -35,10 +37,12 @@ public partial class Main : Node2D
     private World? _world;
     private Node? _game;
     private StartScreen? _start;
-    private Queue<double> _screenshots = new();
-    private Queue<(double At, string Target, string Kind)> _clicks = new();
+    private Queue<Trigger> _screenshots = new();
+    private Queue<(Trigger At, string Target, string Kind)> _clicks = new();
+    private double _startedAt;
     private string _screenshotDir = "";
     private RadarScope _radar = null!;
+    private TutorialOverlay? _overlay;
     private int _startScreenFrames;
 
     public override void _Ready()
@@ -50,18 +54,22 @@ public partial class Main : Node2D
         _catalog = DataCatalog.LoadEmbedded();
         AddChild(new DisplaySettings { UiScaleOverride = Arg("--ui-scale=") });
 
-        _screenshots = new Queue<double>((Arg("--screenshots=") ?? "")
+        _screenshots = new Queue<Trigger>((Arg("--screenshots=") ?? "")
             .Split(',', StringSplitOptions.RemoveEmptyEntries)
-            .Select(t => double.Parse(t, CultureInfo.InvariantCulture)));
-        _clicks = new Queue<(double, string, string)>((Arg("--clicks=") ?? "")
+            .Select(Trigger.Parse));
+        _clicks = new Queue<(Trigger, string, string)>((Arg("--clicks=") ?? "")
             .Split(';', StringSplitOptions.RemoveEmptyEntries)
             .Select(c => c.Split(':'))
-            .Select(p => (double.Parse(p[0], CultureInfo.InvariantCulture), p[1], p.Length > 2 ? p[2] : "left")));
+            .Select(p => (Trigger.Parse(p[0]), p[1], p.Length > 2 ? p[2] : "left")));
         _screenshotDir = Arg("--screenshot-dir=") ?? OS.GetUserDataDir();
 
         if (Arg("--start-screen") is not null)
         {
             ShowStartScreen();
+        }
+        else if (Arg("--tutorial=") is { } lesson)
+        {
+            StartTutorial(int.Parse(lesson, CultureInfo.InvariantCulture) - 1);
         }
         else if (Arg("--level=") is { } level)
         {
@@ -83,12 +91,8 @@ public partial class Main : Node2D
         _game = null;
         _world = null;
         _start = new StartScreen { AirportName = _catalog.Airports["ZKES"] is var a ? $"{a.Icao} {a.Name}" : "" };
-        _start.Chosen += level =>
-        {
-            _start.QueueFree();
-            _start = null;
-            StartGame(level);
-        };
+        _start.Chosen += level => StartGame(level);
+        _start.TutorialChosen += StartTutorial;
         AddChild(_start);
     }
 
@@ -102,15 +106,42 @@ public partial class Main : Node2D
         };
         int seed = (int?)Number("--seed=") ?? Random.Shared.Next();
         GD.Print($"seed {seed}");
-        _world = level is { } l
+        var world = level is { } l
             ? World.WithTraffic(_catalog, "ZKES", l, seed, pilot)
             : World.FromScenario(_catalog, Arg("--scenario=") ?? "demo", seed, pilot);
-        _clock.Scale = Number("--sim-speed=") ?? 1;
-        var world = _world;
+        BuildGame(world, null);
+    }
 
-        var panel = new CommandPanel { World = world };
-        var menu = new CommandMenu { World = world };
-        _radar = new RadarScope { World = world, Panel = panel };
+    private void StartTutorial(int index)
+    {
+        var run = new TutorialRun(Tutorials.All[index], _catalog);
+        BuildGame(run.World, run);
+        _overlay = new TutorialOverlay
+        {
+            Run = run,
+            Clock = _clock,
+            LessonNumber = index + 1,
+            // 從提示框的按鈕觸發：要等這一幀的輸入處理完，再拆掉整個畫面。
+            OnRestart = () => Callable.From(() => StartTutorial(index)).CallDeferred(),
+            OnNextLesson = index + 1 < Tutorials.All.Count ? () => Callable.From(() => StartTutorial(index + 1)).CallDeferred() : null,
+            OnQuit = () => Callable.From(ShowStartScreen).CallDeferred(),
+        };
+        _game!.AddChild(_overlay); // 最後加入：按鈕最先收到點擊
+    }
+
+    private void BuildGame(World world, TutorialRun? tutorial)
+    {
+        _start?.QueueFree();
+        _start = null;
+        _game?.QueueFree();
+        _overlay = null;
+        _world = world;
+        _clock.Scale = Number("--sim-speed=") ?? 1;
+        _startedAt = Time.GetTicksMsec() / 1000.0;
+
+        var panel = new CommandPanel { World = world, Tutorial = tutorial };
+        var menu = new CommandMenu { World = world, Tutorial = tutorial };
+        _radar = new RadarScope { World = world, Panel = panel, Tutorial = tutorial };
         _radar.AircraftClicked += (callsign, button, at) =>
         {
             // 雷達回波最多晚 4 秒：飛機可能已經落地離開。
@@ -133,7 +164,7 @@ public partial class Main : Node2D
         };
 
         // 地面上的離場飛機只在進度條上，沒有面板可用：左右鍵都開選單。
-        var strips = new StripBay { World = world };
+        var strips = new StripBay { World = world, Tutorial = tutorial };
         strips.StripClicked += (callsign, _, at) =>
         {
             if (world.Aircraft.FirstOrDefault(a => a.Callsign == callsign) is { } aircraft)
@@ -167,16 +198,17 @@ public partial class Main : Node2D
 
         _world.Advance(delta * _clock.Scale);
 
-        while (_clicks.TryPeek(out var click) && _world.TimeSeconds >= click.At)
+        double real = Time.GetTicksMsec() / 1000.0 - _startedAt;
+        while (_clicks.TryPeek(out var click) && click.At.Due(_world.TimeSeconds, real))
         {
             _clicks.Dequeue();
             InjectClick(click.Target, click.Kind);
         }
 
-        if (_screenshots.TryPeek(out double at) && _world.TimeSeconds >= at)
+        if (_screenshots.TryPeek(out var at) && at.Due(_world.TimeSeconds, real))
         {
             _screenshots.Dequeue();
-            SaveScreenshot($"{_screenshotDir}/t{(int)at:0000}.png");
+            SaveScreenshot($"{_screenshotDir}/{(at.Real ? "r" : "t")}{(int)at.Seconds:0000}.png");
             if (_screenshots.Count == 0)
             {
                 GetTree().Quit();
@@ -197,6 +229,7 @@ public partial class Main : Node2D
         {
             '@' => Point(target[1..]),
             '~' => center + Point(target[1..]),
+            _ when target == "tut" => _overlay?.FirstButtonCenter,
             _ when target.IndexOf('+') is var plus and > 0 => _radar.ScreenPositionOf(target[..plus]) + Point(target[(plus + 1)..]),
             _ => _radar.ScreenPositionOf(target),
         };
@@ -223,6 +256,16 @@ public partial class Main : Node2D
     {
         var parts = xy.Split(',').Select(v => float.Parse(v, CultureInfo.InvariantCulture)).ToArray();
         return new Vector2(parts[0], parts[1]);
+    }
+
+    /// <summary>除錯觸發時間：模擬秒數，或加 r 前綴的開局後真實秒數。</summary>
+    private readonly record struct Trigger(double Seconds, bool Real)
+    {
+        public static Trigger Parse(string text) => text.StartsWith('r')
+            ? new Trigger(double.Parse(text[1..], CultureInfo.InvariantCulture), true)
+            : new Trigger(double.Parse(text, CultureInfo.InvariantCulture), false);
+
+        public bool Due(double simSeconds, double realSeconds) => (Real ? realSeconds : simSeconds) >= Seconds;
     }
 
     private double? Number(string prefix) =>

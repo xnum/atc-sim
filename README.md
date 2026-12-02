@@ -17,7 +17,7 @@ dotnet build atc-sim.slnx         # 編譯核心與遊戲
 dotnet build game/AtcSim.csproj && /Applications/Godot_mono.app/Contents/MacOS/Godot --path game   # 執行遊戲
 ```
 
-直接用 Godot 執行不會重新編譯 C#，改過程式要先 `dotnet build`。執行後在開始畫面選交通量。
+直接用 Godot 執行不會重新編譯 C#，改過程式要先 `dotnet build`。執行後在開始畫面選交通量，第一次玩建議先選教學。
 
 用編輯器開啟：Godot 啟動後匯入 `game/project.godot`。
 
@@ -37,6 +37,8 @@ dotnet build game/AtcSim.csproj && /Applications/Godot_mono.app/Contents/MacOS/G
 /Applications/Godot_mono.app/Contents/MacOS/Godot --path game -- --ui-scale=1.5
 # 固定亂數、強制複誦錯誤，並在模擬第 20 秒點 KTR101、第 22 秒點羅盤正北、第 24 秒點中心送出
 /Applications/Godot_mono.app/Contents/MacOS/Godot --path game -- --seed=1 --readback-error=1 "--clicks=20:KTR101;22:~0,-150;24:~0,0"
+# 直接開始第 3 課教學；教學會暫停模擬，所以點擊與截圖用 r 開頭的真實秒數，tut 是提示框的第一個按鈕
+/Applications/Godot_mono.app/Contents/MacOS/Godot --path game -- --tutorial=3 --sim-speed=8 "--clicks=r3:tut;r5:tut" --screenshots=r2,r6 --screenshot-dir=/tmp
 ```
 
 遊戲資料（機型、機場、情境）在 `data/`，以內嵌資源打包進 Sim，載入時會驗證引用關係。

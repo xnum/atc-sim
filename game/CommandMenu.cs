@@ -31,6 +31,9 @@ public partial class CommandMenu : PopupMenu
 
     public World World { get; init; } = null!;
 
+    /// <summary>教學中：這一步要選的項目前面加箭頭。</summary>
+    public TutorialRun? Tutorial { get; init; }
+
     public override void _Ready()
     {
         foreach (var menu in new[] { this, _fixes, _holdFixes })
@@ -114,9 +117,19 @@ public partial class CommandMenu : PopupMenu
         _target = aircraft;
         SetItemText(0, aircraft.Callsign);
         SetItemAsSeparator(0, true);
+        var expect = Tutorial?.Expecting is { } e && e.Callsign == aircraft.Callsign ? e : null;
         foreach (var command in SpecialCommands.MenuOrder)
         {
-            SetItemDisabled(GetItemIndex((int)command), !SpecialCommands.IsAvailable(World, aircraft, command));
+            int index = GetItemIndex((int)command);
+            SetItemDisabled(index, !SpecialCommands.IsAvailable(World, aircraft, command));
+            bool wanted = command switch
+            {
+                SpecialCommand.ClearedIlsApproach => expect?.Approach == true,
+                SpecialCommand.ClearedToLand => expect?.Landing == true,
+                SpecialCommand.ClearedForTakeoff => expect?.Takeoff == true,
+                _ => false,
+            };
+            SetItemText(index, (wanted ? "▶ " : "") + Labels[command]);
         }
 
         Popup(new Rect2I((Vector2I)at, Vector2I.Zero));
