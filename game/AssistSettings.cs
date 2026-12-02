@@ -1,35 +1,50 @@
+using System.Collections.Generic;
 using Godot;
 
 namespace AtcSim.Game;
 
 /// <summary>
-/// 管制輔助的開關，存在 user://settings.cfg。目前只有一項「高度輔助」：延長線刻度旁標出下滑道高度，
-/// 以及右下角的下滑道剖面。預設開啟，想要寫實的玩家自己關掉；教學時一律顯示。
+/// 管制輔助的開關，存在 user://settings.cfg。預設都開啟，想要寫實的玩家自己關掉；教學時一律顯示。
+/// <list type="bullet">
+/// <item>高度輔助：延長線刻度旁標出下滑道高度，以及右下角的下滑道剖面。</item>
+/// <item>高度圈：依離機場的距離把地圖塗成幾圈，標出大約該在的高度。</item>
+/// </list>
 /// </summary>
 public static class AssistSettings
 {
     private const string Path = "user://settings.cfg";
-    private static bool? _altitudeAssist;
+    private static readonly Dictionary<string, bool> Cache = new();
 
     public static bool AltitudeAssist
     {
-        get
-        {
-            if (_altitudeAssist is null)
-            {
-                var config = new ConfigFile();
-                _altitudeAssist = config.Load(Path) != Error.Ok || config.GetValue("assist", "altitude", true).AsBool();
-            }
+        get => Get("altitude");
+        set => Set("altitude", value);
+    }
 
-            return _altitudeAssist.Value;
-        }
-        set
+    public static bool AltitudeRings
+    {
+        get => Get("altitude_rings");
+        set => Set("altitude_rings", value);
+    }
+
+    private static bool Get(string key)
+    {
+        if (!Cache.TryGetValue(key, out bool value))
         {
-            _altitudeAssist = value;
             var config = new ConfigFile();
-            config.Load(Path);
-            config.SetValue("assist", "altitude", value);
-            config.Save(Path);
+            value = config.Load(Path) != Error.Ok || config.GetValue("assist", key, true).AsBool();
+            Cache[key] = value;
         }
+
+        return value;
+    }
+
+    private static void Set(string key, bool value)
+    {
+        Cache[key] = value;
+        var config = new ConfigFile();
+        config.Load(Path);
+        config.SetValue("assist", key, value);
+        config.Save(Path);
     }
 }

@@ -31,6 +31,8 @@ public partial class RadarScope : Node2D
     private static readonly Color AlertColor = new("ff4d4d");
     private static readonly Color MeasureColor = new("e8d27a");
     private static readonly Color HandedOffColor = new("5f7690");
+    private static readonly Color BandTint = new(0.16f, 0.30f, 0.46f, 0.07f);
+    private static readonly Color BandLabel = new(0.45f, 0.60f, 0.76f, 0.55f);
 
     private readonly Dictionary<string, List<RadarReturn>> _returns = new();
     private readonly Dictionary<string, Rect2> _hitAreas = new();
@@ -250,12 +252,57 @@ public partial class RadarScope : Node2D
         }
     }
 
+    /// <summary>
+    /// 高度圈：依到場程序的高度一圈一圈往下（約 40 海浬 11000、25 海浬 8000、15 海浬 6000，五邊 3000）。
+    /// 外圈到內圈每圈的半徑（海浬）與標示；最後一圈沒有外緣，畫到地圖邊。
+    /// 是直線距離，不是還要飛的距離：在跑道旁往外飛的飛機離機場近，卻不必更低。只是大約，不判斷對錯。
+    /// </summary>
+    private static readonly (double InnerNm, string Label)[] AltitudeBands =
+    {
+        (35, "080–110"), (25, "060–080"), (15, "040–060"), (10, "030"), (0, "ILS"),
+    };
+
+    /// <summary>標示放的方位：避開到場程序（230、286–313、145–168）、離場程序（21、84），
+    /// 以及五邊東南側的下滑道高度標示，所以放在西邊和北邊。</summary>
+    private static readonly double[] BandLabelBearings = { 260, 350 };
+
+    private void DrawAltitudeRings()
+    {
+        Vector2 center = ToScreen(new Vec2(0, 0));
+        // 由外往內疊同一個半透明色，越裡面越深。
+        double outer = 60;
+        foreach (var (inner, _) in AltitudeBands)
+        {
+            DrawCircle(center, (float)(outer * _pxPerNm), BandTint);
+            outer = inner;
+        }
+
+        outer = 45; // 最外圈的標示放在 35–45 海浬之間
+        foreach (var (inner, label) in AltitudeBands)
+        {
+            double mid = (inner + outer) / 2;
+            foreach (double bearing in BandLabelBearings)
+            {
+                Vector2 at = ToScreen(new Vec2(0, 0).Move(bearing, mid));
+                Vector2 size = _font.GetStringSize(label, fontSize: 13);
+                DrawString(_font, at + new Vector2(-size.X / 2, 5), label, fontSize: 13, modulate: BandLabel);
+            }
+
+            outer = inner;
+        }
+    }
+
     private void DrawMap()
     {
         var airport = World.Airport;
         if (airport is null)
         {
             return;
+        }
+
+        if (AssistSettings.AltitudeRings || Tutorial is not null)
+        {
+            DrawAltitudeRings();
         }
 
         for (int r = 5; r <= 60; r += 5)
