@@ -97,6 +97,30 @@ public partial class Main : Node2D
         }
     }
 
+    /// <summary>遊戲中打開設定頁：暫停，關掉後恢復原本的倍速（和看說明一樣）。蓋在最上層，最先收到輸入。</summary>
+    private void ShowSettingsInGame()
+    {
+        double scale = _clock.Scale;
+        _clock.Scale = 0;
+        var game = _game;
+        SettingsScreen? settings = null;
+        settings = new SettingsScreen
+        {
+            Display = _display,
+            Airlines = _catalog.Airlines.Values.ToList(),
+            Overlay = true,
+            OnBack = () => Callable.From(() =>
+            {
+                settings!.QueueFree();
+                if (_game == game)
+                {
+                    _clock.Scale = scale;
+                }
+            }).CallDeferred(),
+        };
+        _game!.AddChild(settings);
+    }
+
     private void ShowStartScreen()
     {
         _settings?.QueueFree();
@@ -217,7 +241,7 @@ public partial class Main : Node2D
         _game.AddChild(arrivals);
         _game.AddChild(new RadioPopups { World = world, Clock = _clock, Radar = _radar, Strips = strips }); // 面板之下：開面板時不擋羅盤
         _game.AddChild(panel); // 在雷達之後：先收到輸入，也畫在上層
-        _game.AddChild(new Hud { World = world, Clock = _clock, OnQuit = ShowStartScreen }); // 再之後：面板開著時仍可按暫停
+        _game.AddChild(new Hud { World = world, Clock = _clock, OnQuit = ShowStartScreen, OnSettings = () => Callable.From(ShowSettingsInGame).CallDeferred() }); // 再之後：面板開著時仍可按暫停
         _game.AddChild(menu);
         AddChild(_game);
     }

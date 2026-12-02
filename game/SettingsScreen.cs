@@ -9,7 +9,7 @@ using Godot;
 namespace AtcSim.Game;
 
 /// <summary>
-/// 設定頁：從開始畫面進來。管制輔助、介面大小、語音開關，以及神經網路語音的聲音：
+/// 設定頁：從開始畫面進來，或在遊戲中從上方資訊列打開（<see cref="Overlay"/>，蓋住整個畫面，開著時遊戲暫停）。管制輔助、介面大小、語音開關，以及神經網路語音的聲音：
 /// 挑管制員（你）的聲音，試聽飛行員的聲音、不喜歡的排除掉。試聽和遊戲裡走同一個 <see cref="RadioPlayer"/>，聽到的就是遊戲裡的樣子。
 /// 改了立刻存進設定檔，沒有「套用」。
 /// </summary>
@@ -30,6 +30,9 @@ public partial class SettingsScreen : Node2D
     public DisplaySettings Display { get; init; } = null!;
     public IReadOnlyList<Airline> Airlines { get; init; } = Array.Empty<Airline>();
     public Action? OnBack { get; init; }
+
+    /// <summary>在遊戲中打開：畫不透明底蓋住雷達，滑鼠和觸控板的操作都不往下傳。</summary>
+    public bool Overlay { get; init; }
 
     private NeuralVoice? Neural => _neural is { IsCompletedSuccessfully: true, Result: { } voice } ? voice : null;
 
@@ -76,6 +79,10 @@ public partial class SettingsScreen : Node2D
             GetViewport().SetInputAsHandled();
             act();
         }
+        else if (Overlay && @event is InputEventMouse or InputEventGesture)
+        {
+            GetViewport().SetInputAsHandled(); // 不然點空白處會落到底下的雷達，拖曳會平移地圖
+        }
     }
 
     public override void _Draw()
@@ -84,6 +91,10 @@ public partial class SettingsScreen : Node2D
         float left = Math.Max(40, size.X / 2 - 460);
         float y = Math.Max(60, size.Y / 2 - 320);
         _buttons.Clear();
+        if (Overlay)
+        {
+            DrawRect(new Rect2(Vector2.Zero, size), new Color(0.035f, 0.06f, 0.1f, 0.98f)); // 和開始畫面的底色一樣
+        }
 
         DrawString(_font, new Vector2(left, y), "設定", fontSize: 32, modulate: Colors.White);
         Button(new Rect2(left + 840, y - 30, 80, 40), "返回", false, () => OnBack?.Invoke());

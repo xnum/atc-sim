@@ -34,6 +34,9 @@ public partial class Hud : Node2D
     /// <summary>結束這一局，回到開始畫面。</summary>
     public Action? OnQuit { get; init; }
 
+    /// <summary>打開設定頁（蓋在遊戲上，開著時暫停）。</summary>
+    public Action? OnSettings { get; init; }
+
     public override void _Process(double delta) => QueueRedraw();
 
     public override void _UnhandledInput(InputEvent @event)
@@ -87,6 +90,11 @@ public partial class Hud : Node2D
         AddButton(ref x, "高度圈", AssistSettings.AltitudeRings, () => AssistSettings.AltitudeRings = !AssistSettings.AltitudeRings, 72);
         AddButton(ref x, "截獲區", AssistSettings.LocalizerSector, () => AssistSettings.LocalizerSector = !AssistSettings.LocalizerSector, 72);
         AddButton(ref x, "語音", AssistSettings.RadioVoice, () => AssistSettings.RadioVoice = !AssistSettings.RadioVoice, 56);
+        if (OnSettings is { } settings)
+        {
+            AddButton(ref x, "設定", false, settings, 64);
+        }
+
         if (OnQuit is { } quit)
         {
             AddButton(ref x, "結束", false, () => CallDeferred(MethodName.Quit), 64);
