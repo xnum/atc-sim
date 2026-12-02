@@ -55,9 +55,9 @@ public static class SpecialCommands
         };
     }
 
-    /// <summary>這個許可已經說出去、飛行員還沒執行。</summary>
+    /// <summary>這個許可已經送出（含排隊等頻率）、飛行員還沒執行。</summary>
     private static bool IsPending(Clearance<GroundClearance>? c, GroundClearance value) =>
-        c is { Phase: ClearancePhase.Sent or ClearancePhase.ReadBack } && c.Commanded == value;
+        c is { Phase: ClearancePhase.Queued or ClearancePhase.Sent or ClearancePhase.ReadBack } && c.Commanded == value;
 
     /// <summary>說了而且沒被拒絕（Unable、Say again 都算沒說成）。</summary>
     private static bool Active<T>(Clearance<T>? c)

@@ -1,8 +1,9 @@
 {
-  "readbackDelayMinSec": 2,
-  "readbackDelayMaxSec": 4,
-  "executionDelayMinSec": 1,
-  "executionDelayMaxSec": 3,
+  "readbackDelayMinSec": 1,
+  "readbackDelayMaxSec": 2,
+  "executionDelayMinSec": 0.5,
+  "executionDelayMaxSec": 2,
   "readbackErrorChance": 0.05,
-  "sayAgainChance": 0.03
+  "sayAgainChance": 0.03,
+  "speechWordsPerSec": 3
 }

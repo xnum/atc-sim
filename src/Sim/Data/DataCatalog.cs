@@ -94,6 +94,11 @@ public sealed class DataCatalog
             errors.Add("Pilot model: delays must be 0 <= min <= max");
         }
 
+        if (pilot.SpeechWordsPerSec < 0)
+        {
+            errors.Add("Pilot model: speechWordsPerSec must be >= 0");
+        }
+
         if (pilot.ReadbackErrorChance is < 0 or > 1 || pilot.SayAgainChance is < 0 or > 1)
         {
             errors.Add("Pilot model: chances must be between 0 and 1");

@@ -34,6 +34,8 @@ public sealed class World
     private readonly Random _rng;
     private readonly PilotEnvironment _pilotEnv;
     private readonly TrafficGenerator? _traffic;
+    private readonly List<string> _waitingToTransmit = new();
+    private long _frequencyBusyUntil;
     private double _accumulator;
     private (long Tick, Aircraft Aircraft)? _lastTakeoff;
 
@@ -51,7 +53,8 @@ public sealed class World
         Seed = seed;
         _rng = new Random(seed);
         _spawns = new Queue<ScheduledSpawn>(spawns.OrderBy(s => s.Tick));
-        _pilotEnv = new PilotEnvironment(pilot, _rng, FixPosition, FindRunway, IsRunwayOccupied, IsThresholdOccupied, _radio.Add, _events.Add);
+        _pilotEnv = new PilotEnvironment(pilot, _rng, FixPosition, FindRunway, IsRunwayOccupied, IsThresholdOccupied, OnRadio, _events.Add,
+            tick => tick >= _frequencyBusyUntil, FrequencyFree);
     }
 
     public AirportData? Airport { get; }
@@ -63,6 +66,12 @@ public sealed class World
 
     /// <summary>無線電上說過的每一句話，依時間排列。</summary>
     public IReadOnlyList<RadioMessage> Radio => _radio;
+
+    /// <summary>現在正在講的那一句；頻率空著為 null。</summary>
+    public RadioMessage? OnFrequency => _radio.Count > 0 && _radio[^1].EndTick > Tick ? _radio[^1] : null;
+
+    /// <summary>管制員按了送出、還在等頻率空出來的飛機，依送出順序。</summary>
+    public IReadOnlyList<string> WaitingToTransmit => _waitingToTransmit;
 
     /// <summary>發生過的事件（落地、重飛、失隔……），依時間排列。</summary>
     public IReadOnlyList<SimEvent> Events => _events;
@@ -201,6 +210,15 @@ public sealed class World
             Apply(command);
         }
 
+        // 頻率一次只能一個人講。空出來時的順序：欠著的複誦（頻率本來就留給它）、
+        // 飛行員自己的通報（重飛）、管制員排隊的指令（先送出的先講）、飛行員主動發話。
+        foreach (var aircraft in _aircraft)
+        {
+            aircraft.Pilot.SayAnnouncements(Tick, _pilotEnv);
+        }
+
+        TransmitNext();
+
         foreach (var aircraft in _aircraft)
         {
             aircraft.Pilot.Step(Tick, _pilotEnv);
@@ -265,7 +283,12 @@ public sealed class World
         {
             case Transmit or ProceedDirect or HoldAt or ResumeOwnNavigation or ClearedApproach or ClearedToLand or GoAround
                 or LineUpAndWait or ClearedForTakeoff or CancelTakeoff:
-                aircraft.Pilot.Receive(command, Tick, _pilotEnv);
+                aircraft.Pilot.Queue(command, Tick, _pilotEnv);
+                if (!_waitingToTransmit.Contains(aircraft.Callsign))
+                {
+                    _waitingToTransmit.Add(aircraft.Callsign);
+                }
+
                 break;
             case AssignHeading c:
                 aircraft.AssignHeading(c.HeadingDeg, c.Turn);
@@ -279,6 +302,37 @@ public sealed class World
             default:
                 throw new NotSupportedException($"Unhandled command {command.GetType().Name}");
         }
+    }
+
+    /// <summary>頻率空著就把下一架排隊的指令講出去。飛機已經不在頻道上（落地、交接）就略過。</summary>
+    private void TransmitNext()
+    {
+        while (_waitingToTransmit.Count > 0 && FrequencyFree(Tick))
+        {
+            string callsign = _waitingToTransmit[0];
+            _waitingToTransmit.RemoveAt(0);
+            if (_aircraft.Find(a => a.Callsign == callsign) is not { } aircraft || !aircraft.Pilot.HasQueued)
+            {
+                continue;
+            }
+
+            if (aircraft.HandedOff)
+            {
+                aircraft.Pilot.DropQueued();
+                continue;
+            }
+
+            aircraft.Pilot.Transmit(Tick, _pilotEnv);
+        }
+    }
+
+    /// <summary>沒人在講，也沒有人欠著複誦。</summary>
+    private bool FrequencyFree(long tick) => tick >= _frequencyBusyUntil && !_aircraft.Any(a => a.Pilot.AwaitingReadback);
+
+    private void OnRadio(RadioMessage message)
+    {
+        _radio.Add(message);
+        _frequencyBusyUntil = Math.Max(_frequencyBusyUntil, message.EndTick);
     }
 
     private Vec2? FixPosition(string name) => Airport?.Fixes.FirstOrDefault(f => f.Name == name)?.Pos;

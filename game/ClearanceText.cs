@@ -6,7 +6,7 @@ namespace AtcSim.Game;
 
 /// <summary>
 /// 指令欄位的複誦動畫，雷達標籤和進度條共用，同一種狀態在哪裡看起來都一樣。
-/// 框起來的淡色字 = 說了、還沒複誦；實心 = 飛行員複誦的值（可能和說的不同，看起來就是跳了一下）。
+/// 框起來的藍字 = 排隊等頻率、還沒講出去；框起來的淡色字 = 說了、還沒複誦；實心 = 飛行員複誦的值（可能和說的不同，看起來就是跳了一下）。
 /// Unable 抖動變紅、Say again 淡出，之後退回上一個已確認的值。
 /// </summary>
 public static class ClearanceText
@@ -18,6 +18,9 @@ public static class ClearanceText
 
     /// <summary>已截獲下滑道（完全建立），進度條色條也用這個顏色。</summary>
     public static readonly Color GlideslopeColor = new("8fe39a");
+
+    /// <summary>排隊等頻率、還沒講出去：用管制員的藍色（和對話框裡管制員的話同色）。</summary>
+    public static readonly Color QueuedColor = new("9fc3e6");
 
     private static readonly Color ChipText = new(0.04f, 0.08f, 0.12f);
 
@@ -73,6 +76,8 @@ public static class ClearanceText
         double age = nowSeconds - c.PhaseTick * World.TickSeconds;
         switch (c.Phase)
         {
+            case ClearancePhase.Queued:
+                return Draw(canvas, font, fontSize, at, format(c.Commanded), QueuedColor, pending: true);
             case ClearancePhase.Sent:
                 return Draw(canvas, font, fontSize, at, format(c.Commanded), color, pending: true);
             case ClearancePhase.ReadBack or ClearancePhase.Executing:

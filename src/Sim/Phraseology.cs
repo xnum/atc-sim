@@ -201,5 +201,28 @@ internal static class Phraseology
         return (h == 0 ? 360 : h).ToString("000", CultureInfo.InvariantCulture);
     }
 
+    /// <summary>
+    /// 唸出來大約幾個字：數字一位一個字（「230」唸 two three zero），整千的高度唸「three thousand」兩個字。
+    /// 用來算一句話佔頻率多久。
+    /// </summary>
+    public static int SpokenWords(string text)
+    {
+        int words = 0;
+        foreach (var token in text.Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (token.All(char.IsDigit))
+            {
+                string t = token.TrimEnd('0');
+                words += token.Length >= 4 && token.Length - t.Length >= 3 ? token.Length - 3 + 1 : token.Length;
+            }
+            else
+            {
+                words++;
+            }
+        }
+
+        return words;
+    }
+
     private static string Ft(double ft) => ft.ToString("0", CultureInfo.InvariantCulture);
 }

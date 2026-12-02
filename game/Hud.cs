@@ -19,6 +19,8 @@ public partial class Hud : Node2D
     private static readonly Color Text = new("9fb4c9");
     private static readonly Color Good = new("8fe39a");
     private static readonly Color Bad = new("ff7a6b");
+    private static readonly Color Dim = new("6f86a0");
+    private static readonly Color PilotVoice = new("c4f0c9");
 
     private readonly Font _font = Fonts.Sans;
     private readonly Font _mono = Fonts.Mono;
@@ -98,11 +100,36 @@ public partial class Hud : Node2D
             DrawString(_font, new Vector2(x + 16, 26), "暫停中", fontSize: 15, modulate: Bad);
         }
 
+        DrawFrequency(x + 96);
+
         DrawStats(size);
         DrawFeed(size);
         if (_help)
         {
             DrawHelp(size);
+        }
+    }
+
+    /// <summary>
+    /// 頻率：現在誰在講、有幾句指令排隊等著講。頻率一次只能一個人講，
+    /// 按了送出不會馬上講出去，看這裡知道為什麼還沒動。
+    /// </summary>
+    private void DrawFrequency(float x)
+    {
+        var on = World.OnFrequency;
+        string who = on is null ? "空" : on.Speaker == Speaker.Controller ? $"你 → {on.Callsign}" : on.Callsign;
+        Color color = on is null ? Dim : on.Speaker == Speaker.Controller ? ClearanceText.QueuedColor : PilotVoice;
+        DrawString(_font, new Vector2(x, 26), "頻率", fontSize: 15, modulate: Dim);
+        DrawString(_mono, new Vector2(x + 40, 26), who, fontSize: 15, modulate: color);
+
+        var waiting = World.WaitingToTransmit.Where(c => World.Aircraft.Any(a => a.Callsign == c && a.Pilot.HasQueued)).ToList();
+        if (waiting.Count > 0)
+        {
+            float wx = x + 40 + _mono.GetStringSize(who, HorizontalAlignment.Left, -1, 15).X + 20;
+            string count = $"排隊 {waiting.Count}";
+            DrawString(_font, new Vector2(wx, 26), count, fontSize: 15, modulate: ClearanceText.QueuedColor);
+            DrawString(_mono, new Vector2(wx + _font.GetStringSize(count, HorizontalAlignment.Left, -1, 15).X + 10, 26), string.Join(" ", waiting.Take(4)) + (waiting.Count > 4 ? " …" : ""),
+                fontSize: 15, modulate: ClearanceText.QueuedColor with { A = 0.75f });
         }
     }
 

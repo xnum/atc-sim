@@ -17,6 +17,9 @@ public static class ClearanceGrid
 /// <summary>一個指令欄位走到哪一步。</summary>
 public enum ClearancePhase
 {
+    /// <summary>管制員按了送出，頻率正忙，還沒講出去。飛行員還沒聽到。</summary>
+    Queued,
+
     /// <summary>管制員說了，飛行員還沒複誦。</summary>
     Sent,
 
@@ -63,9 +66,17 @@ public enum GroundClearance { LineUpAndWait, Takeoff, CancelTakeoff }
 
 public enum Speaker { Controller, Pilot }
 
-public sealed record RadioMessage(long Tick, string Callsign, Speaker Speaker, string Text);
+/// <summary>無線電上的一句話：從 Tick 開始講，講 DurationTicks 步，期間頻率被佔住。</summary>
+public sealed record RadioMessage(long Tick, string Callsign, Speaker Speaker, string Text, long DurationTicks = 0)
+{
+    public long EndTick => Tick + DurationTicks;
+}
 
-/// <summary>飛行員需要知道的外界資訊，由 World 提供。</summary>
+/// <summary>
+/// 飛行員需要知道的外界資訊，由 World 提供。
+/// FrequencyQuiet：現在沒人在講（複誦可以開口，頻率本來就留給它）。
+/// FrequencyFree：沒人在講、也沒人等著複誦（主動發話可以開口）。
+/// </summary>
 internal sealed record PilotEnvironment(
     PilotModel Model,
     Random Rng,
@@ -74,7 +85,9 @@ internal sealed record PilotEnvironment(
     Func<Runway, Aircraft, bool> RunwayOccupied,
     Func<Runway, Aircraft, bool> ThresholdOccupied,
     Action<RadioMessage> Radio,
-    Action<SimEvent> Event);
+    Action<SimEvent> Event,
+    Func<long, bool> FrequencyQuiet,
+    Func<long, bool> FrequencyFree);
 
 /// <summary>
 /// 一架飛機的飛行員：收到通話，延遲後複誦，再延遲後操作自動駕駛。
@@ -88,6 +101,8 @@ public sealed class Pilot
     private int _nextId = 1;
     private bool _gateChecked;
     private readonly HashSet<PilotRequest> _requested = new();
+    private readonly Queue<string> _announcements = new();
+    private Vec2? _queuedFixPos;
     private long? _holdingSinceTick;
     private long? _waitingSinceTick;
 
@@ -120,121 +135,174 @@ public sealed class Pilot
     /// <summary>飛行員最近一次開口的時間（步數），畫面用來做飛機脈衝。</summary>
     public long? LastTransmissionTick { get; private set; }
 
-    internal void Receive(Command command, long tick, PilotEnvironment env)
-    {
-        var model = env.Model;
-        var rng = env.Rng;
-        string callsign = _aircraft.Callsign;
-        int id = _nextId++;
-        var t = new PendingTransmission(id)
-        {
-            ReadbackTick = tick + DelayTicks(model.ReadbackDelayMinSec, model.ReadbackDelayMaxSec, rng),
-        };
-        t.ExecuteTick = t.ReadbackTick + DelayTicks(model.ExecutionDelayMinSec, model.ExecutionDelayMaxSec, rng);
-        t.SayAgain = rng.NextDouble() < model.SayAgainChance;
+    /// <summary>有指令排在頻率上，還沒講出去。</summary>
+    public bool HasQueued =>
+        Lateral?.Phase == ClearancePhase.Queued || Altitude?.Phase == ClearancePhase.Queued || Speed?.Phase == ClearancePhase.Queued
+        || Approach?.Phase == ClearancePhase.Queued || Landing?.Phase == ClearancePhase.Queued || Ground?.Phase == ClearancePhase.Queued;
 
-        LateralClearance? lateral = null;
-        double? altitude = null;
-        double? speed = null;
-        string? approach = null;
-        string? landing = null;
-        GroundClearance? ground = null;
+    /// <summary>管制員講完了，這架還沒複誦：頻率留給它。</summary>
+    internal bool AwaitingReadback => _pending.Any(t => !t.ReadBackDone);
+
+    /// <summary>
+    /// 管制員按了送出：欄位先排上頻率（畫面看得到），等頻率空出來由 <see cref="Transmit"/> 講出去。
+    /// 同一架排隊中的指令會合成一句講，後來的同一欄位取代先前的。
+    /// 跟飛機當下狀態有關的判斷（Unable、截獲後的航向）和亂數都留到真的講出去時才做。
+    /// </summary>
+    internal void Queue(Command command, long tick, PilotEnvironment env)
+    {
+        string callsign = _aircraft.Callsign;
         switch (command)
         {
             case Transmit c:
                 if (c.HeadingDeg is { } h)
                 {
-                    lateral = new HeadingClearance(Heading.Normalize(h), c.Turn);
+                    Lateral = Supersede(Lateral, new HeadingClearance(Heading.Normalize(h), c.Turn), tick);
                 }
 
-                altitude = c.AltitudeFt;
-                speed = c.SpeedKt;
+                if (c.AltitudeFt is { } alt)
+                {
+                    Altitude = Supersede(Altitude, alt, tick);
+                }
+
+                if (c.SpeedKt is { } spd)
+                {
+                    Speed = Supersede(Speed, spd, tick);
+                }
+
                 break;
             case ProceedDirect c:
-                lateral = new DirectClearance(c.Fix);
-                t.FixPos = env.FixPosition(c.Fix)
-                    ?? _aircraft.Route.FirstOrDefault(p => p.Name == c.Fix)?.Pos
-                    ?? throw new InvalidOperationException($"Unknown fix {c.Fix}");
+                _queuedFixPos = FixPosition(c.Fix, env);
+                Lateral = Supersede(Lateral, new DirectClearance(c.Fix), tick);
                 break;
             case HoldAt c:
-                t.FixPos = env.FixPosition(c.Fix)
-                    ?? _aircraft.Route.FirstOrDefault(p => p.Name == c.Fix)?.Pos
-                    ?? throw new InvalidOperationException($"Unknown fix {c.Fix}");
-                // 入航航道取現在飛向航點的方向，對齊 5°；已經在航點上就用目前航向。
-                double inbound = Vec2.Distance(_aircraft.Position, t.FixPos.Value) < 1
-                    ? _aircraft.HeadingDeg
-                    : _aircraft.Position.BearingTo(t.FixPos.Value);
-                lateral = new HoldClearance(c.Fix, Heading.Normalize(Math.Round(inbound / 5) * 5));
+                // 入航航道在講出去時才定（看那時飛機在哪），這裡先放現在的估計值給畫面看。
+                _queuedFixPos = FixPosition(c.Fix, env);
+                Lateral = Supersede(Lateral, new HoldClearance(c.Fix, HoldInbound(_queuedFixPos.Value)), tick);
                 break;
             case ResumeOwnNavigation:
-                lateral = new OwnNavigationClearance(_aircraft.ResumeFix?.Name
-                    ?? throw new InvalidOperationException($"{callsign} has no procedure to resume"));
+                Lateral = Supersede(Lateral, new OwnNavigationClearance(_aircraft.ResumeFix?.Name
+                    ?? throw new InvalidOperationException($"{callsign} has no procedure to resume")), tick);
                 break;
             case ClearedApproach c:
-                approach = c.Runway;
+                Approach = Supersede(Approach, c.Runway, tick);
                 break;
             case ClearedToLand c:
-                landing = c.Runway;
+                Landing = Supersede(Landing, c.Runway, tick);
                 break;
             case GoAround:
-                lateral = new GoAroundClearance(_aircraft.ApproachRunway?.Id ?? Approach?.Commanded ?? env.Runway(null)!.Id);
+                Lateral = Supersede(Lateral, new GoAroundClearance(_aircraft.ApproachRunway?.Id ?? Approach?.Commanded ?? env.Runway(null)!.Id), tick);
                 break;
             case LineUpAndWait:
-                ground = GroundClearance.LineUpAndWait;
+                Ground = Supersede(Ground, GroundClearance.LineUpAndWait, tick);
                 break;
             case ClearedForTakeoff:
-                ground = GroundClearance.Takeoff;
+                Ground = Supersede(Ground, GroundClearance.Takeoff, tick);
                 break;
             case CancelTakeoff:
-                ground = GroundClearance.CancelTakeoff;
+                Ground = Supersede(Ground, GroundClearance.CancelTakeoff, tick);
                 break;
         }
+    }
 
-        env.Radio(new RadioMessage(tick, callsign, Speaker.Controller,
-            Phraseology.Instruction(_aircraft, new(lateral, altitude, speed, approach, landing, ground))));
+    /// <summary>排隊的指令講不出去了（飛機已交接）：欄位退回上一個已確認的值。</summary>
+    internal void DropQueued()
+    {
+        Lateral = Unqueue(Lateral);
+        Altitude = Unqueue(Altitude);
+        Speed = Unqueue(Speed);
+        Approach = Unqueue(Approach);
+        Landing = Unqueue(Landing);
+        Ground = Unqueue(Ground);
+    }
 
-        if (lateral is not null)
+    private static Clearance<T>? Unqueue<T>(Clearance<T>? c)
+        where T : notnull =>
+        c is { Phase: ClearancePhase.Queued } ? c.Previous : c;
+
+    private Vec2 FixPosition(string fix, PilotEnvironment env) =>
+        env.FixPosition(fix)
+        ?? _aircraft.Route.FirstOrDefault(p => p.Name == fix)?.Pos
+        ?? throw new InvalidOperationException($"Unknown fix {fix}");
+
+    /// <summary>入航航道取現在飛向航點的方向，對齊 5°；已經在航點上就用目前航向。</summary>
+    private double HoldInbound(Vec2 fixPos)
+    {
+        double inbound = Vec2.Distance(_aircraft.Position, fixPos) < 1
+            ? _aircraft.HeadingDeg
+            : _aircraft.Position.BearingTo(fixPos);
+        return Heading.Normalize(Math.Round(inbound / 5) * 5);
+    }
+
+    /// <summary>
+    /// 管制員把這架排隊中的指令講出去（一句）。講完後等飛行員反應，再複誦；頻率在複誦前都留給它。
+    /// 亂數在這裡抽，由 World 依講出去的順序呼叫，所以同樣的種子加同樣的指令得到同樣的結果。
+    /// </summary>
+    internal void Transmit(long tick, PilotEnvironment env)
+    {
+        var model = env.Model;
+        var rng = env.Rng;
+        int id = _nextId++;
+        var t = new PendingTransmission(id)
         {
-            Lateral = Supersede(Lateral, lateral, tick, id);
-            t.Lateral = lateral;
+            ReadbackDelayTicks = DelayTicks(model.ReadbackDelayMinSec, model.ReadbackDelayMaxSec, rng),
+            ExecutionDelayTicks = DelayTicks(model.ExecutionDelayMinSec, model.ExecutionDelayMaxSec, rng),
+            SayAgain = rng.NextDouble() < model.SayAgainChance,
+        };
+
+        if (Lateral is { Phase: ClearancePhase.Queued } lat)
+        {
+            if (lat.Commanded is HoldClearance hold)
+            {
+                lat = lat with { Commanded = hold with { InboundDeg = HoldInbound(_queuedFixPos!.Value) } };
+                lat = lat with { ReadBack = lat.Commanded };
+            }
+
+            Lateral = Speak(lat, tick, id);
+            t.Lateral = lat.Commanded;
+            t.FixPos = lat.Commanded is DirectClearance or HoldClearance ? _queuedFixPos : null;
         }
 
-        if (altitude is { } alt)
+        if (Altitude is { Phase: ClearancePhase.Queued } alt)
         {
-            Altitude = Supersede(Altitude, alt, tick, id);
-            t.Altitude = alt;
+            Altitude = Speak(alt, tick, id);
+            t.Altitude = alt.Commanded;
             // 已在下滑道上，高度由下滑道決定：飛行員不會為了一個高度指令離開進場。要中斷就叫它重飛。
             t.AltitudeUnable = _aircraft.GlideslopeCaptured;
         }
 
         t.LocalizerCapturedWhenSaid = _aircraft.LocalizerCaptured;
 
-        if (speed is { } spd)
+        if (Speed is { Phase: ClearancePhase.Queued } spd)
         {
-            Speed = Supersede(Speed, spd, tick, id);
-            t.Speed = spd;
-            double lowestAltitude = Math.Min(_aircraft.AltitudeFt, altitude ?? _aircraft.AltitudeFt);
-            t.SpeedUnable = spd < _aircraft.Type.MinSpeedKt || spd > _aircraft.Type.MaxSpeedKt
-                || (spd > Aircraft.SpeedLimitBelow10000Kt && lowestAltitude < 10000);
+            Speed = Speak(spd, tick, id);
+            t.Speed = spd.Commanded;
+            double lowestAltitude = Math.Min(_aircraft.AltitudeFt, t.Altitude ?? _aircraft.AltitudeFt);
+            t.SpeedUnable = spd.Commanded < _aircraft.Type.MinSpeedKt || spd.Commanded > _aircraft.Type.MaxSpeedKt
+                || (spd.Commanded > Aircraft.SpeedLimitBelow10000Kt && lowestAltitude < 10000);
         }
 
-        if (approach is not null)
+        if (Approach is { Phase: ClearancePhase.Queued } app)
         {
-            Approach = Supersede(Approach, approach, tick, id);
-            t.Approach = approach;
+            Approach = Speak(app, tick, id);
+            t.Approach = app.Commanded;
         }
 
-        if (landing is not null)
+        if (Landing is { Phase: ClearancePhase.Queued } land)
         {
-            Landing = Supersede(Landing, landing, tick, id);
-            t.Landing = landing;
+            Landing = Speak(land, tick, id);
+            t.Landing = land.Commanded;
         }
 
-        if (ground is { } g)
+        if (Ground is { Phase: ClearancePhase.Queued } gnd)
         {
-            Ground = Supersede(Ground, g, tick, id);
-            t.Ground = g;
+            Ground = Speak(gnd, tick, id);
+            t.Ground = gnd.Commanded;
         }
+
+        string text = Phraseology.Instruction(_aircraft, new(t.Lateral, t.Altitude, t.Speed, t.Approach, t.Landing, t.Ground));
+        var message = new RadioMessage(tick, _aircraft.Callsign, Speaker.Controller, text, model.SpeechTicks(text));
+        env.Radio(message);
+        t.ReadbackTick = message.EndTick + t.ReadbackDelayTicks;
 
         if (!t.SayAgain && rng.NextDouble() < model.ReadbackErrorChance)
         {
@@ -244,15 +312,21 @@ public sealed class Pilot
         _pending.Add(t);
     }
 
+    private static Clearance<T> Speak<T>(Clearance<T> c, long tick, int id)
+        where T : notnull =>
+        c with { Phase = ClearancePhase.Sent, PhaseTick = tick, TransmissionId = id };
+
     /// <summary>處理到期的複誦與執行，再看進場狀況決定要不要自己重飛。在指令套用之後、飛機移動之前呼叫。</summary>
     internal void Step(long tick, PilotEnvironment env)
     {
         foreach (var t in _pending.ToList())
         {
-            if (!t.ReadBackDone && t.ReadbackTick <= tick)
+            // 頻率留給它複誦；萬一有人還在講（自己的通報），講完再回。
+            if (!t.ReadBackDone && t.ReadbackTick <= tick && env.FrequencyQuiet(tick))
             {
                 t.ReadBackDone = true;
-                ReadBack(t, tick, env.Radio);
+                t.ExecuteTick = tick + t.ExecutionDelayTicks;
+                ReadBack(t, tick, env);
             }
 
             if (t.ReadBackDone && t.ExecuteTick <= tick)
@@ -263,7 +337,29 @@ public sealed class Pilot
         }
 
         MonitorApproach(tick, env);
-        MakeRequests(tick, env);
+        SayAnnouncements(tick, env);
+        if (env.FrequencyFree(tick))
+        {
+            MakeRequests(tick, env);
+        }
+    }
+
+    /// <summary>
+    /// 飛行員自己的通報（重飛、看到跑道上有飛機不進去）：動作已經做了，話要等頻率空出來才講。
+    /// 比管制員排隊的指令先講（World 在管制員開口前先呼叫一次）。
+    /// </summary>
+    internal void SayAnnouncements(long tick, PilotEnvironment env)
+    {
+        while (_announcements.Count > 0 && env.FrequencyFree(tick))
+        {
+            Say(env, tick, _announcements.Dequeue());
+        }
+    }
+
+    private void Announce(PilotEnvironment env, long tick, string text)
+    {
+        _announcements.Enqueue(text);
+        SayAnnouncements(tick, env);
     }
 
     /// <summary>
@@ -273,7 +369,7 @@ public sealed class Pilot
     private void MakeRequests(long tick, PilotEnvironment env)
     {
         var a = _aircraft;
-        if (a.HandedOff || _pending.Count > 0 || LastTransmissionTick == tick)
+        if (a.HandedOff || _pending.Count > 0 || _announcements.Count > 0 || LastTransmissionTick == tick)
         {
             return;
         }
@@ -289,11 +385,11 @@ public sealed class Pilot
             _waitingSinceTick ??= tick;
             if (Once(PilotRequest.ReadyForDeparture))
             {
-                Say(env.Radio, tick, Phraseology.ReadyForDeparture(a, dep.Id));
+                Say(env, tick, Phraseology.ReadyForDeparture(a, dep.Id));
             }
             else if ((tick - _waitingSinceTick.Value) * World.TickSeconds >= StillWaitingSec && Once(PilotRequest.StillWaiting))
             {
-                Say(env.Radio, tick, Phraseology.StillReadyForDeparture(a, dep.Id));
+                Say(env, tick, Phraseology.StillReadyForDeparture(a, dep.Id));
             }
 
             return;
@@ -309,7 +405,7 @@ public sealed class Pilot
             _holdingSinceTick ??= tick;
             if ((tick - _holdingSinceTick.Value) * World.TickSeconds >= HoldTooLongSec && Once(PilotRequest.HoldTooLong))
             {
-                Say(env.Radio, tick, Phraseology.HowLongToHold(a));
+                Say(env, tick, Phraseology.HowLongToHold(a));
             }
 
             return;
@@ -322,7 +418,7 @@ public sealed class Pilot
         if (a.ApproachRunway is null && a.NextFix is { } next && a.Route.Count > 0 && next == a.Route[^1]
             && Vec2.Distance(a.Position, next.Pos) <= FurtherInstructionsNm && Once(PilotRequest.FurtherInstructions))
         {
-            Say(env.Radio, tick, Phraseology.RequestFurtherInstructions(a, next.Name));
+            Say(env, tick, Phraseology.RequestFurtherInstructions(a, next.Name));
             return;
         }
 
@@ -339,7 +435,7 @@ public sealed class Pilot
             // 截獲時報一聲，管制員不用盯著標籤猜它到底接上了沒。
             if (Once(PilotRequest.Established))
             {
-                Say(env.Radio, tick, Phraseology.EstablishedLocalizer(a, rwy.Id));
+                Say(env, tick, Phraseology.EstablishedLocalizer(a, rwy.Id));
                 return;
             }
 
@@ -348,7 +444,7 @@ public sealed class Pilot
                 && Landing is not { Phase: ClearancePhase.Sent or ClearancePhase.ReadBack or ClearancePhase.Executing }
                 && Once(PilotRequest.LandingClearance))
             {
-                Say(env.Radio, tick, Phraseology.RequestLandingClearance(a, Math.Ceiling(along)));
+                Say(env, tick, Phraseology.RequestLandingClearance(a, Math.Ceiling(along)));
             }
 
             if (a.GlideslopeCaptured)
@@ -363,7 +459,7 @@ public sealed class Pilot
             double crossAhead = Ils.CrossTrackNm(rwy, a.Position.Move(a.HeadingDeg, 0.3));
             if (Math.Sign(crossAhead) != Math.Sign(cross) && Math.Abs(cross) <= 0.3 && Once(PilotRequest.ThroughLocalizer))
             {
-                Say(env.Radio, tick, Phraseology.ThroughTheLocalizer(a, hdg));
+                Say(env, tick, Phraseology.ThroughTheLocalizer(a, hdg));
                 return;
             }
         }
@@ -374,7 +470,7 @@ public sealed class Pilot
             && a.ClearedAltitudeFt >= a.AltitudeFt - 100
             && Once(PilotRequest.Lower))
         {
-            Say(env.Radio, tick, Phraseology.RequestLower(a));
+            Say(env, tick, Phraseology.RequestLower(a));
         }
     }
 
@@ -458,25 +554,30 @@ public sealed class Pilot
         _aircraft.GoAround(rwy);
         ResetApproachRequests();
         ShowMissedApproach(rwy, tick, _nextId++);
-        Say(env.Radio, tick, $"Going around, {reason}, {_aircraft.SpokenCallsign}");
+        Announce(env, tick, $"Going around, {reason}, {_aircraft.SpokenCallsign}");
         env.Event(new SimEvent(tick, SimEventKind.GoAround, _aircraft.Callsign, Detail: reason));
     }
 
     /// <summary>重飛後欄位顯示飛行員實際在飛的值：跑道航向、重飛高度、重飛速度。</summary>
     private void ShowMissedApproach(Runway rwy, long tick, int id)
     {
-        Lateral = Confirmed<LateralClearance>(new HeadingClearance(rwy.CourseDeg, null), tick, id);
-        Altitude = Confirmed(_aircraft.AssignedAltitudeFt!.Value, tick, id);
-        Speed = Confirmed(_aircraft.AssignedSpeedKt!.Value, tick, id);
-        Approach = null;
-        Landing = null;
+        // 排隊還沒講出去的指令留著，頻率空出來照樣講（例如重飛後要給的航向）。
+        Lateral = KeepQueued(Lateral, Confirmed<LateralClearance>(new HeadingClearance(rwy.CourseDeg, null), tick, id));
+        Altitude = KeepQueued(Altitude, Confirmed(_aircraft.AssignedAltitudeFt!.Value, tick, id));
+        Speed = KeepQueued(Speed, Confirmed(_aircraft.AssignedSpeedKt!.Value, tick, id));
+        Approach = Approach is { Phase: ClearancePhase.Queued } ? Approach with { Previous = null } : null;
+        Landing = Landing is { Phase: ClearancePhase.Queued } ? Landing with { Previous = null } : null;
     }
+
+    private static Clearance<T> KeepQueued<T>(Clearance<T>? current, Clearance<T> shown)
+        where T : notnull =>
+        current is { Phase: ClearancePhase.Queued } ? current with { Previous = shown } : shown;
 
     private static Clearance<T> Confirmed<T>(T value, long tick, int id)
         where T : notnull =>
         new(value, value, ClearancePhase.Executing, tick, null) { TransmissionId = id };
 
-    private void ReadBack(PendingTransmission t, long tick, Action<RadioMessage> radio)
+    private void ReadBack(PendingTransmission t, long tick, PilotEnvironment env)
     {
         bool ownsLateral = Lateral?.TransmissionId == t.Id;
         bool ownsAltitude = Altitude?.TransmissionId == t.Id;
@@ -497,7 +598,7 @@ public sealed class Pilot
             if (ownsApproach) Approach = Approach! with { Phase = ClearancePhase.SayAgain, PhaseTick = tick };
             if (ownsLanding) Landing = Landing! with { Phase = ClearancePhase.SayAgain, PhaseTick = tick };
             if (ownsGround) Ground = Ground! with { Phase = ClearancePhase.SayAgain, PhaseTick = tick };
-            Say(radio, tick, Phraseology.SayAgain(_aircraft));
+            Say(env, tick, Phraseology.SayAgain(_aircraft));
             return;
         }
 
@@ -532,7 +633,7 @@ public sealed class Pilot
             Ground = Ground! with { Phase = cannotStop ? ClearancePhase.Unable : ClearancePhase.ReadBack, PhaseTick = tick };
         }
 
-        Say(radio, tick, cannotStop
+        Say(env, tick, cannotStop
             ? $"Unable to stop, continuing takeoff, {_aircraft.SpokenCallsign}"
             : Phraseology.Readback(_aircraft,
                 new(lateral, altitude, speed, ownsApproach ? t.Approach : null, ownsLanding ? t.Landing : null, ownsGround ? t.Ground : null),
@@ -558,7 +659,7 @@ public sealed class Pilot
                 && env.ThresholdOccupied(dep, _aircraft))
             {
                 Ground = gnd with { Phase = ClearancePhase.Unable, PhaseTick = tick };
-                Say(env.Radio, tick, $"Unable, traffic lined up on the runway, {_aircraft.SpokenCallsign}");
+                Announce(env, tick, $"Unable, traffic lined up on the runway, {_aircraft.SpokenCallsign}");
                 return;
             }
 
@@ -707,21 +808,18 @@ public sealed class Pilot
         }
     }
 
-    private void Say(Action<RadioMessage> radio, long tick, string text)
+    private void Say(PilotEnvironment env, long tick, string text)
     {
         LastTransmissionTick = tick;
-        radio(new RadioMessage(tick, _aircraft.Callsign, Speaker.Pilot, text));
+        env.Radio(new RadioMessage(tick, _aircraft.Callsign, Speaker.Pilot, text, env.Model.SpeechTicks(text)));
     }
 
-    private static Clearance<T> Supersede<T>(Clearance<T>? old, T value, long tick, int id)
+    private static Clearance<T> Supersede<T>(Clearance<T>? old, T value, long tick)
         where T : notnull
     {
-        // 退回時要顯示的是「上一個已確認的指令」，不是另一個還沒複誦的。
+        // 退回時要顯示的是「上一個已確認的指令」，不是另一個還沒複誦或還在排隊的。
         var confirmed = old is { Phase: ClearancePhase.ReadBack or ClearancePhase.Executing } ? old : old?.Previous;
-        return new Clearance<T>(value, value, ClearancePhase.Sent, tick, confirmed is null ? null : confirmed with { Previous = null })
-        {
-            TransmissionId = id,
-        };
+        return new Clearance<T>(value, value, ClearancePhase.Queued, tick, confirmed is null ? null : confirmed with { Previous = null });
     }
 
     private static long DelayTicks(double minSec, double maxSec, Random rng) =>
@@ -730,7 +828,13 @@ public sealed class Pilot
     private sealed class PendingTransmission(int id)
     {
         public int Id { get; } = id;
+        public long ReadbackDelayTicks { get; init; }
+        public long ExecutionDelayTicks { get; init; }
+
+        /// <summary>管制員講完再過反應時間。</summary>
         public long ReadbackTick { get; set; }
+
+        /// <summary>真的開口複誦之後再過反應時間（邊複誦邊動手）。</summary>
         public long ExecuteTick { get; set; }
         public bool ReadBackDone { get; set; }
         public bool SayAgain { get; set; }

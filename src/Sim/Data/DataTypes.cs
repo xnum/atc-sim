@@ -36,10 +36,15 @@ public sealed record PilotModel(
     double ExecutionDelayMinSec,
     double ExecutionDelayMaxSec,
     double ReadbackErrorChance,
-    double SayAgainChance)
+    double SayAgainChance,
+    double SpeechWordsPerSec = 0)
 {
-    /// <summary>立即複誦、立即執行、永遠正確。</summary>
+    /// <summary>立即複誦、立即執行、永遠正確，講話不佔時間。</summary>
     public static readonly PilotModel Instant = new(0, 0, 0, 0, 0, 0);
+
+    /// <summary>一句話講多久（步數）。SpeechWordsPerSec 為 0 表示講話不佔時間。</summary>
+    internal long SpeechTicks(string text) => SpeechWordsPerSec <= 0 ? 0
+        : (long)Math.Ceiling(Phraseology.SpokenWords(text) / SpeechWordsPerSec / World.TickSeconds);
 }
 
 /// <summary>跑道。MissedApproachAltFt 是重飛後爬升到的高度。</summary>
