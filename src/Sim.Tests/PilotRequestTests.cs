@@ -47,6 +47,30 @@ public class PilotRequestTests
     }
 
     [Fact]
+    public void The_pilot_reports_established_when_the_localizer_is_captured_and_not_before()
+    {
+        // 從右側 30° 切入：許可 ILS 後還要飛一段才截獲，報告不能在許可時就講（那是在騙管制員）。
+        var (world, aircraft) = Setup(OnApproach(14, rightNm: 3), Rwy.CourseDeg - 30, 3000, 180);
+        world.Issue(new ClearedApproach(aircraft.Callsign, "05"));
+        long? capturedTick = null;
+        while (world.TimeSeconds < 400)
+        {
+            world.Advance(World.TickSeconds);
+            if (aircraft.LocalizerCaptured && capturedTick is null)
+            {
+                capturedTick = world.Tick;
+                Assert.Empty(Said(world, "established"));
+            }
+        }
+
+        Assert.NotNull(capturedTick);
+        var report = Assert.Single(Said(world, "established"));
+        Assert.Equal("KTR1, established localizer runway 05", report.Text);
+        double lateSec = (report.Tick - capturedTick.Value) * World.TickSeconds;
+        Assert.True(lateSec <= 2, $"reported {lateSec:F1}s after capture");
+    }
+
+    [Fact]
     public void With_landing_clearance_the_pilot_does_not_ask()
     {
         var (world, aircraft) = Setup(OnApproach(10), Rwy.CourseDeg, 3000, 160);

@@ -13,6 +13,14 @@ public static class ClearanceText
 {
     private static readonly Color UnableColor = new("ff5a5a");
 
+    /// <summary>已截獲 localizer（對準延長線），進度條色條也用這個顏色。</summary>
+    public static readonly Color LocalizerColor = new("f0c060");
+
+    /// <summary>已截獲下滑道（完全建立），進度條色條也用這個顏色。</summary>
+    public static readonly Color GlideslopeColor = new("8fe39a");
+
+    private static readonly Color ChipText = new(0.04f, 0.08f, 0.12f);
+
     public static float Draw(CanvasItem canvas, Font font, int fontSize, Vector2 at, string text, Color color, bool pending = false)
     {
         if (pending)
@@ -29,6 +37,33 @@ public static class ClearanceText
         }
 
         return font.GetStringSize(text, HorizontalAlignment.Left, -1, fontSize).X;
+    }
+
+    /// <summary>
+    /// ILS 欄位：複誦動畫照舊；複誦完之後依截獲階段換樣子，一眼看得出飛機吃到了沒——
+    /// 淡色 ILS05 = 等截獲；金色 LOC05 = 對準延長線；綠底 ILS05 = 上了下滑道。
+    /// 標籤本身是淡綠色，所以最後一段用反白小塊，不用綠字。
+    /// </summary>
+    public static float DrawApproach(CanvasItem canvas, Font font, int fontSize, double nowSeconds, Vector2 at, Clearance<string> c, Aircraft aircraft, Color color)
+    {
+        bool settled = c.Phase is ClearancePhase.ReadBack or ClearancePhase.Executing && nowSeconds - c.PhaseTick * World.TickSeconds >= 1;
+        if (!settled)
+        {
+            return Draw(canvas, font, fontSize, nowSeconds, at, c, rwy => $"ILS{rwy}", color);
+        }
+
+        if (aircraft.GlideslopeCaptured)
+        {
+            string text = $"ILS{c.ReadBack}";
+            float width = font.GetStringSize(text, HorizontalAlignment.Left, -1, fontSize).X;
+            canvas.DrawRect(new Rect2(at.X - 2, at.Y - fontSize * 0.9f - 2, width + 4, fontSize * 0.9f + 5), GlideslopeColor);
+            canvas.DrawString(font, at, text, fontSize: fontSize, modulate: ChipText);
+            return width;
+        }
+
+        return aircraft.LocalizerCaptured
+            ? Draw(canvas, font, fontSize, at, $"LOC{c.ReadBack}", LocalizerColor)
+            : Draw(canvas, font, fontSize, at, $"ILS{c.ReadBack}", color with { A = color.A * 0.55f });
     }
 
     /// <summary>畫出欄位目前該顯示的樣子，回傳寬度；沒有東西可顯示回傳 0。</summary>

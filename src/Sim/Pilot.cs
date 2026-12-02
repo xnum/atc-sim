@@ -92,7 +92,7 @@ public sealed class Pilot
     private long? _waitingSinceTick;
 
     /// <summary>飛行員主動發話的狀況。每種狀況講過一次就不再講，直到狀況重來（重飛、新的進場許可、離開等待航線）。</summary>
-    private enum PilotRequest { ReadyForDeparture, StillWaiting, FurtherInstructions, Lower, ThroughLocalizer, LandingClearance, HoldTooLong }
+    private enum PilotRequest { ReadyForDeparture, StillWaiting, FurtherInstructions, Lower, ThroughLocalizer, Established, LandingClearance, HoldTooLong }
 
     // 主動發話的門檻（暫定）。
     private const double StillWaitingSec = 240;
@@ -334,9 +334,16 @@ public sealed class Pilot
         double along = Ils.AlongTrackNm(rwy, a.Position);
         double cross = Ils.CrossTrackNm(rwy, a.Position);
 
-        // 對準了、快到了，還沒有落地許可。
         if (a.LocalizerCaptured)
         {
+            // 截獲時報一聲，管制員不用盯著標籤猜它到底接上了沒。
+            if (Once(PilotRequest.Established))
+            {
+                Say(env.Radio, tick, Phraseology.EstablishedLocalizer(a, rwy.Id));
+                return;
+            }
+
+            // 對準了、快到了，還沒有落地許可。
             if (along <= LandingClearanceRequestNm && along > Ils.DecisionDistanceNm
                 && Landing is not { Phase: ClearancePhase.Sent or ClearancePhase.ReadBack or ClearancePhase.Executing }
                 && Once(PilotRequest.LandingClearance))
@@ -379,6 +386,7 @@ public sealed class Pilot
     {
         _requested.Remove(PilotRequest.Lower);
         _requested.Remove(PilotRequest.ThroughLocalizer);
+        _requested.Remove(PilotRequest.Established);
         _requested.Remove(PilotRequest.LandingClearance);
     }
 

@@ -514,7 +514,11 @@ public partial class RadarScope : Node2D
 
         Field(pilot?.Lateral, LateralText);
         Field(pilot?.Speed, v => $"S{v:0}");
-        Field(pilot?.Approach, rwy => $"ILS{rwy}");
+        if (pilot?.Approach is { } app && ClearanceText.DrawApproach(this, _font, FontSize, World.TimeSeconds, line4, app, aircraft!, _labelColor) is var aw and > 0)
+        {
+            line4.X += aw + 8;
+        }
+
         Field(pilot?.Landing, _ => "LAND");
 
         // 飛行員開口：目標脈衝。

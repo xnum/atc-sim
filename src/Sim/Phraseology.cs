@@ -176,6 +176,9 @@ internal static class Phraseology
     public static string ThroughTheLocalizer(Aircraft aircraft, double headingDeg) =>
         $"{aircraft.SpokenCallsign}, through the localizer on heading {Hdg(headingDeg)}, request approach clearance";
 
+    public static string EstablishedLocalizer(Aircraft aircraft, string runwayId) =>
+        $"{aircraft.SpokenCallsign}, established localizer runway {runwayId}";
+
     public static string RequestLandingClearance(Aircraft aircraft, double finalNm) =>
         $"{aircraft.SpokenCallsign}, {finalNm.ToString("0", CultureInfo.InvariantCulture)} miles final, request landing clearance";
 

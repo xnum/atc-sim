@@ -27,8 +27,6 @@ public partial class ArrivalBay : Node2D
     private static readonly Color HoverBg = new(0.1f, 0.18f, 0.27f, 0.95f);
     private static readonly Color Highlight = new("8fd0ff");
     private static readonly Color Unestablished = new("6f86a0");
-    private static readonly Color Established = new("f0c060");
-    private static readonly Color Cleared = new("8fe39a");
 
     private readonly Font _sans = Fonts.Sans;
     private readonly Font _mono = Fonts.Mono;
@@ -182,8 +180,10 @@ public partial class ArrivalBay : Node2D
             DrawRect(rect, Highlight, filled: false, width: 1.5f);
         }
 
-        // 左邊色條：灰 = 還沒對準，金 = 已對準 localizer、還沒許可落地，綠 = 已許可落地。
-        Color status = a.LandingCleared ? Cleared : a.LocalizerCaptured ? Established : Unestablished;
+        // 左邊色條只表示對準到哪一步：灰 = 還沒截獲，金 = 對準 localizer，綠 = 上了下滑道。
+        // 落地許可看第二行的 LAND，不搶色條：先給落地許可的飛機一樣看得出還沒對準。
+        Color status = a.GlideslopeCaptured ? ClearanceText.GlideslopeColor
+            : a.LocalizerCaptured ? ClearanceText.LocalizerColor : Unestablished;
         DrawRect(new Rect2(rect.Position, new Vector2(5, rect.Size.Y)), status);
 
         float x = rect.Position.X + 14;
@@ -208,7 +208,11 @@ public partial class ArrivalBay : Node2D
 
         Field(pilot.Lateral, RadarScope.LateralText);
         Field(pilot.Speed, v => $"S{v:0}");
-        Field(pilot.Approach, rwy => $"ILS{rwy}");
+        if (pilot.Approach is { } app && ClearanceText.DrawApproach(this, _mono, 13, World.TimeSeconds, new Vector2(fx, line2), app, a, Text) is var aw and > 0)
+        {
+            fx += aw + 8;
+        }
+
         Field(pilot.Landing, _ => "LAND");
     }
 
