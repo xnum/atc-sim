@@ -102,10 +102,12 @@ public static class SpecialCommands
                 }
             }
 
-            // 前面的到場機：已許可進場（含剛說、還沒執行的）就算，免得它進場許可還在頻率上排隊時被漏掉。
+            // 前面的到場機：已許可進場（含剛說、還沒執行的，免得它進場許可還在頻率上排隊時被漏掉），
+            // 而且真的在五邊上（已對準，或在截獲範圍內）。三邊、四邊上預位的，或許可了卻飛過跑道的不算。
             bool onApproach = o.ApproachRunway?.Id == rwy.Id
                 || o.Pilot.Approach is { Commanded: var app, Phase: not (ClearancePhase.Unable or ClearancePhase.SayAgain) } && app == rwy.Id;
-            if (o.Phase == FlightPhase.Airborne && onApproach && Ils.AlongTrackNm(rwy, o.Position) < along)
+            bool onFinal = o.LocalizerCaptured || Ils.InCaptureSector(rwy, o.Position);
+            if (o.Phase == FlightPhase.Airborne && onApproach && onFinal && Ils.AlongTrackNm(rwy, o.Position) < along)
             {
                 return $"{o.Callsign} 在前面還沒落地";
             }

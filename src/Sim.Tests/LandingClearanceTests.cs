@@ -78,6 +78,26 @@ public class LandingClearanceTests(ITestOutputHelper output)
         Assert.Null(first.ApproachRunway);
         Assert.False(CanClear(world, second));
         Assert.Equal("KTR1 在前面還沒落地", SpecialCommands.LandingBlocker(world, second));
+        Assert.True(CanClear(world, first), "the one behind never blocks the one ahead");
+    }
+
+    [Theory]
+    [InlineData(5, 3.5, -90)] // 四邊上、已許可 ILS 還沒截獲：離跑道頭沿延長線比較近，但還沒進五邊
+    [InlineData(-3, 0, 0)]    // 許可了 ILS 卻沒截獲、飛過跑道（例如太高）：沿延長線的距離是負的
+    public void An_approach_cleared_aircraft_not_yet_in_the_landing_sequence_does_not_block_the_one_on_final(
+        double alongNm, double rightNm, double headingFromCourse)
+    {
+        var world = new World(Airport, Pilot, seed: 1);
+        var established = OnFinal(world, "KTR2", 8);
+        var pos = Rwy.Threshold.Move(Rwy.CourseDeg + 180, alongNm).Move(Rwy.CourseDeg + 90, rightNm);
+        var other = new Aircraft("KTR1", B738, pos, Heading.Normalize(Rwy.CourseDeg + headingFromCourse), 4000, 180);
+        world.Add(other);
+        world.Issue(new ClearedApproach("KTR1", Rwy.Id));
+        world.Advance(20);
+
+        Assert.False(other.LocalizerCaptured);
+        Assert.True(established.LocalizerCaptured);
+        Assert.Null(SpecialCommands.LandingBlocker(world, established));
     }
 
     [Fact]
@@ -146,29 +166,30 @@ public class LandingClearanceTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void Three_miles_behind_a_landing_jet_number_two_can_still_be_cleared_before_the_decision_point()
+    public void At_the_tightest_legal_spacing_the_player_still_has_ten_seconds_to_give_the_landing_clearance()
     {
-        // 規則要玩得下去：最小的雷達間隔 3 海浬，前機落地滑出後，後機還來得及拿到落地許可（含講話與複誦的時間）。
+        // 規則要玩得下去：兩架 B738 在五邊上一路保持 3 海浬以上（10 海浬處相隔 3.5，前機先減速會壓縮到約 3.0），
+        // 前機滑出跑道後，玩家晚 10 秒（反應時間、頻率排隊）才許可落地，後機仍來得及在決斷點前複誦完。
         // 滑出跑道變慢、或「前面有到場機」把已落地的也算進去，這裡就會變成重飛。
         var world = new World(Airport, Pilot, seed: 1);
-        OnFinal(world, "KTR1", 7);
+        OnFinal(world, "KTR1", 6.5);
         var second = OnFinal(world, "KTR2", 10);
         world.Issue(new ClearedToLand("KTR1", Rwy.Id));
 
-        double? clearedAtNm = null;
+        double? clearableAt = null;
         while (world.TimeSeconds < 400 && world.Aircraft.Contains(second))
         {
-            if (clearedAtNm is null && CanClear(world, second))
+            clearableAt ??= CanClear(world, second) ? world.TimeSeconds : null;
+            if (clearableAt is { } t && world.TimeSeconds - t >= 10 && second.Pilot.Landing is null)
             {
-                clearedAtNm = Ils.AlongTrackNm(Rwy, second.Position);
+                output.WriteLine($"KTR2 cleared at {Ils.AlongTrackNm(Rwy, second.Position):F2}nm");
                 world.Issue(new ClearedToLand("KTR2", Rwy.Id));
             }
 
             world.Advance(World.TickSeconds);
         }
 
-        output.WriteLine($"KTR2 cleared at {clearedAtNm:F2}nm");
-        Assert.NotNull(clearedAtNm);
+        Assert.DoesNotContain(world.Events, e => e.Kind == SimEventKind.LossOfSeparation); // 間隔本身合法
         Assert.Equal(2, world.Events.Count(e => e.Kind == SimEventKind.Landed));
         Assert.DoesNotContain(world.Events, e => e.Kind == SimEventKind.GoAround);
     }

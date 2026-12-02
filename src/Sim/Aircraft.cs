@@ -483,9 +483,8 @@ public sealed class Aircraft
         double along = Ils.AlongTrackNm(rwy, Position);
         if (!LocalizerCaptured)
         {
-            bool inFront = along > 1 && along < Ils.MaxCaptureRangeNm;
             bool inbound = Math.Abs(Heading.ShortestDelta(HeadingDeg, rwy.CourseDeg)) <= 110; // 90° 切入也要能截獲
-            if (inFront && inbound && Math.Abs(Ils.LocalizerDeviationDeg(rwy, Position)) <= Ils.LocalizerHalfWidthDeg)
+            if (inbound && Ils.InCaptureSector(rwy, Position))
             {
                 LocalizerCaptured = true;
                 AssignedHeadingDeg = null;

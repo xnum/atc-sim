@@ -49,6 +49,13 @@ public static class Ils
     public static double LocalizerDeviationDeg(Runway rwy, Vec2 p) =>
         Math.Atan2(CrossTrackNm(rwy, p), AlongTrackNm(rwy, p) + rwy.LengthNm) * 180.0 / Math.PI;
 
+    /// <summary>在 localizer 截獲範圍內（跑道頭前 1–25 海浬、偏離角在半寬之內）。航向另外判斷。</summary>
+    public static bool InCaptureSector(Runway rwy, Vec2 p)
+    {
+        double along = AlongTrackNm(rwy, p);
+        return along > 1 && along < MaxCaptureRangeNm && Math.Abs(LocalizerDeviationDeg(rwy, p)) <= LocalizerHalfWidthDeg;
+    }
+
     /// <summary>下滑道在這個距離的高度。</summary>
     public static double GlidepathFt(Runway rwy, double alongTrackNm) =>
         rwy.ElevationFt + ThresholdCrossingFt + alongTrackNm * GlideslopeFtPerNm;
