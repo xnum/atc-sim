@@ -24,6 +24,7 @@ public sealed class World
 
     private readonly List<Aircraft> _aircraft = new();
     private readonly Queue<Command> _pending = new();
+    private readonly List<IssuedCommand> _issued = new();
     private readonly Queue<ScheduledSpawn> _spawns;
     private readonly List<RadioMessage> _radio = new();
     private readonly List<SimEvent> _events = new();
@@ -62,6 +63,12 @@ public sealed class World
 
     /// <summary>發生過的事件（落地、重飛、失隔……），依時間排列。</summary>
     public IReadOnlyList<SimEvent> Events => _events;
+
+    /// <summary>
+    /// 玩家下過的每一個指令，在下指令的當下記錄（不是生效時）。暫停時下的指令也看得到，
+    /// 教學靠它判斷玩家做了什麼，不必等模擬推進。
+    /// </summary>
+    public IReadOnlyList<IssuedCommand> Issued => _issued;
 
     public SeparationMonitor Separation { get; } = new();
 
@@ -126,7 +133,11 @@ public sealed class World
 
     public void Add(Aircraft aircraft) => _aircraft.Add(aircraft);
 
-    public void Issue(Command command) => _pending.Enqueue(command);
+    public void Issue(Command command)
+    {
+        _issued.Add(new IssuedCommand(Tick, command));
+        _pending.Enqueue(command);
+    }
 
     /// <summary>推進真實經過的秒數；不足一個步長的部分留到下次。</summary>
     public void Advance(double seconds)
@@ -244,3 +255,6 @@ public sealed class World
 
     private sealed record ScheduledSpawn(long Tick, string Callsign, AircraftType Type, IReadOnlyList<RoutePoint> Route);
 }
+
+/// <summary>一個下過的指令與當時的步數。</summary>
+public sealed record IssuedCommand(long Tick, Command Command);
