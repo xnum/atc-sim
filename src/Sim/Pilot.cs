@@ -428,7 +428,6 @@ public sealed class Pilot
                 return;
             }
 
-            _waitingSinceTick ??= tick;
             if (!env.RoutineCallAllowed(tick))
             {
                 return;
@@ -437,8 +436,9 @@ public sealed class Pilot
             if (Once(PilotRequest.ReadyForDeparture))
             {
                 Say(env, tick, Phraseology.ReadyForDeparture(a, dep.Id));
+                _waitingSinceTick = tick; // 從喊了 ready 起算：被擋很久才喊的，不會緊接著又喊還在等
             }
-            else if ((tick - _waitingSinceTick.Value) * World.TickSeconds >= StillWaitingSec && Once(PilotRequest.StillWaiting))
+            else if ((tick - _waitingSinceTick!.Value) * World.TickSeconds >= StillWaitingSec && Once(PilotRequest.StillWaiting))
             {
                 Say(env, tick, Phraseology.StillReadyForDeparture(a, dep.Id));
             }

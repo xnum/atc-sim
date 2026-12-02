@@ -152,7 +152,9 @@ public partial class Main : Node2D
     /// <summary>level 為 null 時用固定情境（除錯與截圖驗證用）。</summary>
     private void StartGame(TrafficLevel? level)
     {
-        var mistakes = _catalog.Pilot.WithMistakes(AssistSettings.PilotMistakes);
+        // 自動化執行（截圖、注入點擊）不吃玩家的設定，結果只由參數決定，和語音開關一樣。
+        bool automated = _screenshots.Count > 0 || _clicks.Count > 0;
+        var mistakes = _catalog.Pilot.WithMistakes(automated ? 1 : AssistSettings.PilotMistakes);
         var pilot = mistakes with
         {
             ReadbackErrorChancePerItem = Number("--readback-error=") ?? mistakes.ReadbackErrorChancePerItem,

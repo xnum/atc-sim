@@ -78,7 +78,7 @@ public class AutoplayTests(ITestOutputHelper output)
             ReleaseDeparture();
             foreach (var a in world.Aircraft.Where(a => a.Phase == FlightPhase.Airborne && !a.IsDeparture).ToList())
             {
-                if (a.Pilot.Approach is null or { Phase: ClearancePhase.SayAgain })
+                if (a.Pilot.Approach is null or { Phase: ClearancePhase.SayAgain or ClearancePhase.NoResponse })
                 {
                     Vector(a);
                 }

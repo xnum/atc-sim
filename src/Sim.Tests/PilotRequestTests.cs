@@ -223,6 +223,68 @@ public class PilotRequestTests
         Assert.Equal("TST1, how much longer do you expect us to hold?", Assert.Single(Said(world, "hold?")).Text);
     }
 
+    /// <summary>另一架剛對準、在 5.9 海浬五邊、還沒拿到落地許可：沒人給它許可，約兩分鐘後到決斷點重飛。</summary>
+    private static Aircraft BlockFinal(World world)
+    {
+        var blocker = new Aircraft("BLK1", B738, OnApproach(5.9), Rwy.CourseDeg, 1900, 150);
+        world.Add(blocker);
+        world.Issue(new ClearedApproach(blocker.Callsign, Rwy.Id));
+        return blocker;
+    }
+
+    private static bool WaitingForLandingClearance(Aircraft a) =>
+        a is { Phase: FlightPhase.Airborne, LocalizerCaptured: true, LandingCleared: false };
+
+    /// <summary>一步一步推進，在 <paramref name="blocker"/> 等落地許可的期間不能聽到 <paramref name="call"/>；回傳之後第一次聽到的時間。</summary>
+    private static double FirstCallAfterTheBlock(World world, Aircraft blocker, string call, double untilSec)
+    {
+        bool blocked = false;
+        while (world.TimeSeconds < untilSec)
+        {
+            bool before = WaitingForLandingClearance(blocker);
+            int heard = Said(world, call).Count;
+            world.Advance(World.TickSeconds);
+            blocked |= before;
+            Assert.False(before && WaitingForLandingClearance(blocker) && Said(world, call).Count > heard,
+                $"'{call}' said at {world.TimeSeconds:F0}s while {blocker.Callsign} waited for its landing clearance");
+            if (Said(world, call).Count > 0)
+            {
+                Assert.True(blocked, "the blocker never waited for a landing clearance, so nothing was tested");
+                return world.TimeSeconds;
+            }
+        }
+
+        Assert.Fail($"'{call}' never said");
+        return 0;
+    }
+
+    [Fact]
+    public void A_pilot_kept_high_waits_with_request_lower_while_another_aircraft_needs_its_landing_clearance()
+    {
+        var (world, aircraft) = Setup(OnApproach(15), Rwy.CourseDeg, 6000, 180);
+        world.Issue(new Transmit(aircraft.Callsign, HeadingDeg: Rwy.CourseDeg));
+        var blocker = BlockFinal(world);
+
+        FirstCallAfterTheBlock(world, blocker, "request lower", 300);
+
+        // 晚講也不能晚到沒用：要在 4 海浬（要落地許可的地方）之前。
+        Assert.True(Ils.AlongTrackNm(Rwy, aircraft.Position) > 4, "the request came too late to be useful");
+    }
+
+    [Fact]
+    public void A_holding_pilot_waits_with_how_much_longer_while_another_aircraft_needs_its_landing_clearance()
+    {
+        var aircraft = At(altitudeFt: 6000, iasKt: 220, route: Route);
+        var world = new World(Airport); // 要有跑道，擋路的那架才進得了場
+        world.Add(aircraft);
+        world.Advance(5);
+        world.Issue(new HoldAt(aircraft.Callsign, "B"));
+        world.Advance(7.5 * 60);
+        var blocker = BlockFinal(world);
+
+        FirstCallAfterTheBlock(world, blocker, "hold?", 20 * 60);
+    }
+
     private static Aircraft Departure()
     {
         var sid = Airport.Departures.First(s => s.Name == "NORTA1D");
