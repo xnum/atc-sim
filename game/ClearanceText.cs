@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using AtcSim.Sim;
 using Godot;
 
@@ -16,7 +17,15 @@ public static class ClearanceText
 
     public static float Draw(CanvasItem canvas, Font font, int fontSize, Vector2 at, string text, Color color, bool hollow = false)
     {
-        if (hollow)
+        if (hollow && text.Any(c => c >= '⺀'))
+        {
+            // 中文筆畫細，描邊再挖空會糊成一團（進度條上的「許可起飛」）：改成框起來的淡色字，一樣表示「說了、還沒複誦」。
+            float ascent = font.GetAscent(fontSize);
+            float width = font.GetStringSize(text, HorizontalAlignment.Left, -1, fontSize).X;
+            canvas.DrawRect(new Rect2(at.X - 3, at.Y - ascent - 1, width + 6, ascent + font.GetDescent(fontSize) + 3), color, filled: false, width: 1);
+            canvas.DrawString(font, at, text, fontSize: fontSize, modulate: color with { A = color.A * 0.55f });
+        }
+        else if (hollow)
         {
             canvas.DrawStringOutline(font, at, text, fontSize: fontSize, size: 2, modulate: color);
             canvas.DrawString(font, at, text, fontSize: fontSize, modulate: HollowFill);
