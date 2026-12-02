@@ -1,0 +1,175 @@
+using AtcSim.Sim.Data;
+using Xunit.Abstractions;
+
+namespace AtcSim.Sim.Tests;
+
+/// <summary>
+/// 照 ICAO 做法：跑道淨空才許可落地；還不行就先說「continue approach」。
+/// 跑道淨空 = 跑道上沒有飛機、沒有已叫進跑道或許可起飛的離場、同一條跑道前面沒有還沒落地的到場機。
+/// </summary>
+public class LandingClearanceTests(ITestOutputHelper output)
+{
+    private static readonly DataCatalog Catalog = DataCatalog.LoadEmbedded();
+    private static readonly AirportData Airport = Catalog.Airports["ZKES"];
+    private static readonly Runway Rwy = Airport.Runways[0];
+    private static readonly AircraftType B738 = Catalog.AircraftTypes["B738"];
+
+    /// <summary>延遲照真實，但不會複誦錯或要求再說一次（這裡測的是時間夠不夠，不是糾錯）。</summary>
+    private static readonly PilotModel Pilot = Catalog.Pilot with { ReadbackErrorChance = 0, SayAgainChance = 0 };
+
+    private static Aircraft OnFinal(World world, string callsign, double alongNm, double iasKt = 160)
+    {
+        var a = new Aircraft(callsign, B738, Rwy.Threshold.Move(Rwy.CourseDeg + 180, alongNm), Rwy.CourseDeg,
+            Math.Min(3000, Ils.GlidepathFt(Rwy, alongNm) - 150), iasKt); // 從下滑道下方截獲，和真實一樣
+        world.Add(a);
+        world.Issue(new ClearedApproach(callsign, Rwy.Id));
+        return a;
+    }
+
+    private static Aircraft Departure(string callsign)
+    {
+        var sid = Airport.Departures.First(s => s.Name == "NORTA1D");
+        return Aircraft.Departure(callsign, B738, Rwy,
+            sid.Fixes.Select(f => new RoutePoint(f.Fix, Airport.Fixes.First(x => x.Name == f.Fix).Pos, f.AltFt, f.SpeedKt)).ToList(),
+            sid.Name);
+    }
+
+    private static bool CanClear(World world, Aircraft a) => SpecialCommands.IsAvailable(world, a, SpecialCommand.ClearedToLand);
+
+    [Fact]
+    public void Number_two_cannot_be_cleared_until_number_one_has_landed_and_vacated()
+    {
+        // 前機落地前跑道可能一瞬間是空的，但前機一定會用到它：只能有一架拿著落地許可。
+        var world = new World(Airport, Pilot, seed: 1);
+        var first = OnFinal(world, "KTR1", 6);
+        var second = OnFinal(world, "KTR2", 10);
+        world.Issue(new ClearedToLand("KTR1", Rwy.Id));
+        world.Advance(10);
+
+        var seen = new List<string>();
+        while (world.TimeSeconds < 300 && !CanClear(world, second))
+        {
+            string reason = SpecialCommands.LandingBlocker(world, second)!;
+            if (seen.LastOrDefault() != reason)
+            {
+                seen.Add(reason);
+            }
+
+            Assert.True(SpecialCommands.IsAvailable(world, second, SpecialCommand.ContinueApproach), "continue approach is the way to answer meanwhile");
+            world.Advance(World.TickSeconds);
+        }
+
+        Assert.Equal(new[] { "KTR1 在前面還沒落地", "KTR1 還在跑道上" }, seen);
+        Assert.DoesNotContain(first, world.Aircraft); // 可以許可的那一刻，前機剛滑出跑道
+    }
+
+    [Fact]
+    public void An_arrival_ahead_counts_as_soon_as_its_approach_clearance_is_said_not_only_once_it_is_executed()
+    {
+        // 前機的進場許可還在頻率上排隊或等複誦（要好幾秒），這段時間也不能先給後機落地許可。
+        var world = new World(Airport, Pilot, seed: 1);
+        var second = OnFinal(world, "KTR2", 10);
+        world.Advance(20);
+        Assert.True(CanClear(world, second));
+
+        var first = OnFinal(world, "KTR1", 6);
+        world.Advance(World.TickSeconds);
+
+        Assert.Null(first.ApproachRunway);
+        Assert.False(CanClear(world, second));
+        Assert.Equal("KTR1 在前面還沒落地", SpecialCommands.LandingBlocker(world, second));
+    }
+
+    [Fact]
+    public void A_departure_blocks_landing_clearance_from_takeoff_clearance_until_it_is_clear_of_the_runway()
+    {
+        var world = new World(Airport, Pilot, seed: 1);
+        var departure = Departure("DEP1");
+        world.Add(departure);
+        var arrival = OnFinal(world, "ARR1", 12);
+        world.Advance(10);
+        Assert.True(CanClear(world, arrival));
+
+        world.Issue(new ClearedForTakeoff("DEP1"));
+        world.Advance(World.TickSeconds); // 指令在下一步才套用
+        var seen = new List<string>();
+        while (world.TimeSeconds < 300 && !CanClear(world, arrival))
+        {
+            string reason = SpecialCommands.LandingBlocker(world, arrival)!;
+            if (seen.LastOrDefault() != reason)
+            {
+                seen.Add(reason);
+            }
+
+            world.Advance(World.TickSeconds);
+        }
+
+        Assert.Equal(new[] { "DEP1 已許可起飛", "DEP1 在跑道上等待", "DEP1 正在起飛滑跑", "DEP1 剛起飛，還沒離開跑道" }, seen);
+        Assert.Equal(FlightPhase.Airborne, departure.Phase);
+        Assert.Null(departure.OnRunway); // 和飛行員在決斷點看跑道用同一個定義：400 呎或過了跑道末端
+    }
+
+    [Fact]
+    public void Continue_approach_stops_the_landing_clearance_request_but_is_not_a_landing_clearance()
+    {
+        var world = new World(Airport, Pilot, seed: 1);
+        var arrival = OnFinal(world, "KTR1", 8);
+        world.Advance(20);
+        world.Issue(new ContinueApproach("KTR1", Rwy.Id));
+        world.Advance(300);
+
+        Assert.Contains(world.Radio, m => m is { Speaker: Speaker.Controller, Text: "KTR1, continue approach" });
+        Assert.Contains(world.Radio, m => m is { Speaker: Speaker.Pilot, Text: "Continue approach, KTR1" });
+        Assert.DoesNotContain(world.Radio, m => m.Text.Contains("request landing clearance"));
+        var ga = Assert.Single(world.Events, e => e.Kind == SimEventKind.GoAround);
+        Assert.Equal("no landing clearance", ga.Detail);
+        Assert.DoesNotContain(world.Events, e => e.Kind == SimEventKind.Landed);
+        Assert.False(arrival.LandingCleared);
+    }
+
+    [Fact]
+    public void After_continue_approach_the_landing_clearance_can_still_be_given()
+    {
+        var world = new World(Airport, Pilot, seed: 1);
+        var arrival = OnFinal(world, "KTR1", 8);
+        world.Advance(20);
+        world.Issue(new ContinueApproach("KTR1", Rwy.Id));
+        world.Advance(20);
+        Assert.False(SpecialCommands.IsAvailable(world, arrival, SpecialCommand.ContinueApproach));
+        Assert.True(CanClear(world, arrival));
+
+        world.Issue(new ClearedToLand("KTR1", Rwy.Id));
+        world.Advance(300);
+
+        Assert.Contains(world.Events, e => e is { Kind: SimEventKind.Landed, Callsign: "KTR1" });
+        Assert.DoesNotContain(world.Events, e => e.Kind == SimEventKind.GoAround);
+    }
+
+    [Fact]
+    public void Three_miles_behind_a_landing_jet_number_two_can_still_be_cleared_before_the_decision_point()
+    {
+        // 規則要玩得下去：最小的雷達間隔 3 海浬，前機落地滑出後，後機還來得及拿到落地許可（含講話與複誦的時間）。
+        // 滑出跑道變慢、或「前面有到場機」把已落地的也算進去，這裡就會變成重飛。
+        var world = new World(Airport, Pilot, seed: 1);
+        OnFinal(world, "KTR1", 7);
+        var second = OnFinal(world, "KTR2", 10);
+        world.Issue(new ClearedToLand("KTR1", Rwy.Id));
+
+        double? clearedAtNm = null;
+        while (world.TimeSeconds < 400 && world.Aircraft.Contains(second))
+        {
+            if (clearedAtNm is null && CanClear(world, second))
+            {
+                clearedAtNm = Ils.AlongTrackNm(Rwy, second.Position);
+                world.Issue(new ClearedToLand("KTR2", Rwy.Id));
+            }
+
+            world.Advance(World.TickSeconds);
+        }
+
+        output.WriteLine($"KTR2 cleared at {clearedAtNm:F2}nm");
+        Assert.NotNull(clearedAtNm);
+        Assert.Equal(2, world.Events.Count(e => e.Kind == SimEventKind.Landed));
+        Assert.DoesNotContain(world.Events, e => e.Kind == SimEventKind.GoAround);
+    }
+}

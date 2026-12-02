@@ -8,6 +8,7 @@ public enum SpecialCommand
     Hold,
     ResumeOwnNavigation,
     ClearedToLand,
+    ContinueApproach,
     GoAround,
     LineUpAndWait,
     ClearedForTakeoff,
@@ -19,8 +20,8 @@ public static class SpecialCommands
     public static IReadOnlyList<SpecialCommand> MenuOrder { get; } = Enum.GetValues<SpecialCommand>();
 
     /// <summary>
-    /// 這個指令現在說不說得出口。只看流程（例如程序飛完就沒有程序可恢復），不做安全判斷。
-    /// 尚未實作的指令一律停用。
+    /// 這個指令現在說不說得出口。大多只看流程（例如程序飛完就沒有程序可恢復），不做安全判斷；
+    /// 例外是許可落地：照 ICAO 做法，跑道淨空才給（見 <see cref="LandingBlocker"/>）。
     /// </summary>
     public static bool IsAvailable(World world, Aircraft aircraft, SpecialCommand command)
     {
@@ -44,7 +45,8 @@ public static class SpecialCommands
             SpecialCommand.ProceedDirect => airborne,
             SpecialCommand.Hold => airborne && !aircraft.LocalizerCaptured,
             SpecialCommand.ResumeOwnNavigation => airborne && aircraft.ResumeFix is not null && aircraft.IsOffProcedure,
-            SpecialCommand.ClearedToLand => airborne && onApproach && !Active(aircraft.Pilot.Landing),
+            SpecialCommand.ClearedToLand => airborne && onApproach && !Cleared(aircraft.Pilot.Landing) && LandingBlocker(world, aircraft) is null,
+            SpecialCommand.ContinueApproach => airborne && onApproach && !Active(aircraft.Pilot.Landing),
             SpecialCommand.GoAround => airborne && onApproach,
             SpecialCommand.LineUpAndWait => aircraft.Phase == FlightPhase.Holding && thresholdFree && !Active(aircraft.Pilot.Ground),
             SpecialCommand.ClearedForTakeoff => !aircraft.TakeoffCleared && !IsPending(aircraft.Pilot.Ground, GroundClearance.Takeoff)
@@ -55,9 +57,69 @@ public static class SpecialCommands
         };
     }
 
+    /// <summary>
+    /// 現在不能許可落地的原因（給選單顯示），可以許可時為 null。照 ICAO 做法，跑道淨空才給：
+    /// 跑道上有飛機（落地滑跑、進跑道、起飛滑跑、剛離地還沒到 400 呎或跑道末端）、
+    /// 已經叫進跑道或許可起飛的離場、或同一條跑道前面還有到場機沒落地，都不行。
+    /// 這時可以先說「continue approach」，等跑道淨空再補落地許可。
+    /// </summary>
+    public static string? LandingBlocker(World world, Aircraft aircraft)
+    {
+        if ((aircraft.ApproachRunway ?? world.ActiveRunway) is not { } rwy)
+        {
+            return null;
+        }
+
+        double along = Ils.AlongTrackNm(rwy, aircraft.Position);
+        foreach (var o in world.Aircraft)
+        {
+            if (o == aircraft || o.HandedOff)
+            {
+                continue;
+            }
+
+            if (o.OnRunway?.Id == rwy.Id)
+            {
+                return o.Phase switch
+                {
+                    FlightPhase.Rollout => $"{o.Callsign} 還在跑道上",
+                    FlightPhase.LiningUp or FlightPhase.LinedUp => $"{o.Callsign} 在跑道上等待",
+                    FlightPhase.TakeoffRoll => $"{o.Callsign} 正在起飛滑跑",
+                    _ => $"{o.Callsign} 剛起飛，還沒離開跑道",
+                };
+            }
+
+            if (o.Phase == FlightPhase.Holding && o.DepartureRunway?.Id == rwy.Id)
+            {
+                if (IsPending(o.Pilot.Ground, GroundClearance.Takeoff))
+                {
+                    return $"{o.Callsign} 已許可起飛";
+                }
+
+                if (IsPending(o.Pilot.Ground, GroundClearance.LineUpAndWait))
+                {
+                    return $"{o.Callsign} 已叫進跑道";
+                }
+            }
+
+            // 前面的到場機：已許可進場（含剛說、還沒執行的）就算，免得它進場許可還在頻率上排隊時被漏掉。
+            bool onApproach = o.ApproachRunway?.Id == rwy.Id
+                || o.Pilot.Approach is { Commanded: var app, Phase: not (ClearancePhase.Unable or ClearancePhase.SayAgain) } && app == rwy.Id;
+            if (o.Phase == FlightPhase.Airborne && onApproach && Ils.AlongTrackNm(rwy, o.Position) < along)
+            {
+                return $"{o.Callsign} 在前面還沒落地";
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>這個許可已經送出（含排隊等頻率）、飛行員還沒執行。</summary>
     private static bool IsPending(Clearance<GroundClearance>? c, GroundClearance value) =>
         c is { Phase: ClearancePhase.Queued or ClearancePhase.Sent or ClearancePhase.ReadBack } && c.Commanded == value;
+
+    /// <summary>落地許可（不是 continue approach）說了而且沒被拒絕。</summary>
+    private static bool Cleared(Clearance<LandingClearance>? c) => Active(c) && c!.Commanded.Cleared;
 
     /// <summary>說了而且沒被拒絕（Unable、Say again 都算沒說成）。</summary>
     private static bool Active<T>(Clearance<T>? c)

@@ -19,6 +19,7 @@ public partial class CommandMenu : PopupMenu
         [SpecialCommand.Hold] = "在航點等待",
         [SpecialCommand.ResumeOwnNavigation] = "恢復照程序飛",
         [SpecialCommand.ClearedToLand] = "許可落地",
+        [SpecialCommand.ContinueApproach] = "繼續進場（落地許可晚點給）",
         [SpecialCommand.GoAround] = "重飛",
         [SpecialCommand.LineUpAndWait] = "進跑道等待",
         [SpecialCommand.ClearedForTakeoff] = "許可起飛",
@@ -99,6 +100,7 @@ public partial class CommandMenu : PopupMenu
                 SpecialCommand.ResumeOwnNavigation => new ResumeOwnNavigation(cs),
                 SpecialCommand.ClearedIlsApproach => new ClearedApproach(cs, World.ActiveRunway!.Id),
                 SpecialCommand.ClearedToLand => new ClearedToLand(cs, runway),
+                SpecialCommand.ContinueApproach => new ContinueApproach(cs, runway),
                 SpecialCommand.GoAround => new GoAround(cs),
                 SpecialCommand.LineUpAndWait => new LineUpAndWait(cs),
                 SpecialCommand.ClearedForTakeoff => new ClearedForTakeoff(cs),
@@ -117,11 +119,28 @@ public partial class CommandMenu : PopupMenu
         _target = aircraft;
         SetItemText(0, aircraft.Callsign);
         SetItemAsSeparator(0, true);
+        Refresh();
+        Popup(new Rect2I((Vector2I)at, Vector2I.Zero));
+    }
+
+    // 選單開著時模擬照跑：跑道淨空了，「許可落地」要跟著亮起來，不用關掉重開。
+    public override void _Process(double delta)
+    {
+        if (Visible && _target is not null && World.Aircraft.Contains(_target))
+        {
+            Refresh();
+        }
+    }
+
+    private void Refresh()
+    {
+        var aircraft = _target!;
         var expect = Tutorial?.Expecting is { } e && e.Callsign == aircraft.Callsign ? e : null;
         foreach (var command in SpecialCommands.MenuOrder)
         {
             int index = GetItemIndex((int)command);
-            SetItemDisabled(index, !SpecialCommands.IsAvailable(World, aircraft, command));
+            bool available = SpecialCommands.IsAvailable(World, aircraft, command);
+            SetItemDisabled(index, !available);
             bool wanted = command switch
             {
                 SpecialCommand.ClearedIlsApproach => expect?.Approach == true,
@@ -129,9 +148,15 @@ public partial class CommandMenu : PopupMenu
                 SpecialCommand.ClearedForTakeoff => expect?.Takeoff == true,
                 _ => false,
             };
-            SetItemText(index, (wanted ? "▶ " : "") + Labels[command]);
+            // 跑道沒淨空時寫出是誰擋著，玩家才知道要等什麼。
+            string reason = command == SpecialCommand.ClearedToLand && !available
+                && aircraft.Pilot.Approach is { Phase: not (ClearancePhase.Unable or ClearancePhase.SayAgain) }
+                && SpecialCommands.LandingBlocker(World, aircraft) is { } blocker ? $"（{blocker}）" : "";
+            string text = (wanted ? "▶ " : "") + Labels[command] + reason;
+            if (GetItemText(index) != text)
+            {
+                SetItemText(index, text);
+            }
         }
-
-        Popup(new Rect2I((Vector2I)at, Vector2I.Zero));
     }
 }

@@ -10,7 +10,7 @@ internal static class Phraseology
 {
     /// <summary>一句通話的內容，沒說的欄位為 null。</summary>
     public sealed record Content(
-        LateralClearance? Lateral, double? AltitudeFt, double? SpeedKt, string? Approach, string? Landing, GroundClearance? Ground = null);
+        LateralClearance? Lateral, double? AltitudeFt, double? SpeedKt, string? Approach, LandingClearance? Landing, GroundClearance? Ground = null);
 
     public static string Instruction(Aircraft aircraft, Content content)
     {
@@ -75,7 +75,7 @@ internal static class Phraseology
 
         if (landing is not null)
         {
-            parts.Add($"runway {landing}, cleared to land");
+            parts.Add(landing.Cleared ? $"runway {landing.Runway}, cleared to land" : "continue approach");
         }
 
         return string.Join(", ", parts);
@@ -140,7 +140,7 @@ internal static class Phraseology
 
         if (landing is not null)
         {
-            parts.Add($"cleared to land runway {landing}");
+            parts.Add(landing.Cleared ? $"cleared to land runway {landing.Runway}" : "continue approach");
         }
 
         if (unableSpeedKt is { } unable)

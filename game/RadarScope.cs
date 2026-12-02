@@ -30,6 +30,7 @@ public partial class RadarScope : Node2D
     private static readonly Color Hud = new("7d93ab");
     private static readonly Color DraftColor = new("5fd4f4");
     private static readonly Color AlertColor = new("ff4d4d");
+    private static readonly Color DecisionColor = new("ffd84d");
     private static readonly Color MeasureColor = new("e8d27a");
     private static readonly Color HandedOffColor = new("5f7690");
     private static readonly Color BandTint = new(0.16f, 0.30f, 0.46f, 0.07f);
@@ -400,6 +401,11 @@ public partial class RadarScope : Node2D
                 DrawLine(ToScreen(at.Move(back + 90, half)), ToScreen(at.Move(back - 90, half)), Centerline, 1f, true);
             }
 
+            // 決斷點：到這裡還沒有落地許可，飛行員就重飛。
+            Vec2 da = rwy.Threshold.Move(back, Ils.DecisionDistanceNm);
+            DrawLine(ToScreen(da.Move(back + 90, 0.35)), ToScreen(da.Move(back - 90, 0.35)), DecisionColor, 1.5f, true);
+            DrawString(_font, ToScreen(da.Move(back + 90, 0.35)) + new Vector2(-8, -4), "DA", fontSize: 10, modulate: DecisionColor);
+
             if (Tutorial?.Current?.Focus == TutorialStep.Centerline)
             {
                 DrawLine(ToScreen(rwy.Threshold), ToScreen(rwy.Threshold.Move(back, 15)),
@@ -519,7 +525,7 @@ public partial class RadarScope : Node2D
             line4.X += aw + 8;
         }
 
-        Field(pilot?.Landing, _ => "LAND");
+        Field(pilot?.Landing, l => l.Cleared ? "LAND" : "CONT");
 
         // 飛行員開口：目標脈衝。
         if (pilot?.LastTransmissionTick is { } said && World.TimeSeconds - said * World.TickSeconds is var age and < 0.8)

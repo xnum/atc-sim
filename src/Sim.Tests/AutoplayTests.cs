@@ -92,8 +92,10 @@ public class AutoplayTests(ITestOutputHelper output)
                         world.Issue(new Transmit(a.Callsign, HeadingDeg: heading));
                     }
                 }
-                else if (a.LocalizerCaptured && a.Pilot.Landing is null or { Phase: ClearancePhase.SayAgain })
+                else if (a.LocalizerCaptured && a.Pilot.Landing is not { Commanded.Cleared: true, Phase: not ClearancePhase.SayAgain }
+                    && SpecialCommands.IsAvailable(world, a, SpecialCommand.ClearedToLand))
                 {
+                    // 和玩家一樣照 ICAO：跑道淨空、前面沒有到場機才能許可落地。
                     world.Issue(new ClearedToLand(a.Callsign, _rwy.Id));
                 }
             }

@@ -25,6 +25,13 @@ public class TutorialTests
 
             if (run.Current is ActionStep && run.StepIndex != acted && skip?.Invoke(run) != true)
             {
+                // 教學叫玩家在右鍵選單選的項目，當下必須是能按的（例如跑道淨空才能許可落地），否則玩家會卡住。
+                var expect = run.Expecting!;
+                var aircraft = run.World.Aircraft.First(a => a.Callsign == expect.Callsign);
+                Assert.True(!expect.Approach || SpecialCommands.IsAvailable(run.World, aircraft, SpecialCommand.ClearedIlsApproach), $"step {run.StepIndex}: ILS disabled");
+                Assert.True(!expect.Landing || SpecialCommands.IsAvailable(run.World, aircraft, SpecialCommand.ClearedToLand),
+                    $"step {run.StepIndex}: landing disabled ({SpecialCommands.LandingBlocker(run.World, aircraft)})");
+                Assert.True(!expect.Takeoff || SpecialCommands.IsAvailable(run.World, aircraft, SpecialCommand.ClearedForTakeoff), $"step {run.StepIndex}: takeoff disabled");
                 run.DoItForMe();
                 acted = run.StepIndex;
                 continue;

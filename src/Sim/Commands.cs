@@ -31,6 +31,9 @@ public sealed record ClearedApproach(string Callsign, string Runway) : Command(C
 /// <summary>許可落地。沒有這個許可，飛行員到決斷高度就自行重飛。</summary>
 public sealed record ClearedToLand(string Callsign, string Runway) : Command(Callsign);
 
+/// <summary>繼續進場：跑道還沒淨空，落地許可晚點給。飛行員不會再主動要落地許可，但到決斷點還沒拿到一樣重飛。</summary>
+public sealed record ContinueApproach(string Callsign, string Runway) : Command(Callsign);
+
 /// <summary>重飛：沿跑道航向爬升到重飛高度。</summary>
 public sealed record GoAround(string Callsign) : Command(Callsign);
 

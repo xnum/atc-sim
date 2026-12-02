@@ -61,6 +61,12 @@ public sealed record Clearance<T>(T Commanded, T ReadBack, ClearancePhase Phase,
     internal int TransmissionId { get; init; }
 }
 
+/// <summary>
+/// 塔台給到場飛機的落地許可。Cleared = false 是「continue approach」：跑道還沒淨空，
+/// 告訴飛行員落地許可晚點給。不是落地許可，到決斷點還沒拿到一樣要重飛。
+/// </summary>
+public sealed record LandingClearance(string Runway, bool Cleared);
+
 /// <summary>塔台給離場飛機的跑道許可。</summary>
 public enum GroundClearance { LineUpAndWait, Takeoff, CancelTakeoff }
 
@@ -126,8 +132,8 @@ public sealed class Pilot
     /// <summary>許可進場的跑道。</summary>
     public Clearance<string>? Approach { get; private set; }
 
-    /// <summary>許可落地的跑道。</summary>
-    public Clearance<string>? Landing { get; private set; }
+    /// <summary>落地許可或「continue approach」。</summary>
+    public Clearance<LandingClearance>? Landing { get; private set; }
 
     /// <summary>離場飛機的跑道許可（進跑道等待、起飛、取消起飛）。離地後清除。</summary>
     public Clearance<GroundClearance>? Ground { get; private set; }
@@ -187,7 +193,10 @@ public sealed class Pilot
                 Approach = Supersede(Approach, c.Runway, tick);
                 break;
             case ClearedToLand c:
-                Landing = Supersede(Landing, c.Runway, tick);
+                Landing = Supersede(Landing, new LandingClearance(c.Runway, Cleared: true), tick);
+                break;
+            case ContinueApproach c:
+                Landing = Supersede(Landing, new LandingClearance(c.Runway, Cleared: false), tick);
                 break;
             case GoAround:
                 Lateral = Supersede(Lateral, new GoAroundClearance(_aircraft.ApproachRunway?.Id ?? Approach?.Commanded ?? env.Runway(null)!.Id), tick);
@@ -682,7 +691,11 @@ public sealed class Pilot
 
         if (Landing is { TransmissionId: var gid, Phase: ClearancePhase.ReadBack } land && gid == t.Id)
         {
-            _aircraft.ClearToLand();
+            if (land.ReadBack.Cleared)
+            {
+                _aircraft.ClearToLand();
+            }
+
             Landing = land with { Phase = ClearancePhase.Executing, PhaseTick = tick };
         }
 
@@ -855,7 +868,7 @@ public sealed class Pilot
         public double? AltitudeReadBack { get; set; }
         public double? SpeedReadBack { get; set; }
         public string? Approach { get; set; }
-        public string? Landing { get; set; }
+        public LandingClearance? Landing { get; set; }
         public GroundClearance? Ground { get; set; }
     }
 }

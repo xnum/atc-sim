@@ -27,6 +27,11 @@ public partial class ArrivalBay : Node2D
     private static readonly Color HoverBg = new(0.1f, 0.18f, 0.27f, 0.95f);
     private static readonly Color Highlight = new("8fd0ff");
     private static readonly Color Unestablished = new("6f86a0");
+    private static readonly Color LateWarning = new("ffd84d");
+    private static readonly Color LateAlert = new("ff5a5a");
+
+    /// <summary>這個距離內，距離改成一位小數、每幀更新（短五邊上每秒都算數）。</summary>
+    private const double LiveDistanceNm = 4;
 
     private readonly Font _sans = Fonts.Sans;
     private readonly Font _mono = Fonts.Mono;
@@ -193,10 +198,19 @@ public partial class ArrivalBay : Node2D
         DrawString(_mono, new Vector2(x + 88, line1), $"{a.Type.Icao} {a.Type.Wake.ToString()[0]}", fontSize: 13, modulate: Text);
         DrawString(_mono, new Vector2(x + 160, line1), a.Procedure ?? "", fontSize: 13, modulate: Text);
 
-        string where = a.OnRunway is not null ? "落地滑跑"
-            : _distanceNm.TryGetValue(a.Callsign, out double nm) ? $"{nm:0}nm" : "";
-        float fx = x + DrawStringWidth(new Vector2(x, line2), where, _sans, status) + 12;
+        // 短五邊：距離即時、一位小數；還沒拿到落地許可（說了還沒複誦也算沒拿到），2 海浬內變黃、1 海浬內變紅。
+        // 決斷點在 0.6 海浬，講加複誦要幾秒，紅色就是快來不及了。
         var pilot = a.Pilot;
+        double? live = a.OnRunway is null && World.ActiveRunway is { } rwy
+            && Vec2.Distance(a.Position, rwy.Threshold) is var d && d < LiveDistanceNm ? d : null;
+        string where = a.OnRunway is not null ? "落地滑跑"
+            : live is { } liveNm ? $"{liveNm:0.0}nm"
+            : _distanceNm.TryGetValue(a.Callsign, out double nm) ? $"{nm:0}nm" : "";
+        bool cleared = pilot.Landing is { Commanded.Cleared: true, Phase: ClearancePhase.ReadBack or ClearancePhase.Executing };
+        Color whereColor = live is { } close && a.ApproachRunway is not null && !cleared
+            ? close < 1 ? LateAlert : close < 2 ? LateWarning : status
+            : status;
+        float fx = x + DrawStringWidth(new Vector2(x, line2), where, _sans, whereColor) + 12;
         void Field<T>(Clearance<T>? c, Func<T, string> format)
             where T : notnull
         {
@@ -213,7 +227,7 @@ public partial class ArrivalBay : Node2D
             fx += aw + 8;
         }
 
-        Field(pilot.Landing, _ => "LAND");
+        Field(pilot.Landing, l => l.Cleared ? "LAND" : "CONT");
     }
 
     /// <summary>預告條：還沒進來的飛機。過了預計時間還沒進來 = 入口附近有飛機，正在等。</summary>
