@@ -59,6 +59,16 @@ public sealed record Star(string Name, IReadOnlyList<StarFix> Fixes);
 /// <summary>離場程序：從跑道起飛後依序飛過的航點。高度是「爬升到」，最後一點的高度是程序的頂高度。</summary>
 public sealed record Sid(string Name, string Runway, IReadOnlyList<StarFix> Fixes);
 
+/// <summary>交通組成裡的一種機型和它的比重（不必加總為 1）。</summary>
+public sealed record TypeShare(string Type, double Weight);
+
+/// <summary>
+/// 機場的交通組成：機場大小決定飛來的機型和航空公司。小機場以 ATR 的國內線為主，
+/// 中型機場 737 為主、ATR 飛國內線、A330 偶爾來，大型樞紐以廣體客機的國際線為主。
+/// Airlines 是有飛這座機場的航空公司；每架飛機先依比重抽機型，再從其中有這個機型的航空公司抽一家。
+/// </summary>
+public sealed record TrafficMix(IReadOnlyList<TypeShare> Types, IReadOnlyList<string> Airlines);
+
 public sealed record AirportData(
     string Icao,
     string Name,
@@ -66,7 +76,8 @@ public sealed record AirportData(
     IReadOnlyList<Fix> Fixes,
     IReadOnlyList<Star> Stars,
     IReadOnlyList<Vec2> Coastline,
-    IReadOnlyList<Sid>? Sids = null)
+    IReadOnlyList<Sid>? Sids = null,
+    TrafficMix? Traffic = null)
 {
     public IReadOnlyList<Sid> Departures => Sids ?? Array.Empty<Sid>();
 }

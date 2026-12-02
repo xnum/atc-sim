@@ -115,6 +115,10 @@ public sealed class DataCatalog
         foreach (var airport in airports.Values)
         {
             ValidateAirport(airport, errors);
+            if (airport.Traffic is { } traffic)
+            {
+                ValidateTraffic(airport.Icao, traffic, types, airlines, errors);
+            }
         }
 
         foreach (var scenario in scenarios.Values)
@@ -132,6 +136,43 @@ public sealed class DataCatalog
 
     private static T Deserialize<T>(string json) =>
         JsonSerializer.Deserialize<T>(json, JsonOptions) ?? throw new InvalidDataException($"Empty {typeof(T).Name} data");
+
+    private static void ValidateTraffic(
+        string icao,
+        TrafficMix traffic,
+        IReadOnlyDictionary<string, AircraftType> types,
+        IReadOnlyDictionary<string, Airline> airlines,
+        List<string> errors)
+    {
+        foreach (var name in traffic.Airlines.Where(a => !airlines.ContainsKey(a)))
+        {
+            errors.Add($"{icao} traffic: unknown airline {name}");
+        }
+
+        var served = traffic.Airlines.Where(airlines.ContainsKey).Select(a => airlines[a]).ToList();
+        foreach (var share in traffic.Types)
+        {
+            if (!types.ContainsKey(share.Type))
+            {
+                errors.Add($"{icao} traffic: unknown aircraft type {share.Type}");
+            }
+
+            if (share.Weight <= 0)
+            {
+                errors.Add($"{icao} traffic: weight of {share.Type} must be positive");
+            }
+
+            if (!served.Any(a => a.Fleet.Contains(share.Type)))
+            {
+                errors.Add($"{icao} traffic: no listed airline flies {share.Type}");
+            }
+        }
+
+        foreach (var airline in served.Where(a => !a.Fleet.Any(t => traffic.Types.Any(s => s.Type == t))))
+        {
+            errors.Add($"{icao} traffic: {airline.Icao} flies none of the listed types");
+        }
+    }
 
     private static void ValidateAirport(AirportData airport, List<string> errors)
     {

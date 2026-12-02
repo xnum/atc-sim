@@ -29,6 +29,25 @@ public class AirlineTests
     }
 
     [Fact]
+    public void A_medium_airport_sees_mostly_737s_regional_turboprops_and_only_a_few_heavies()
+    {
+        // ZKES 只有一條 3000 公尺跑道，規模像高雄、台中：A330 是少數，Heavy 一多尾流間隔就不像中型機場了。
+        var world = World.WithTraffic(Catalog, "ZKES", TrafficLevel.Heavy, seed: 5);
+        var seen = new HashSet<Aircraft>();
+        for (int minute = 0; minute < 8 * 60; minute++)
+        {
+            world.Advance(60);
+            seen.UnionWith(world.Aircraft);
+        }
+
+        double Share(string type) => seen.Count(a => a.Type.Icao == type) / (double)seen.Count;
+        Assert.True(seen.Count > 200, $"only {seen.Count} aircraft");
+        Assert.InRange(Share("A333"), 0.05, 0.16);
+        Assert.InRange(Share("AT72"), 0.27, 0.43);
+        Assert.InRange(Share("B738"), 0.45, 0.65);
+    }
+
+    [Fact]
     public void An_unknown_prefix_is_spoken_as_written()
     {
         Assert.Equal("TST1", Catalog.SpokenCallsign("TST1"));
@@ -48,8 +67,10 @@ public class AirlineTests
         }
 
         Assert.True(seen.Count > 20, $"only {seen.Count} aircraft");
+        var served = Catalog.Airports["ZKES"].Traffic!.Airlines;
         Assert.All(seen, a =>
         {
+            Assert.Contains(a.Callsign[..3], served); // 日本空中通勤只飛日本國內，不會來
             var airline = Catalog.Airlines[a.Callsign[..3]];
             Assert.Contains(a.Type.Icao, airline.Fleet);
             Assert.Equal($"{airline.Telephony} {a.Callsign[3..]}", a.SpokenCallsign);

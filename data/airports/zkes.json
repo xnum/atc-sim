@@ -68,6 +68,14 @@
       ]
     }
   ],
+  "traffic": {
+    "types": [
+      { "type": "B738", "weight": 0.55 },
+      { "type": "AT72", "weight": 0.35 },
+      { "type": "A333", "weight": 0.10 }
+    ],
+    "airlines": ["UIA", "MDA", "CAL", "EVA", "CPA", "JAL", "ANA", "KAL", "JJA", "TWB"]
+  },
   "coastline": [
     { "x": 8, "y": 45 },
     { "x": 6, "y": 22 },

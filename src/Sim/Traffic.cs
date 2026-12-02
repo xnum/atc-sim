@@ -27,7 +27,6 @@ public sealed record TrafficSettings(double ArrivalIntervalSec, double Departure
 /// </summary>
 internal sealed class TrafficGenerator
 {
-    private static readonly (string Type, double Weight)[] Mix = { ("B738", 0.55), ("AT72", 0.25), ("A333", 0.20) };
 
     /// <summary>入口附近有飛機時延後，免得新飛機一出現就和別人失隔。</summary>
     private const double EntryClearNm = 8;
@@ -38,6 +37,7 @@ internal sealed class TrafficGenerator
     private readonly DataCatalog _catalog;
     private readonly AirportData _airport;
     private readonly TrafficSettings _settings;
+    private readonly TrafficMix _mix;
     private readonly HashSet<string> _callsigns = new();
     private double _nextArrivalSec;
     private double _nextDepartureSec;
@@ -47,6 +47,7 @@ internal sealed class TrafficGenerator
         _catalog = catalog;
         _airport = airport;
         _settings = settings;
+        _mix = airport.Traffic ?? throw new InvalidOperationException($"{airport.Icao} has no traffic mix in its airport data");
         _rng = new Random(unchecked(seed * 7919 + 17));
         _nextArrivalSec = 5;
         _nextDepartureSec = 60;
@@ -106,27 +107,23 @@ internal sealed class TrafficGenerator
 
     private string PickType()
     {
-        double roll = _rng.NextDouble();
-        foreach (var (type, weight) in Mix)
+        double roll = _rng.NextDouble() * _mix.Types.Sum(s => s.Weight);
+        foreach (var share in _mix.Types)
         {
-            if ((roll -= weight) < 0)
+            if ((roll -= share.Weight) < 0)
             {
-                return type;
+                return share.Type;
             }
         }
 
-        return Mix[^1].Type;
+        return _mix.Types[^1].Type;
     }
 
-    /// <summary>先依機型比例抽機型，再從有飛這個機型的航空公司裡抽一家：比例不變，也不會出現長榮的 737。</summary>
+    /// <summary>先依機場的機型比重抽機型，再從有飛這座機場、也有這個機型的航空公司裡抽一家：比例不變，也不會出現長榮的 737。</summary>
     private (string Callsign, AircraftType Type) NewFlight()
     {
         string type = PickType();
-        var operators = _catalog.Airlines.Values.Where(a => a.Fleet.Contains(type)).OrderBy(a => a.Icao, StringComparer.Ordinal).ToList();
-        if (operators.Count == 0)
-        {
-            throw new InvalidOperationException($"No airline in airlines.json flies {type}");
-        }
+        var operators = _mix.Airlines.Select(a => _catalog.Airlines[a]).Where(a => a.Fleet.Contains(type)).ToList();
 
         while (true)
         {
