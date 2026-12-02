@@ -104,6 +104,31 @@ public class PilotTests
         Assert.Equal(90, ((HeadingClearance)aircraft.Pilot.Lateral!.Previous!.ReadBack).HeadingDeg);
     }
 
+    public static TheoryData<string> Types => new(DataCatalog.LoadEmbedded().AircraftTypes.Keys);
+
+    [Theory]
+    [MemberData(nameof(Types))]
+    public void The_speeds_the_panel_greys_out_are_exactly_the_ones_the_pilot_refuses(string icao)
+    {
+        // 面板把機型飛不了的速度灰掉，玩家不用背每個機型的範圍。灰掉的格子要和飛行員回 Unable 完全一致：
+        // 灰掉了卻其實能飛，玩家少了工具；沒灰掉卻被拒絕，灰掉就沒意義。12000 呎，不受 250 節限制。
+        var type = DataCatalog.LoadEmbedded().AircraftTypes[icao];
+        int greyed = 0;
+        for (double kt = ClearanceGrid.MinSpeedKt; kt <= ClearanceGrid.MaxSpeedKt; kt += ClearanceGrid.SpeedStepKt)
+        {
+            var aircraft = new Aircraft("KTR1", type, new Vec2(0, 0), 0, 12000, Math.Clamp(220, type.MinSpeedKt, type.MaxSpeedKt));
+            var world = new World(pilot: Delays());
+            world.Add(aircraft);
+            world.Issue(new Transmit("KTR1", SpeedKt: kt));
+            world.Advance(10);
+
+            Assert.Equal(!type.AcceptsSpeed(kt), aircraft.Pilot.Speed!.Phase == ClearancePhase.Unable);
+            greyed += type.AcceptsSpeed(kt) ? 0 : 1;
+        }
+
+        Assert.True(greyed > 0, $"{icao}: the panel grid has speeds this type cannot fly, so some cells must be grey");
+    }
+
     [Fact]
     public void Pilot_refuses_a_speed_outside_the_aircraft_envelope_but_does_the_rest()
     {

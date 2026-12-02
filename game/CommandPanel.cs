@@ -130,6 +130,11 @@ public partial class CommandPanel : Node2D
         }
         else if (TapeRow(p, -1, SpeedValues) is { } speed)
         {
+            if (!Target!.Type.AcceptsSpeed(speed))
+            {
+                return; // 這個機型飛不了的速度灰掉、點了沒反應
+            }
+
             DraftSpeed = DraftSpeed == speed ? null : speed;
         }
         else if (TapeRow(p, 1, AltitudeValues) is { } altitude)
@@ -229,7 +234,7 @@ public partial class CommandPanel : Node2D
             DrawCentered(((int)Heading.Normalize(wantHeading)).ToString("000"), C + dir * (CompassRadius + 26), 15, accent);
         }
 
-        DrawTape(a, -1, SpeedValues, a.IasKt, DraftSpeed, a.Pilot.Speed, "KT", v => $"{v:0}", expect?.SpeedKt);
+        DrawTape(a, -1, SpeedValues, a.IasKt, DraftSpeed, a.Pilot.Speed, "KT", v => $"{v:0}", expect?.SpeedKt, a.Type.AcceptsSpeed);
         DrawTape(a, 1, AltitudeValues, a.AltitudeFt, DraftAltitude, a.Pilot.Altitude, "FT", v => $"{v / 100:000}", expect?.AltitudeFt);
 
         if (_closingSince is { } s)
@@ -315,7 +320,7 @@ public partial class CommandPanel : Node2D
     }
 
     private void DrawTape(Aircraft a, int side, double[] values, double current, double? draft,
-        Clearance<double>? clearance, string unit, Func<double, string> format, double? expected)
+        Clearance<double>? clearance, string unit, Func<double, string> format, double? expected, Func<double, bool>? accepts = null)
     {
         float x = C.X + side * TapeOffset;
         float rowH = TapeHalfHeight * 2 / values.Length;
@@ -327,6 +332,14 @@ public partial class CommandPanel : Node2D
         for (int i = 0; i < values.Length; i++)
         {
             var row = new Rect2(rect.Position.X, top + i * rowH, TapeWidth, rowH);
+            bool enabled = accepts?.Invoke(values[i]) ?? true;
+            if (!enabled)
+            {
+                // 機型飛不了的速度：真實管制員憑經驗知道，玩家看格子就知道，不用試了才被回 Unable。
+                DrawCentered(format(values[i]), row.GetCenter(), 15, Dim with { A = 0.6f });
+                continue;
+            }
+
             if (row.HasPoint(_mouse))
             {
                 DrawRect(row, ScaleColor with { A = 0.12f });

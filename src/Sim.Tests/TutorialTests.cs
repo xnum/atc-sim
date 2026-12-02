@@ -32,6 +32,7 @@ public class TutorialTests
                 Assert.True(!expect.Landing || SpecialCommands.IsAvailable(run.World, aircraft, SpecialCommand.ClearedToLand),
                     $"step {run.StepIndex}: landing disabled ({SpecialCommands.LandingBlocker(run.World, aircraft)})");
                 Assert.True(!expect.Takeoff || SpecialCommands.IsAvailable(run.World, aircraft, SpecialCommand.ClearedForTakeoff), $"step {run.StepIndex}: takeoff disabled");
+                Assert.True(expect.SpeedKt is not { } kt || aircraft.Type.AcceptsSpeed(kt), $"step {run.StepIndex}: speed {expect.SpeedKt} greyed out for {aircraft.Type.Icao}");
                 run.DoItForMe();
                 acted = run.StepIndex;
                 continue;

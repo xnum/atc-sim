@@ -286,7 +286,7 @@ public sealed class Pilot
             Speed = Speak(spd, tick, id);
             t.Speed = spd.Commanded;
             double lowestAltitude = Math.Min(_aircraft.AltitudeFt, t.Altitude ?? _aircraft.AltitudeFt);
-            t.SpeedUnable = spd.Commanded < _aircraft.Type.MinSpeedKt || spd.Commanded > _aircraft.Type.MaxSpeedKt
+            t.SpeedUnable = !_aircraft.Type.AcceptsSpeed(spd.Commanded)
                 || (spd.Commanded > Aircraft.SpeedLimitBelow10000Kt && lowestAltitude < 10000);
         }
 
@@ -800,8 +800,7 @@ public sealed class Pilot
             candidates.Add(sign =>
             {
                 double wrong = spd + sign * ClearanceGrid.SpeedStepKt;
-                if (wrong >= Math.Max(ClearanceGrid.MinSpeedKt, _aircraft.Type.MinSpeedKt)
-                    && wrong <= Math.Min(ClearanceGrid.MaxSpeedKt, _aircraft.Type.MaxSpeedKt)
+                if (wrong >= ClearanceGrid.MinSpeedKt && wrong <= ClearanceGrid.MaxSpeedKt && _aircraft.Type.AcceptsSpeed(wrong)
                     && Math.Abs(wrong - _aircraft.IasKt) >= ClearanceGrid.SpeedStepKt / 2)
                 {
                     t.SpeedReadBack = wrong;

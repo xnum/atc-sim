@@ -4,7 +4,7 @@ public enum WakeCategory { Light, Medium, Heavy }
 
 /// <summary>
 /// 機型性能。數值是近似值，用來呈現機型差異，不是真實性能手冊。
-/// MinSpeedKt / MaxSpeedKt 是飛行員能接受的指定速度範圍，超出就回 Unable。
+/// MinSpeedKt / MaxSpeedKt 是飛行員能接受的指定速度範圍，超出就回 Unable；指令面板的速度帶也把範圍外的格子灰掉。
 /// ApproachSpeedKt 是最後進場速度，低於 MinSpeedKt：只有飛行員在五邊自己減速時才會用到，管制員不能指定。
 /// RotateSpeedKt 是起飛滑跑時離地的速度。
 /// </summary>
@@ -18,7 +18,11 @@ public sealed record AircraftType(
     double MinSpeedKt,
     double MaxSpeedKt,
     double ApproachSpeedKt,
-    double RotateSpeedKt);
+    double RotateSpeedKt)
+{
+    /// <summary>管制員指定這個速度，飛行員接不接受。面板灰掉的格子和飛行員回 Unable 用同一個判斷。</summary>
+    public bool AcceptsSpeed(double kt) => kt >= MinSpeedKt && kt <= MaxSpeedKt;
+}
 
 /// <summary>
 /// 真實航空公司：ICAO 三碼（雷達標籤與進度條上的呼號前綴）、無線電通話代號（Telephony，例如華航 CAL 唸 Dynasty），
