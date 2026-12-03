@@ -321,10 +321,13 @@ public class DepartureTests
         Assert.False(SpecialCommands.IsAvailable(world, first, SpecialCommand.ClearedIlsApproach));
     }
 
-    [Fact]
-    public void The_departure_queue_never_grows_past_its_cap_when_nobody_is_cleared()
+    [Theory]
+    [InlineData(4)]
+    [InlineData(6)] // 隊伍快滿時剛好有兩架在滑行
+    public void The_departure_queue_never_grows_past_its_cap_when_nobody_is_cleared(int seed)
     {
-        var world = World.WithTraffic(Catalog, "ZKES", TrafficLevel.Heavy, seed: 4);
+        // 滑行中的也算在隊伍裡：不然排滿前已經在滑行的幾架到了等待點，隊伍就超過上限。
+        var world = World.WithTraffic(Catalog, "ZKES", TrafficLevel.Heavy, seed);
         int most = 0;
         int departures = 0;
         var seen = new HashSet<string>();
@@ -342,5 +345,44 @@ public class DepartureTests
 
         Assert.Equal(TrafficSettings.MaxDepartureQueue, most);
         Assert.Equal(TrafficSettings.MaxDepartureQueue, departures);
+    }
+
+    [Fact]
+    public void Every_departure_is_seen_taxiing_for_two_minutes_before_it_reaches_the_holding_point_and_calls_ready()
+    {
+        // 原本離場機一出現就在等待點喊 ready，玩家沒有心理準備（2026-12-03 使用者回報）。
+        // 滑行中的預告條要提早出現，內容就是之後到等待點的那架。
+        var world = World.WithTraffic(Catalog, "ZKES", TrafficLevel.Heavy, seed: 4);
+        var taxiing = new Dictionary<string, (ExpectedDeparture Info, double FirstSeen)>();
+        var arrived = new HashSet<string>();
+        while (world.TimeSeconds < 3600)
+        {
+            world.Advance(1);
+            foreach (var e in world.TaxiingDepartures)
+            {
+                taxiing.TryAdd(e.Callsign, (e, world.TimeSeconds));
+            }
+
+            // 有人起飛，隊伍才會動，才看得到排滿後重新開始滑行的那幾架。
+            if (world.Aircraft.FirstOrDefault(a => a.Phase == FlightPhase.Holding) is { } next && world.Aircraft.All(a => a.OnRunway is null)
+                && world.TimeSeconds % 150 < 1)
+            {
+                world.Issue(new ClearedForTakeoff(next.Callsign));
+            }
+
+            foreach (var a in world.Aircraft.Where(a => a.IsDeparture && arrived.Add(a.Callsign)))
+            {
+                Assert.True(taxiing.TryGetValue(a.Callsign, out var seen), $"{a.Callsign} appeared at the holding point without taxiing");
+                Assert.Equal(seen.Info.Type, a.Type);
+                Assert.Equal(seen.Info.Sid, a.Procedure);
+                Assert.True(world.TimeSeconds >= seen.Info.DueSec, $"{a.Callsign} arrived early");
+                // 開局第一架只有開局到它的時間可以預告，其他都要滿兩分鐘。
+                // 每秒看一次，容許 2 秒。
+                Assert.True(seen.Info.DueSec - seen.FirstSeen >= Math.Min(World.DepartureTaxiSec, seen.Info.DueSec) - 2,
+                    $"{a.Callsign} seen taxiing only {seen.Info.DueSec - seen.FirstSeen:0}s ahead");
+            }
+        }
+
+        Assert.True(arrived.Count >= 10, $"only {arrived.Count} departures");
     }
 }

@@ -12,6 +12,9 @@ public partial class RadioSubtitles : Node2D
     private const double ShowSeconds = 12;
     private const int MaxLines = 5;
 
+    /// <summary>字幕占用畫面下緣的高度（滿五行時），左側的進度條架不要畫進來。</summary>
+    public const float Height = 20 + MaxLines * 20 + 8;
+
     private static readonly Color ControllerColor = new("9fc3e6");
     private static readonly Color PilotColor = new("c4f0c9");
 

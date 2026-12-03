@@ -17,7 +17,7 @@ public partial class TutorialOverlay : Node2D
 
     private const float Width = 380;
 
-    /// <summary>提示框上緣；右側的到場進度條架在教學時只用到這裡為止。</summary>
+    /// <summary>提示框上緣；右側的離場進度條架在教學時只用到這裡為止。</summary>
     public const float Top = Hud.BarHeight + 150;
     private const float Pad = 18;
     private const int FontSize = 15;

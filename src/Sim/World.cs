@@ -19,6 +19,9 @@ public sealed class World
     /// <summary>到場飛機出現前多久就知道它要來（進度條架上的預告條）。真實系統提早 15–30 分鐘印出進度條，遊戲縮短成 3 分鐘。</summary>
     public const double ArrivalNoticeSec = 180;
 
+    /// <summary>離場飛機開始滑行到抵達等待點的時間（真實約 5–15 分鐘，遊戲縮短，和到場預告一樣）。</summary>
+    public const double DepartureTaxiSec = 120;
+
     /// <summary>Heavy 起飛後，後面的 Medium / Light 要等這麼久才能開始滑跑（ICAO 起飛尾流間隔）。</summary>
     public const double DepartureWakeSec = 120;
 
@@ -104,6 +107,9 @@ public sealed class World
             .Where(e => e.DueSec - TimeSeconds <= ArrivalNoticeSec)
             .OrderBy(e => e.DueSec)
             .ToList();
+
+    /// <summary>滑行中、還沒到等待點的離場飛機，依到達時間排列。</summary>
+    public IReadOnlyList<ExpectedDeparture> TaxiingDepartures => _traffic?.Taxiing.ToList() ?? new List<ExpectedDeparture>();
 
     /// <summary>
     /// 到場進度條的順序，最上面是下一架落地的：跑道上和已對準 localizer 的排前面，依離跑道頭的距離；
@@ -367,3 +373,5 @@ public sealed record IssuedCommand(long Tick, Command Command);
 
 /// <summary>排定要來、還沒出現的到場飛機：從 <paramref name="EntryFix"/>（<paramref name="Star"/> 的第一個點）進入，預計 <paramref name="DueSec"/> 出現。</summary>
 public sealed record ExpectedArrival(string Callsign, AircraftType Type, string Star, string EntryFix, double DueSec);
+
+public sealed record ExpectedDeparture(string Callsign, AircraftType Type, string Sid, double DueSec);

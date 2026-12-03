@@ -351,7 +351,7 @@ public static class Tutorials
             },
             new TutorialStep[]
             {
-                new InfoStep("左上角是離場進度條：停在跑道頭等待點、等你放行的飛機。地上的飛機只在這裡，雷達上看不到。", dep),
+                new InfoStep("右上角是離場進度條：停在跑道頭等待點、等你放行的飛機。地上的飛機只在這裡，雷達上看不到。", dep),
                 new InfoStep("只有一條跑道，起飛和落地輪流用。到場的 UIA302 還在 25 海浬外，現在放行最安全。", arr),
                 new ActionStep("放行：點進度條上的 JAL301，選「許可起飛」。", new Expect(dep, Takeoff: true)),
                 new WaitStep("它會自己進跑道、滑跑、離地。", dep, w => Find(w, dep)?.Phase == FlightPhase.Airborne),

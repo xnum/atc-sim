@@ -7,7 +7,7 @@ using Godot;
 namespace AtcSim.Game;
 
 /// <summary>
-/// 右側的到場進度條：最上面是下一架落地的（順序見 <see cref="World.ArrivalOrder"/>），
+/// 左側的到場進度條（2026-12-03 從右側搬過來，使用者比較常看左邊）：最上面是下一架落地的（順序見 <see cref="World.ArrivalOrder"/>），
 /// 最下面是還沒進來、預告要來的飛機（淡色，像真實系統提早印出的進度條）。
 /// 點進度條等於點雷達上那架飛機；滑鼠停在進度條上，雷達上那架會亮起來，反過來也一樣。
 /// 順序和距離跟著雷達掃描（每 4 秒）更新，不會在游標底下跳來跳去。
@@ -15,7 +15,7 @@ namespace AtcSim.Game;
 public partial class ArrivalBay : Node2D
 {
     public const float Width = 280;
-    private const float Right = 16;
+    private const float Left = 16;
     private const float StripHeight = 46;
     private const float Gap = 6;
     private const double SweepSeconds = 4.0;
@@ -122,11 +122,9 @@ public partial class ArrivalBay : Node2D
         }
 
         Vector2 size = GetViewportRect().Size;
-        float left = size.X - Right - Width;
-        // 下緣：教學時讓出教學提示框，開著高度輔助時讓出右下角的下滑道剖面。
-        float bottom = Tutorial is not null ? TutorialOverlay.Top - 8
-            : AssistSettings.AltitudeAssist ? size.Y - ProfileView.Height - ProfileView.Margin * 2
-            : size.Y - 16;
+        float left = Left;
+        // 下緣：讓出左下角的無線電字幕。
+        float bottom = size.Y - RadioSubtitles.Height;
 
         float y = Hud.BarHeight + 28;
         DrawString(_sans, new Vector2(left, y), $"到場　跑道 {runway.Id}", fontSize: 16, modulate: Colors.White);

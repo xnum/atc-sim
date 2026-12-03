@@ -84,7 +84,8 @@ public partial class RadioPopups : Node2D
 
         if (Strips.StripRectOf(callsign) is { } strip)
         {
-            return (new Vector2(strip.End.X + 10, strip.GetCenter().Y), true);
+            // 離場進度條架在右側，框往左長。
+            return (new Vector2(strip.Position.X - 10, strip.GetCenter().Y), false);
         }
 
         return null;

@@ -43,6 +43,7 @@ internal sealed class TrafficGenerator
     private readonly TrafficMix _mix;
     private readonly HashSet<string> _callsigns = new();
     private readonly List<(ExpectedArrival Flight, IReadOnlyList<RoutePoint> Route)> _planned = new();
+    private readonly List<(ExpectedDeparture Flight, IReadOnlyList<RoutePoint> Route)> _taxiing = new();
     private double _nextArrivalSec;
     private double _nextDepartureSec;
 
@@ -60,6 +61,9 @@ internal sealed class TrafficGenerator
 
     /// <summary>已排定、還沒出現的到場飛機，依預計時間排列。</summary>
     public IEnumerable<ExpectedArrival> Planned => _planned.Select(p => p.Flight);
+
+    /// <summary>滑行中、還沒到等待點的離場飛機，依到達時間排列。</summary>
+    public IEnumerable<ExpectedDeparture> Taxiing => _taxiing.Select(t => t.Flight);
 
     public IEnumerable<Aircraft> Spawn(double timeSec, IReadOnlyList<Aircraft> existing)
     {
@@ -95,26 +99,39 @@ internal sealed class TrafficGenerator
         }
     }
 
+    /// <summary>
+    /// 離場飛機先開始滑行（進度條架上出現滑行中的預告條），<see cref="World.DepartureTaxiSec"/> 後到等待點、進入頻道，
+    /// 到了才喊 ready。原本一出現就在等待點喊 ready（2026-12-03 使用者回報「一出現就在喊著要走」）。
+    /// </summary>
     private Aircraft? SpawnDeparture(double timeSec, IReadOnlyList<Aircraft> existing)
     {
         var runway = _airport.Runways.FirstOrDefault();
         var sids = runway is null ? new List<Sid>() : _airport.Departures.Where(s => s.Runway == runway.Id).ToList();
-        if (timeSec < _nextDepartureSec || sids.Count == 0)
+        if (sids.Count > 0 && timeSec >= _nextDepartureSec - World.DepartureTaxiSec)
+        {
+            // 等待點加上滑行中的已經排滿：晚點再開始滑行（現實中是地面管制擋在停機坪）。
+            if (existing.Count(a => a.Phase == FlightPhase.Holding) + _taxiing.Count >= TrafficSettings.MaxDepartureQueue)
+            {
+                _nextDepartureSec = timeSec + World.DepartureTaxiSec + RetrySec;
+            }
+            else
+            {
+                var sid = sids[_rng.Next(sids.Count)];
+                var route = sid.Fixes.Select(f => new RoutePoint(f.Fix, _airport.Fixes.First(x => x.Name == f.Fix).Pos, f.AltFt, f.SpeedKt)).ToList();
+                var (callsign, type) = NewFlight(_rng);
+                _taxiing.Add((new ExpectedDeparture(callsign, type, sid.Name, Math.Max(_nextDepartureSec, timeSec)), route));
+                _nextDepartureSec += _settings.DepartureIntervalSec * (0.6 + 0.8 * _rng.NextDouble());
+            }
+        }
+
+        if (_taxiing.Count == 0 || _taxiing[0].Flight.DueSec > timeSec || runway is null)
         {
             return null;
         }
 
-        if (existing.Count(a => a.Phase == FlightPhase.Holding) >= TrafficSettings.MaxDepartureQueue)
-        {
-            _nextDepartureSec = timeSec + RetrySec;
-            return null;
-        }
-
-        _nextDepartureSec = timeSec + _settings.DepartureIntervalSec * (0.6 + 0.8 * _rng.NextDouble());
-        var sid = sids[_rng.Next(sids.Count)];
-        var route = sid.Fixes.Select(f => new RoutePoint(f.Fix, _airport.Fixes.First(x => x.Name == f.Fix).Pos, f.AltFt, f.SpeedKt)).ToList();
-        var (callsign, type) = NewFlight(_rng);
-        return Aircraft.Departure(callsign, type, runway!, route, sid.Name, _catalog.SpokenCallsign(callsign));
+        var (flight, sidRoute) = _taxiing[0];
+        _taxiing.RemoveAt(0);
+        return Aircraft.Departure(flight.Callsign, flight.Type, runway, sidRoute, flight.Sid, _catalog.SpokenCallsign(flight.Callsign));
     }
 
     private static bool EntryIsClear(RoutePoint entry, IReadOnlyList<Aircraft> existing) =>

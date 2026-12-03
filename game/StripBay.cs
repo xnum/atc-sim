@@ -7,19 +7,22 @@ using Godot;
 namespace AtcSim.Game;
 
 /// <summary>
-/// 左側的離場進度條：等待點的排隊順序、跑道上的飛機、跑道是否淨空、上一架起飛是誰、多久前。
+/// 右側的離場進度條：等待點的排隊順序、跑道上的飛機、跑道是否淨空、上一架起飛是誰、多久前，
+/// 最下面是滑行中、還沒到等待點的飛機（淡色，不能點）。
 /// 地面上的離場飛機不在雷達上，所有跑道指令都從這裡下（點進度條開右鍵選單）。
+/// 原本在左側；2026-12-03 和到場對調（使用者比較常看左邊，到場要盯得比較緊）。
 /// </summary>
 public partial class StripBay : Node2D
 {
-    private const float Left = 16;
-    private const float Width = 280;
+    public const float Width = 280;
+    private const float Right = 16;
     private const float StripHeight = 46;
     private const float Gap = 6;
 
     private static readonly Color Text = new("c4d4e4");
     private static readonly Color Dim = new("6f86a0");
     private static readonly Color StripBg = new(0.05f, 0.09f, 0.14f, 0.9f);
+    private static readonly Color NoticeBg = new(0.05f, 0.09f, 0.14f, 0.45f);
     private static readonly Color HoverBg = new(0.1f, 0.18f, 0.27f, 0.95f);
     private static readonly Color Waiting = new("6f86a0");
     private static readonly Color OnRunway = new("f0c060");
@@ -80,19 +83,26 @@ public partial class StripBay : Node2D
             return;
         }
 
+        Vector2 size = GetViewportRect().Size;
+        float left = size.X - Right - Width;
+        // 下緣：教學時讓出教學提示框，開著高度輔助時讓出右下角的下滑道剖面。
+        float bottom = Tutorial is not null ? TutorialOverlay.Top - 8
+            : AssistSettings.AltitudeAssist ? size.Y - ProfileView.Height - ProfileView.Margin * 2
+            : size.Y - 16;
+
         float y = Hud.BarHeight + 28;
-        DrawString(_sans, new Vector2(Left, y), $"離場　跑道 {runway.Id}", fontSize: 16, modulate: Colors.White);
+        DrawString(_sans, new Vector2(left, y), $"離場　跑道 {runway.Id}", fontSize: 16, modulate: Colors.White);
         y += 24;
 
         var occupant = World.Aircraft.FirstOrDefault(a => a.OnRunway?.Id == runway.Id);
         string runwayText = occupant is null ? "跑道淨空" : $"跑道占用：{occupant.Callsign} {PhaseText(occupant)}";
-        DrawString(_sans, new Vector2(Left, y), runwayText, fontSize: 14, modulate: occupant is null ? Rolling : Busy);
+        DrawString(_sans, new Vector2(left, y), runwayText, fontSize: 14, modulate: occupant is null ? Rolling : Busy);
         y += 20;
 
         if (_lastTakeoff is var (cs, type, wake, at))
         {
             var ago = TimeSpan.FromSeconds(World.TimeSeconds - at);
-            DrawString(_sans, new Vector2(Left, y), $"上一架起飛：{cs} {type} {wake}　{(int)ago.TotalMinutes}:{ago.Seconds:00} 前",
+            DrawString(_sans, new Vector2(left, y), $"上一架起飛：{cs} {type} {wake}　{(int)ago.TotalMinutes}:{ago.Seconds:00} 前",
                 fontSize: 14, modulate: Dim);
             y += 20;
         }
@@ -103,16 +113,60 @@ public partial class StripBay : Node2D
             .Where(a => a.IsDeparture && a.Phase != FlightPhase.Airborne)
             .OrderBy(a => a.Phase == FlightPhase.Holding)
             .ToList();
-        if (strips.Count == 0)
+        var taxiing = World.TaxiingDepartures;
+        if (strips.Count == 0 && taxiing.Count == 0)
         {
-            DrawString(_sans, new Vector2(Left, y + 18), "沒有等待離場的飛機", fontSize: 14, modulate: Dim);
+            DrawString(_sans, new Vector2(left, y + 18), "沒有等待離場的飛機", fontSize: 14, modulate: Dim);
         }
 
+        int total = strips.Count + taxiing.Count;
+        int shown = 0;
+        bool Fits() => y + StripHeight <= bottom - (shown + 1 < total ? 22 : 0);
         foreach (var a in strips)
         {
-            DrawStrip(a, new Rect2(Left, y, Width, StripHeight));
+            if (!Fits())
+            {
+                break;
+            }
+
+            DrawStrip(a, new Rect2(left, y, Width, StripHeight));
             y += StripHeight + Gap;
+            shown++;
         }
+
+        foreach (var e in taxiing)
+        {
+            if (shown < strips.Count || !Fits())
+            {
+                break;
+            }
+
+            DrawTaxiing(e, new Rect2(left, y, Width, StripHeight));
+            y += StripHeight + Gap;
+            shown++;
+        }
+
+        if (shown < total)
+        {
+            DrawString(_sans, new Vector2(left, y + 14), $"還有 {total - shown} 架", fontSize: 14, modulate: Dim);
+        }
+    }
+
+    /// <summary>滑行中的預告條：還沒到等待點、還沒在頻道上。</summary>
+    private void DrawTaxiing(ExpectedDeparture e, Rect2 rect)
+    {
+        DrawRect(rect, NoticeBg);
+        DrawRect(rect, Dim with { A = 0.5f }, filled: false, width: 1);
+
+        float x = rect.Position.X + 14;
+        float line1 = rect.Position.Y + 19;
+        float line2 = rect.Position.Y + 38;
+        DrawString(_mono, new Vector2(x, line1), e.Callsign, fontSize: 15, modulate: Dim);
+        DrawString(_mono, new Vector2(x + 88, line1), $"{e.Type.Icao} {e.Type.Wake.ToString()[0]}", fontSize: 13, modulate: Dim);
+        DrawString(_mono, new Vector2(x + 160, line1), e.Sid, fontSize: 13, modulate: Dim);
+
+        var t = TimeSpan.FromSeconds(Math.Max(0, Math.Ceiling(e.DueSec - World.TimeSeconds)));
+        DrawString(_sans, new Vector2(x, line2), $"滑行中，約 {(int)t.TotalMinutes}:{t.Seconds:00} 後到等待點", fontSize: 13, modulate: Dim);
     }
 
     private void DrawStrip(Aircraft a, Rect2 rect)
