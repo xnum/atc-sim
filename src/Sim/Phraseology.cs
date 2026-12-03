@@ -173,6 +173,10 @@ internal static class Phraseology
 
     public static string RequestLower(Aircraft aircraft) => $"{aircraft.SpokenCallsign}, request lower";
 
+    /// <summary>算出來到 3 海浬會太高或太快：unable 是 ICAO 標準用語，要求引導重新進場。</summary>
+    public static string UnableApproach(Aircraft aircraft, string why) =>
+        $"{aircraft.SpokenCallsign}, unable to continue the approach, {why}, request vectors";
+
     public static string ThroughTheLocalizer(Aircraft aircraft, double headingDeg) =>
         $"{aircraft.SpokenCallsign}, through the localizer on heading {Hdg(headingDeg)}, request approach clearance";
 

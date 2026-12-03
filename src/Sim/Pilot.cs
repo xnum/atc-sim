@@ -121,7 +121,7 @@ public sealed class Pilot
     private long? _waitingSinceTick;
 
     /// <summary>飛行員主動發話的狀況。每種狀況講過一次就不再講，直到狀況重來（重飛、新的進場許可、離開等待航線）。</summary>
-    private enum PilotRequest { ReadyForDeparture, StillWaiting, FurtherInstructions, Lower, ThroughLocalizer, Established, LandingClearance, HoldTooLong }
+    private enum PilotRequest { ReadyForDeparture, StillWaiting, FurtherInstructions, Lower, ThroughLocalizer, Established, LandingClearance, HoldTooLong, UnableApproach }
 
     // 主動發話的門檻（暫定）。
     private const double StillWaitingSec = 240;
@@ -490,6 +490,23 @@ public sealed class Pilot
                 return;
             }
 
+            // 心算到 3 海浬：就算管制員給最低的高度也太高或太快，先講，讓管制員帶出去重來，不要默默飛到檢查點才重飛。
+            // 最低高度是面板上能給的最低高度；在下滑道上方、又低於它的飛機（重飛後之類）就從現在高度算。
+            if (along > Ils.StabilizationGateNm && !_requested.Contains(PilotRequest.UnableApproach)
+                && a.PredictUnstableAtGate(Math.Min(ClearanceGrid.MinAltitudeFt, a.AltitudeFt)) is { } why && Once(PilotRequest.UnableApproach))
+            {
+                Say(env, tick, Phraseology.UnableApproach(a, why));
+                return;
+            }
+
+            // 給低一點就來得及，但許可高度會讓它停在下滑道上方：要求下降。急的，不等頻率安靜。
+            if (!a.GlideslopeCaptured && !_requested.Contains(PilotRequest.UnableApproach) && !_requested.Contains(PilotRequest.Lower)
+                && a.PredictUnstableAtGate(a.ClearedAltitudeFt) == "too high" && Once(PilotRequest.Lower))
+            {
+                Say(env, tick, Phraseology.RequestLower(a));
+                return;
+            }
+
             // 對準了、快到了，還沒有落地許可（沒聽到的不算）。
             if (along <= LandingClearanceRequestNm && along > Ils.DecisionDistanceNm
                 && Landing is not { Phase: ClearancePhase.ReadBack or ClearancePhase.Executing }
@@ -536,6 +553,7 @@ public sealed class Pilot
         _requested.Remove(PilotRequest.ThroughLocalizer);
         _requested.Remove(PilotRequest.Established);
         _requested.Remove(PilotRequest.LandingClearance);
+        _requested.Remove(PilotRequest.UnableApproach);
     }
 
     /// <summary>

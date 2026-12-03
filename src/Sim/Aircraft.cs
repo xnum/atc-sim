@@ -516,7 +516,7 @@ public sealed class Aircraft
         {
             double delta = AltitudeFt - Ils.GlidepathFt(rwy, along);
             bool crossed = _previousGlidepathDelta is { } previous && Math.Sign(previous) != Math.Sign(delta);
-            if (Math.Abs(delta) <= 30 || crossed)
+            if (Math.Abs(delta) <= GlideslopeCaptureFt || crossed)
             {
                 GlideslopeCaptured = true;
             }
@@ -730,27 +730,96 @@ public sealed class Aircraft
         }
 
         // 五邊上放襟翼、放輪子，減速比平飛快。下降中只能用下降剩下的能量減速。
-        double decel = shortFinal ? Math.Max(Type.DecelKtPerSec, LandingConfigDecelKtPerSec) : Type.DecelKtPerSec;
+        double decel = LevelDecelKtPerSec(shortFinal);
         if (VerticalSpeedFpm < 0)
         {
-            decel = Math.Min(decel, Math.Max(0, EnergyBudgetKtPerSec - DescentCostKtPerSec(-VerticalSpeedFpm)));
+            decel = Math.Min(decel, Math.Max(0, EnergyBudgetKtPerSec - DescentCostKtPerSec(-VerticalSpeedFpm, TasKt)));
         }
         double diff = target - IasKt;
         double maxChange = (diff > 0 ? Type.AccelKtPerSec : decel) * dt;
         IasKt += Math.Clamp(diff, -maxChange, maxChange);
     }
 
+    private double LevelDecelKtPerSec(bool shortFinal) =>
+        shortFinal ? Math.Max(Type.DecelKtPerSec, LandingConfigDecelKtPerSec) : Type.DecelKtPerSec;
+
     /// <summary>現在的外形能消耗多少能量（換算成平飛減速率）。</summary>
     private double EnergyBudgetKtPerSec =>
-        LocalizerCaptured && ApproachRunway is { } rwy && Ils.AlongTrackNm(rwy, Position) <= Ils.SpeedReductionNm
-            ? LandingConfigBudgetKtPerSec
-            : Math.Max(Type.DecelKtPerSec * SpeedbrakeFactor, LocalizerCaptured ? ApproachConfigBudgetKtPerSec : 0);
+        EnergyBudget(LocalizerCaptured, LocalizerCaptured && ApproachRunway is { } rwy && Ils.AlongTrackNm(rwy, Position) <= Ils.SpeedReductionNm);
+
+    private double EnergyBudget(bool localizerCaptured, bool shortFinal) =>
+        shortFinal ? LandingConfigBudgetKtPerSec
+            : Math.Max(Type.DecelKtPerSec * SpeedbrakeFactor, localizerCaptured ? ApproachConfigBudgetKtPerSec : 0);
 
     /// <summary>以這個下降率下降、維持速度要用掉的能量（kt/s）。</summary>
-    private double DescentCostKtPerSec(double descentFpm) => DecelKtPerSecPerRadian * descentFpm / (TasKt * FtPerMinPerKt);
+    private static double DescentCostKtPerSec(double descentFpm, double tasKt) => DecelKtPerSecPerRadian * descentFpm / (tasKt * FtPerMinPerKt);
 
     /// <summary>不加速能下降多快：機型的下降率，但不超過能量預算全拿去下降的下降率（越慢越受限）。</summary>
-    private double MaxDescentFpm => Math.Min(Type.DescentFpm, EnergyBudgetKtPerSec / DecelKtPerSecPerRadian * TasKt * FtPerMinPerKt);
+    private double MaxDescentFpm => MaxDescentFpmWith(EnergyBudgetKtPerSec, TasKt);
+
+    private double MaxDescentFpmWith(double budget, double tasKt) => Math.Min(Type.DescentFpm, budget / DecelKtPerSecPerRadian * tasKt * FtPerMinPerKt);
+
+    /// <summary>
+    /// 飛行員心算（已對準 localizer 時）：從現在起全力下降追下滑道、追上後照常減速，到穩定檢查點（3 海浬）時
+    /// 會是 "too high"、"too fast"，還是來得及（null）。指定速度照樣守到 5 海浬。
+    /// 下滑道上方的飛機最低只降到 <paramref name="floorFt"/>：許可高度（現在的許可夠不夠），或管制員能給的最低高度（怎樣都辦不到嗎）。
+    /// 用和實際飛行同一套能量公式，每步 0.05 海浬；判斷留一點餘裕，寧可晚講也不要講錯。
+    /// </summary>
+    internal string? PredictUnstableAtGate(double floorFt)
+    {
+        if (!LocalizerCaptured || ApproachRunway is not { } rwy)
+        {
+            return null;
+        }
+
+        const double stepNm = 0.05;
+        double along = Ils.AlongTrackNm(rwy, Position);
+        double alt = AltitudeFt, ias = IasKt;
+        bool onGlideslope = GlideslopeCaptured;
+        for (double x = along; x > Ils.StabilizationGateNm; x -= stepNm)
+        {
+            bool shortFinal = x <= Ils.SpeedReductionNm;
+            double tas = ias * (1 + 0.02 * alt / 1000.0);
+            double dt = stepNm / tas * 3600.0;
+            double budget = EnergyBudget(true, shortFinal);
+            double next = Ils.GlidepathFt(rwy, x - stepNm);
+            double vs;
+            if (onGlideslope)
+            {
+                vs = (alt - next) / dt * 60.0;
+                alt = next;
+            }
+            else if (alt > next)
+            {
+                // 許可高度剛好在下滑道附近時，實際截獲差幾秒就是截不截得到：多給 100 呎，邊界上寧可不講。
+                double floor = floorFt - UnstableMarginFt;
+                vs = alt > floor ? MaxDescentFpmWith(budget, tas) : 0;
+                alt = Math.Max(floor, alt - vs / 60.0 * dt);
+                if (alt <= next + GlideslopeCaptureFt) // 和實際截獲一樣：貼近 30 呎內就算
+                {
+                    alt = next;
+                    onGlideslope = true;
+                }
+            }
+            else
+            {
+                vs = 0; // 在下滑道下方：平飛等下滑道下來
+                onGlideslope = alt >= next - GlideslopeCaptureFt;
+            }
+
+            double target = shortFinal ? Type.ApproachSpeedKt : AssignedSpeedKt ?? Math.Min(ias, InitialApproachSpeedKt);
+            double decel = Math.Min(LevelDecelKtPerSec(shortFinal), Math.Max(0, budget - DescentCostKtPerSec(vs, tas)));
+            ias = Math.Max(Math.Min(ias, target), ias - decel * dt);
+        }
+
+        return !onGlideslope && alt > Ils.GlidepathFt(rwy, Ils.StabilizationGateNm) + UnstableMarginFt ? "too high"
+            : ias > Type.ApproachSpeedKt + 20 + UnstableMarginKt ? "too fast"
+            : null;
+    }
+
+    private const double GlideslopeCaptureFt = 30;
+    private const double UnstableMarginFt = 100;
+    private const double UnstableMarginKt = 3;
 
     /// <summary>照程序減速：在通過有速度限制的航點前減到該速度。</summary>
     private double RouteSpeedTarget()

@@ -70,11 +70,13 @@ public class AutoplayTests(ITestOutputHelper output)
     {
         private readonly Runway _rwy = world.ActiveRunway!;
         private double _lastTakeoffClearance = double.NegativeInfinity;
+        private int _heard;
 
         private Vec2 Gate => _rwy.Threshold.Move(_rwy.CourseDeg + 180, 14);
 
         public void Act()
         {
+            Answer();
             ReleaseDeparture();
             foreach (var a in world.Aircraft.Where(a => a.Phase == FlightPhase.Airborne && !a.IsDeparture).ToList())
             {
@@ -97,6 +99,28 @@ public class AutoplayTests(ITestOutputHelper output)
                 {
                     // 和玩家一樣照 ICAO：跑道淨空、前面沒有到場機才能許可落地。
                     world.Issue(new ClearedToLand(a.Callsign, _rwy.Id));
+                }
+            }
+        }
+
+        /// <summary>和玩家一樣回應飛行員：要求下降就給最低引導高度；說來不及就叫它重飛，之後重新引導。</summary>
+        private void Answer()
+        {
+            for (; _heard < world.Radio.Count; _heard++)
+            {
+                var m = world.Radio[_heard];
+                if (m.Speaker != Speaker.Pilot)
+                {
+                    continue;
+                }
+
+                if (m.Text.EndsWith(", request lower"))
+                {
+                    world.Issue(new Transmit(m.Callsign, AltitudeFt: ClearanceGrid.MinAltitudeFt));
+                }
+                else if (m.Text.Contains("unable to continue the approach"))
+                {
+                    world.Issue(new GoAround(m.Callsign));
                 }
             }
         }

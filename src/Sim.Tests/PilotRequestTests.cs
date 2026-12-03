@@ -178,6 +178,110 @@ public class PilotRequestTests
         Assert.Empty(Said(world, "request lower"));
     }
 
+    [Fact]
+    public void Established_high_at_SENDA_the_pilot_asks_for_lower_at_once_while_there_is_still_time()
+    {
+        // SENDA 在延長線上、6000 呎，比下滑道高約 1200 呎（不到 1500 呎的一般門檻）。
+        // 許可 ILS 後截獲 localizer，許可高度還是 6000：照這樣永遠截不到下滑道。飛行員一建立就要求下降，
+        // 這時叫它下去還來得及落地；原本要等到 3 海浬才因太高重飛。
+        var (world, aircraft) = Setup(OnApproach(15), Rwy.CourseDeg, 6000, 210);
+        world.Issue(new ClearedApproach(aircraft.Callsign, "05"));
+        world.Issue(new ClearedToLand(aircraft.Callsign, "05"));
+
+        while (Said(world, "request lower").Count == 0 && world.TimeSeconds < 60)
+        {
+            world.Advance(World.TickSeconds);
+        }
+
+        Assert.Equal("KTR1, request lower", Assert.Single(Said(world, "request lower")).Text);
+        Assert.True(aircraft.DistanceToThresholdNm > 14, $"asked at {aircraft.DistanceToThresholdNm:F1}nm");
+
+        world.Issue(new Transmit(aircraft.Callsign, AltitudeFt: ClearanceGrid.MinAltitudeFt));
+        world.Advance(400);
+        Assert.Contains(world.Events, e => e.Kind == SimEventKind.Landed);
+        Assert.Empty(Said(world, "unable"));
+    }
+
+    [Fact]
+    public void A_pilot_who_cannot_get_down_in_time_says_so_long_before_the_go_around()
+    {
+        // 8 海浬、比下滑道高 900 呎、220 節：就算管制員給最低的 2000 呎，全力下降也追不上下滑道。
+        // 飛行員一算出來就講，管制員還有一分多鐘可以帶它出去重來，而不是飛到 3 海浬才重飛（−15）。
+        var (world, aircraft) = Setup(OnApproach(8), Rwy.CourseDeg, Ils.GlidepathFt(Rwy, 8) + 900, 220);
+        world.Issue(new ClearedApproach(aircraft.Callsign, "05"));
+        world.Issue(new ClearedToLand(aircraft.Callsign, "05"));
+        world.Issue(new Transmit(aircraft.Callsign, AltitudeFt: ClearanceGrid.MinAltitudeFt));
+
+        while (!world.Events.Any(e => e.Kind == SimEventKind.GoAround) && world.TimeSeconds < 400)
+        {
+            world.Advance(World.TickSeconds);
+        }
+
+        var unable = Assert.Single(Said(world, "unable to continue the approach"));
+        Assert.Equal("KTR1, unable to continue the approach, too high, request vectors", unable.Text);
+        var goAround = Assert.Single(world.Events, e => e.Kind == SimEventKind.GoAround);
+        Assert.Equal("unstable approach, too high", goAround.Detail); // 管制員不理它，到檢查點照樣重飛
+        Assert.True((goAround.Tick - unable.Tick) * World.TickSeconds >= 60, "too little warning");
+    }
+
+    [Fact]
+    public void Held_too_fast_to_five_miles_the_pilot_says_it_cannot_slow_down_in_time()
+    {
+        // 管制員要它 230 節保持到 5 海浬：剩 2 海浬減不到進場速度 + 20。一截獲就講。
+        var (world, aircraft) = Setup(OnApproach(14, rightNm: 2), Rwy.CourseDeg - 30, 3000, 230);
+        world.Issue(new Transmit(aircraft.Callsign, SpeedKt: 230));
+        world.Issue(new ClearedApproach(aircraft.Callsign, "05"));
+        world.Issue(new ClearedToLand(aircraft.Callsign, "05"));
+
+        while (Said(world, "unable").Count == 0 && world.TimeSeconds < 400)
+        {
+            world.Advance(World.TickSeconds);
+        }
+
+        Assert.Equal("KTR1, unable to continue the approach, too fast, request vectors", Assert.Single(Said(world, "unable")).Text);
+        Assert.True(aircraft.DistanceToThresholdNm > 8, $"said at {aircraft.DistanceToThresholdNm:F1}nm");
+    }
+
+    [Theory]
+    [InlineData("B738", 10, 900)]
+    [InlineData("A333", 12, 1200)] // 剛好在邊界上：寧可不講
+    [InlineData("AT72", 10, 300)]
+    [InlineData("B738", 12, 600)]
+    public void A_pilot_who_will_make_it_never_cries_wolf(string type, double alongNm, double aboveFt)
+    {
+        // 說了 unable 就要真的辦不到，不然玩家會白白把能落地的飛機帶出去。這些都是能落地、而且貼近邊界的情況。
+        var world = new World(Airport);
+        var aircraft = new Aircraft("KTR1", Catalog.AircraftTypes[type], OnApproach(alongNm), Rwy.CourseDeg,
+            Ils.GlidepathFt(Rwy, alongNm) + aboveFt, Math.Min(220, Catalog.AircraftTypes[type].MaxSpeedKt - 20));
+        world.Add(aircraft);
+        world.Issue(new ClearedApproach(aircraft.Callsign, "05"));
+        world.Issue(new ClearedToLand(aircraft.Callsign, "05"));
+        world.Issue(new Transmit(aircraft.Callsign, AltitudeFt: ClearanceGrid.MinAltitudeFt));
+
+        world.Advance(400);
+
+        Assert.Contains(world.Events, e => e.Kind == SimEventKind.Landed);
+        Assert.Empty(Said(world, "unable"));
+    }
+
+    [Fact]
+    public void Levelling_off_within_thirty_feet_of_the_glideslope_counts_as_making_it()
+    {
+        // 下到 2000 呎時剛好在下滑道下方 30 呎內：實際會截獲並落地。預測若要求「完全碰到」才算截獲，就會誤報 too high。
+        var world = new World(Airport);
+        var aircraft = new Aircraft("KTR1", Catalog.AircraftTypes["AT72"], OnApproach(13), Rwy.CourseDeg,
+            Ils.GlidepathFt(Rwy, 13) + 900, 190);
+        world.Add(aircraft);
+        world.Issue(new ClearedApproach(aircraft.Callsign, "05"));
+        world.Issue(new ClearedToLand(aircraft.Callsign, "05"));
+        world.Issue(new Transmit(aircraft.Callsign, AltitudeFt: ClearanceGrid.MinAltitudeFt, SpeedKt: 190));
+
+        world.Advance(400);
+
+        Assert.Contains(world.Events, e => e.Kind == SimEventKind.Landed);
+        Assert.Empty(Said(world, "unable"));
+    }
+
     // 往北 20 海浬到 B，程序在 C 結束。
     private static readonly IReadOnlyList<RoutePoint> Route = new[]
     {
