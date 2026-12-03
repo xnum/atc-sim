@@ -138,6 +138,37 @@ public class ApproachTests
     }
 
     [Fact]
+    public void High_and_fast_on_final_cannot_dive_onto_the_glideslope_in_time()
+    {
+        // 8 海浬、比下滑道高 900 呎、220 節：要追下滑道就減不了速，飛得快每呎下降吃掉的距離更多，
+        // 降到 1500 呎時下滑道已經在下面了。沒有能量耦合時邊降邊減到 175 節，追得上、落得了地。
+        var (world, aircraft) = Setup(OnApproach(8), Rwy.CourseDeg, Ils.GlidepathFt(Rwy, 8) + 900, 220);
+        world.Issue(new ClearedApproach(aircraft.Callsign, "05"));
+        world.Issue(new ClearedToLand(aircraft.Callsign, "05"));
+        world.Issue(new Transmit(aircraft.Callsign, AltitudeFt: 1500));
+
+        Fly(world, aircraft, 400);
+
+        var ga = Assert.Single(world.Events, e => e.Kind == SimEventKind.GoAround);
+        Assert.Contains("too high", ga.Detail);
+    }
+
+    [Fact]
+    public void Slightly_high_on_final_with_room_to_spare_still_lands()
+    {
+        // 同樣 220 節、高 900 呎，但在 10 海浬就叫下降：距離夠，從上方截獲下滑道再減速。
+        var (world, aircraft) = Setup(OnApproach(10), Rwy.CourseDeg, Ils.GlidepathFt(Rwy, 10) + 900, 220);
+        world.Issue(new ClearedApproach(aircraft.Callsign, "05"));
+        world.Issue(new ClearedToLand(aircraft.Callsign, "05"));
+        world.Issue(new Transmit(aircraft.Callsign, AltitudeFt: 1500));
+
+        Fly(world, aircraft, 400);
+
+        Assert.DoesNotContain(world.Events, e => e.Kind == SimEventKind.GoAround);
+        Assert.Contains(world.Events, e => e.Kind == SimEventKind.Landed);
+    }
+
+    [Fact]
     public void Assigned_speed_is_cancelled_at_five_miles_and_the_aircraft_lands_at_approach_speed()
     {
         var (world, aircraft) = Setup(OnApproach(12), Rwy.CourseDeg, 3000, 180);

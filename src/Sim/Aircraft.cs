@@ -50,6 +50,19 @@ public sealed class Aircraft
     private const double VacateSpeedKt = 30;
     private const double LandingConfigDecelKtPerSec = 1.5;
 
+    /// <summary>
+    /// 能量管理：慢車時阻力是固定的，要分給下降和減速，不能同時用最大下降率下降又照常減速。
+    /// 下降角每 1° 吃掉約 0.33 kt/s 的減速能力（g·sinγ）。預算（換算成平飛減速率）：
+    /// 乾淨外形加減速板 = 平飛減速率 × 1.5，約 4.5° 下降不減速；乾淨外形不用減速板時 3° 剛好減不了速（Airbus、SKYbrary 都這麼說）。
+    /// 截獲 LOC 後可以放輪子和襟翼，至少 2.0；五海浬內落地外形 2.5。3° 下滑道上分別剩 1.0、1.5 kt/s，
+    /// 約每海浬 20、30 節，在 SKYbrary（進場外形 10–20）和 Airbus（落地外形 20–30）的上緣；再被平飛減速率限制，所以下滑道上和原本一樣。
+    /// 下降優先：要下降就先下降，減速用剩下的；在下滑道上高度被鎖住，只能少減速。
+    /// </summary>
+    private const double SpeedbrakeFactor = 1.5;
+    private const double ApproachConfigBudgetKtPerSec = 2.0;
+    private const double LandingConfigBudgetKtPerSec = 2.5;
+    private const double FtPerMinPerKt = 6076.12 / 60;
+
     /// <summary>起飛：滑進跑道的時間、地面加速率、中止起飛的減速率、之後還能中止的最高速度。</summary>
     private const double LineUpSeconds = 20;
     private const double GroundAccelKtPerSec = 4.5; // B738 約 35 秒到 Vr
@@ -61,6 +74,7 @@ public sealed class Aircraft
 
     private const double GravityMps2 = 9.80665;
     private const double MpsPerKt = 0.514444;
+    private const double DecelKtPerSecPerRadian = GravityMps2 / MpsPerKt;
 
     private readonly List<RoutePoint> _route;
     private int _nextIndex;
@@ -188,8 +202,11 @@ public sealed class Aircraft
     /// <summary>到跑道頭的距離（沿延長線）；沒有許可進場為 null。</summary>
     public double? DistanceToThresholdNm => ApproachRunway is { } r ? Ils.AlongTrackNm(r, Position) : null;
 
+    /// <summary>平常不會貼著最大速度（VMO）飛，留這麼多餘裕。</summary>
+    public const double VmoMarginKt = 20;
+
     /// <summary>離場爬升速度。</summary>
-    public double DepartureSpeedKt => Math.Min(SpeedLimitBelow10000Kt, Type.MaxSpeedKt - 20);
+    public double DepartureSpeedKt => Math.Min(SpeedLimitBelow10000Kt, Type.MaxSpeedKt - VmoMarginKt);
 
     /// <summary>截獲 LOC 後、五海浬前，沒有速度指示時飛行員自己飛的速度。</summary>
     public double InitialApproachSpeedKt => Math.Max(Type.MinSpeedKt, Type.ApproachSpeedKt + 30);
@@ -641,7 +658,7 @@ public sealed class Aircraft
         }
         else
         {
-            rateFpm = target > AltitudeFt ? Type.ClimbFpm : Type.DescentFpm;
+            rateFpm = target > AltitudeFt ? Type.ClimbFpm : MaxDescentFpm;
         }
 
         double diff = target - AltitudeFt;
@@ -674,7 +691,12 @@ public sealed class Aircraft
         }
 
         // 一旦開始朝這個限制下降就鎖定，一路降到底，不會降一下、平飛一下。
-        double minutesNeeded = (AltitudeFt - constraintAlt) / Type.DescentFpm;
+        // 同一點之前要減速的話，減速要在下降完之後平飛做（下降時減不了速），所以再提早這段時間。
+        double minutesNeeded = (AltitudeFt - constraintAlt) / MaxDescentFpm;
+        if (FindNextConstraint(p => p.SpeedKt) is var (constraintSpeed, _, speedIndex) && speedIndex <= index && IasKt > constraintSpeed)
+        {
+            minutesNeeded += (IasKt - constraintSpeed) / Type.DecelKtPerSec / 60.0;
+        }
         double minutesToFix = distanceNm / GroundSpeedKt * 60.0;
         if (_descendingToIndex == index || minutesToFix <= minutesNeeded * 1.1 + 0.25)
         {
@@ -707,12 +729,28 @@ public sealed class Aircraft
             target = Math.Min(target, Math.Max(Type.MinSpeedKt, HoldingSpeedKt)); // 進等待自己減到等待速度
         }
 
-        // 五邊上放襟翼、放輪子，減速比平飛快。
+        // 五邊上放襟翼、放輪子，減速比平飛快。下降中只能用下降剩下的能量減速。
         double decel = shortFinal ? Math.Max(Type.DecelKtPerSec, LandingConfigDecelKtPerSec) : Type.DecelKtPerSec;
+        if (VerticalSpeedFpm < 0)
+        {
+            decel = Math.Min(decel, Math.Max(0, EnergyBudgetKtPerSec - DescentCostKtPerSec(-VerticalSpeedFpm)));
+        }
         double diff = target - IasKt;
         double maxChange = (diff > 0 ? Type.AccelKtPerSec : decel) * dt;
         IasKt += Math.Clamp(diff, -maxChange, maxChange);
     }
+
+    /// <summary>現在的外形能消耗多少能量（換算成平飛減速率）。</summary>
+    private double EnergyBudgetKtPerSec =>
+        LocalizerCaptured && ApproachRunway is { } rwy && Ils.AlongTrackNm(rwy, Position) <= Ils.SpeedReductionNm
+            ? LandingConfigBudgetKtPerSec
+            : Math.Max(Type.DecelKtPerSec * SpeedbrakeFactor, LocalizerCaptured ? ApproachConfigBudgetKtPerSec : 0);
+
+    /// <summary>以這個下降率下降、維持速度要用掉的能量（kt/s）。</summary>
+    private double DescentCostKtPerSec(double descentFpm) => DecelKtPerSecPerRadian * descentFpm / (TasKt * FtPerMinPerKt);
+
+    /// <summary>不加速能下降多快：機型的下降率，但不超過能量預算全拿去下降的下降率（越慢越受限）。</summary>
+    private double MaxDescentFpm => Math.Min(Type.DescentFpm, EnergyBudgetKtPerSec / DecelKtPerSecPerRadian * TasKt * FtPerMinPerKt);
 
     /// <summary>照程序減速：在通過有速度限制的航點前減到該速度。</summary>
     private double RouteSpeedTarget()

@@ -10,6 +10,27 @@ public class DemoScenarioTests
     private const double LateralToleranceNm = 1.5;
 
     [Fact]
+    public void A_turboprop_enters_below_its_maximum_speed_while_jets_fly_the_published_250()
+    {
+        // 入口的 250 節是上限。ATR72 的最大速度（VMO）就是 250 節，平常不會貼著它飛。
+        var catalog = DataCatalog.LoadEmbedded();
+        var world = World.FromScenario(catalog, "demo");
+        var entry = new Dictionary<string, (string Type, double Speed)>();
+        while (world.TimeSeconds < 25 * 60)
+        {
+            world.Advance(World.TickSeconds);
+            foreach (var aircraft in world.Aircraft)
+            {
+                entry.TryAdd(aircraft.Callsign, (aircraft.Type.Icao, aircraft.IasKt));
+            }
+        }
+
+        Assert.All(entry.Values.Where(e => e.Type == "AT72"), e => Assert.Equal(230, e.Speed, 1));
+        Assert.All(entry.Values.Where(e => e.Type == "B738"), e => Assert.Equal(250, e.Speed, 1));
+        Assert.Contains(entry.Values, e => e.Type == "AT72");
+    }
+
+    [Fact]
     public void Every_arrival_crosses_each_fix_at_its_published_altitude_and_speed()
     {
         var catalog = DataCatalog.LoadEmbedded();

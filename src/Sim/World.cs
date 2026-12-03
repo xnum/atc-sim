@@ -177,8 +177,10 @@ public sealed class World
     /// <summary>到場飛機在程序第一個航點出現，用該點的高度與速度，朝第二個航點飛。</summary>
     internal static Aircraft CreateArrival(string callsign, string spokenCallsign, AircraftType type, IReadOnlyList<RoutePoint> route, string star)
     {
+        // 程序上的速度是上限：ATR72 的最大速度就是 250 節，不會照入口的 250 飛。
         var entry = route[0];
-        return new Aircraft(callsign, type, entry.Pos, entry.Pos.BearingTo(route[1].Pos), entry.AltFt!.Value, entry.SpeedKt!.Value, route, spokenCallsign)
+        double speedKt = Math.Min(entry.SpeedKt!.Value, type.MaxSpeedKt - Sim.Aircraft.VmoMarginKt);
+        return new Aircraft(callsign, type, entry.Pos, entry.Pos.BearingTo(route[1].Pos), entry.AltFt!.Value, speedKt, route, spokenCallsign)
         {
             Procedure = star,
         };
