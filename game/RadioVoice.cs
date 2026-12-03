@@ -210,7 +210,7 @@ public partial class RadioVoice : Node
         float rate = RateFor(needed);
         long id = _nextId++;
         _utterances[id] = new Utterance(voice, words, rate, seconds, Time.GetTicksMsec());
-        DisplayServer.TtsSpeak(text, voice, pitch: pitch, rate: rate, utteranceId: id, interrupt: true);
+        DisplayServer.TtsSpeak(text, voice, volume: Math.Min(100, VoiceSettings.Volume), pitch: pitch, rate: rate, utteranceId: id, interrupt: true);
         Log($"speak #{id} {message.Callsign} {voice} rate {rate:F2} pitch {pitch:F2} target {seconds:F1}s: {text}");
     }
 

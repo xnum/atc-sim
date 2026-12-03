@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using AtcSim.Sim;
@@ -6,7 +7,7 @@ using Godot;
 namespace AtcSim.Game;
 
 /// <summary>
-/// 神經網路語音的聲音選擇，存在 user://settings.cfg 的 [audio]：管制員用哪個說話者、飛行員不用哪些說話者。
+/// 神經網路語音的聲音選擇與音量，存在 user://settings.cfg 的 [audio]：管制員用哪個說話者、飛行員不用哪些說話者、音量。
 /// 在設定頁試聽後挑；遊戲每句話都重新讀，改了下一句就生效。
 /// </summary>
 public static class VoiceSettings
@@ -14,6 +15,24 @@ public static class VoiceSettings
     private const string Path = "user://settings.cfg";
     private static int? _controller;
     private static HashSet<int>? _excluded;
+    private static int? _volume;
+
+    public const int MaxVolume = 200;
+    public const int VolumeStep = 10;
+
+    /// <summary>
+    /// 無線電語音的音量（百分比，0–200，預設 100）。2026-12-03 使用者要求（又覺得沒聲音）。
+    /// 100 以下直接調小；100 以上把壓縮器的補償加大、交給限制器擋在 -1 dBFS：峰值不變、平均變大，聽起來更大聲但更扁。
+    /// </summary>
+    public static int Volume
+    {
+        get => _volume ??= Math.Clamp(Load().GetValue("audio", "volume", 100).AsInt32(), 0, MaxVolume);
+        set
+        {
+            _volume = Math.Clamp(value, 0, MaxVolume);
+            Save("volume", _volume.Value);
+        }
+    }
 
     public static int ControllerSpeaker
     {

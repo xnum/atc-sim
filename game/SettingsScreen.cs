@@ -131,6 +131,15 @@ public partial class SettingsScreen : Node2D
         x = left;
         Toggle(ref x, y, "念出無線電", AssistSettings.RadioVoice, v => AssistSettings.RadioVoice = v, 110);
         DrawString(_font, new Vector2(x + 12, y + 25), "關掉後只看字幕，遊戲照常；遊戲中上方的「語音」也能切換", fontSize: 14, modulate: Dim);
+        y += 50;
+        // 音量：改了念一句給你聽（有模型用管制員的聲音，沒有就用系統語音的音量，最大 100）。
+        int volume = VoiceSettings.Volume;
+        DrawString(_font, new Vector2(left, y + 25), "音量", fontSize: 16, modulate: Colors.White);
+        Button(new Rect2(left + 52, y, 40, 36), "−", false, () => SetVolume(volume - VoiceSettings.VolumeStep));
+        DrawString(_font, new Vector2(left + 104, y + 25), $"{volume}%", fontSize: 17, modulate: Colors.White);
+        Button(new Rect2(left + 170, y, 40, 36), "+", false, () => SetVolume(volume + VoiceSettings.VolumeStep));
+        Button(new Rect2(left + 224, y, 80, 36), "回預設", false, () => SetVolume(100));
+        DrawString(_font, new Vector2(left + 320, y + 25), "超過 100% 更大聲但聲音較扁；還是聽不到，檢查系統的輸出裝置和音量", fontSize: 14, modulate: Dim);
         DrawVoices(left, y + 56);
 
         foreach (var (button, _) in _buttons)
@@ -196,6 +205,15 @@ public partial class SettingsScreen : Node2D
         if (_status != "")
         {
             DrawString(_font, new Vector2(left, y + 70), _status, fontSize: 15, modulate: Dim);
+        }
+    }
+
+    private void SetVolume(int percent)
+    {
+        VoiceSettings.Volume = percent;
+        if (Neural is { } neural)
+        {
+            PreviewController(neural);
         }
     }
 

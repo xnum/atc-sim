@@ -53,6 +53,7 @@ public partial class RadioPlayer : Node
 
     public void Play(NeuralVoice.Pcm pcm)
     {
+        ApplyVolume(VoiceSettings.Volume);
         _voice.Stream = ToWav(pcm, VoicePeak / Math.Max(1e-4f, pcm.Samples.Max(Math.Abs)));
         _voice.Play();
         _noise.Play();
@@ -110,6 +111,23 @@ public partial class RadioPlayer : Node
         return wav;
     }
 
+    /// <summary>
+    /// 套用音量（見 <see cref="VoiceSettings.Volume"/>）。每句播之前重新套，設定頁改了下一句就生效。
+    /// 匯流排音量在效果之後才乘上，所以 100 以下照比例變小；100 以上加大壓縮器補償，限制器仍擋在 -1 dBFS。
+    /// </summary>
+    private static void ApplyVolume(int percent)
+    {
+        int radio = AudioServer.GetBusIndex(RadioBus);
+        int noise = AudioServer.GetBusIndex(NoiseBus);
+        float db = percent <= 0 ? -80 : (float)Mathf.LinearToDb(percent / 100.0);
+        AudioServer.SetBusVolumeDb(radio, Math.Min(0, db));
+        AudioServer.SetBusVolumeDb(noise, db);
+        ((AudioEffectCompressor)AudioServer.GetBusEffect(radio, 2)).Gain = CompressorGainDb + Math.Max(0, db);
+    }
+
+    /// <summary>壓縮器補償：對準試聽檔的音量（見上方說明）。</summary>
+    private const float CompressorGainDb = 13;
+
     private static void EnsureBuses()
     {
         if (AudioServer.GetBusIndex(RadioBus) >= 0)
@@ -118,7 +136,7 @@ public partial class RadioPlayer : Node
         }
 
         AddBus(RadioBus, new AudioEffectHighPassFilter { CutoffHz = 300 }, new AudioEffectLowPassFilter { CutoffHz = 3000 },
-            new AudioEffectCompressor { Threshold = -20, Ratio = 4, Gain = 13, AttackUs = 2000 },
+            new AudioEffectCompressor { Threshold = -20, Ratio = 4, Gain = CompressorGainDb, AttackUs = 2000 },
             new AudioEffectHardLimiter { CeilingDb = -1 });
         AddBus(NoiseBus, new AudioEffectHighPassFilter { CutoffHz = 300 }, new AudioEffectLowPassFilter { CutoffHz = 3000 });
     }
