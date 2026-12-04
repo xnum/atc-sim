@@ -3,6 +3,7 @@ namespace AtcSim.Sim;
 /// <summary>
 /// 計分。數值是暫定，待試玩調整。
 /// 原則：把飛機安全送到是本分（加分小），出事扣很多；飛行員自己重飛代表管制失誤，扣得比管制員下令重飛多。
+/// 天氣之類不是管制員造成的重飛（<see cref="RandomGoAround"/>）不扣分。
 /// </summary>
 public static class Scoring
 {
@@ -10,7 +11,7 @@ public static class Scoring
     {
         SimEventKind.Landed => 10,
         SimEventKind.Departed => 10,
-        SimEventKind.GoAround => e.Detail is null ? -5 : -15,
+        SimEventKind.GoAround => e.Detail is null ? -5 : RandomGoAround.IsRandom(e.Detail) ? 0 : -15,
         SimEventKind.LossOfSeparation => -50,
         SimEventKind.WakeViolation => -25,
         SimEventKind.LeftAirspace => -30,

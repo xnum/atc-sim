@@ -220,6 +220,9 @@ public sealed class Aircraft
     /// </summary>
     internal (long MinimumFuelTick, long MaydayTick)? Fuel { get; set; }
 
+    /// <summary>下一次進場會因為這個原因自己重飛（不是管制員造成的）；觸發後清掉，之後的進場不會再有。</summary>
+    internal RandomGoAroundReason? PlannedGoAround { get; set; }
+
     /// <summary>已經喊過 MINIMUM FUEL：再等下去就會宣告緊急。不是緊急，不必優先。</summary>
     public bool MinimumFuel { get; internal set; }
 

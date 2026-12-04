@@ -186,12 +186,13 @@ public partial class Hud : Node2D
         {
             double age = World.TimeSeconds - e.Tick * World.TickSeconds;
             int points = Scoring.Points(e);
-            // 不算分的事件（宣告緊急）不寫 0，用紅色引起注意。
+            // 不算分的事件不寫 0。緊急、油量用紅色引起注意；天氣重飛不是你的錯，用一般的顏色。
             string text = points == 0 ? Describe(e) : $"{(points > 0 ? "+" : "")}{points}  {Describe(e)}";
+            Color color = points > 0 ? Good : points < 0 || e.Kind is SimEventKind.Emergency or SimEventKind.MinimumFuel ? Bad : Text;
             float w = _font.GetStringSize(text, HorizontalAlignment.Left, -1, 15).X;
             float alpha = (float)Math.Clamp((FeedSeconds - age) / 3, 0, 1);
             // 靠右，但在離場進度條架的左邊。
-            DrawString(_font, new Vector2(size.X - 32 - StripBay.Width - w, y), text, fontSize: 15, modulate: (points > 0 ? Good : Bad) with { A = alpha });
+            DrawString(_font, new Vector2(size.X - 32 - StripBay.Width - w, y), text, fontSize: 15, modulate: color with { A = alpha });
             y += 22;
         }
     }
@@ -227,6 +228,8 @@ public partial class Hud : Node2D
         "unstable approach, too high" => "進場不穩定，太高",
         "unstable approach, too fast" => "進場不穩定，太快",
         "unstable approach, not established" => "進場不穩定，沒對準",
+        "windshear" => "風切（天氣，不扣分）",
+        "runway not in sight" => "看不到跑道（天氣，不扣分）",
         _ => detail,
     };
 

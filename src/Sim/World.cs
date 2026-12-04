@@ -244,6 +244,15 @@ public sealed class World
         }
     }
 
+    /// <summary>讓這架下一次進場因為天氣之類的原因自己重飛（不扣分）。交通產生器自己會排；這是給測試和除錯參數用的入口。</summary>
+    public void PlanGoAround(string callsign, RandomGoAroundReason reason)
+    {
+        if (_aircraft.Find(a => a.Callsign == callsign) is { } aircraft)
+        {
+            aircraft.PlannedGoAround = reason;
+        }
+    }
+
     /// <summary>
     /// 設定這架的油量預算（模擬秒數）：到 <paramref name="minimumFuelAtSec"/> 喊 MINIMUM FUEL，到 <paramref name="maydayAtSec"/> 喊 MAYDAY FUEL。
     /// 交通產生器自己會給；這是給測試和除錯參數用的入口。

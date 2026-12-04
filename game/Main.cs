@@ -28,6 +28,7 @@ namespace AtcSim.Game;
 ///   --say-again=0                 覆寫 Say again 機率
 ///   --no-response=0               覆寫沒反應（沒聽到）機率
 ///   --emergency=120:CAL101        在模擬第 120 秒讓 CAL101 宣告緊急（客艙冒煙）。條件和遊戲裡一樣：還沒對準、沒有別架在緊急
+///   --go-around=CAL101            CAL101 出現後，第一次進場在短五邊遇到風切重飛（不扣分）
 ///   --fuel=60,120:CAL101          CAL101 出現後，油量改成模擬第 60 秒喊 MINIMUM FUEL、第 120 秒喊 MAYDAY FUEL
 ///   --clicks=240:CAL101;242:~0,-150;243:~0,0;250:CAL101:right
 ///                                 在模擬秒數注入滑鼠事件。目標是呼號（飛機顯示位置）、
@@ -49,6 +50,7 @@ public partial class Main : Node2D
     private Queue<(Trigger At, string Target, string Kind)> _clicks = new();
     private (double AtSec, string Callsign)? _emergency;
     private (double MinimumFuelSec, double MaydaySec, string Callsign)? _fuel;
+    private string? _goAround;
     private double _startedAt;
     private string _screenshotDir = "";
     private RadarScope _radar = null!;
@@ -78,6 +80,7 @@ public partial class Main : Node2D
             _emergency = (double.Parse(at, CultureInfo.InvariantCulture), callsign);
         }
 
+        _goAround = Arg("--go-around=");
         if (Arg("--fuel=")?.Split(':') is [var times, var fuelCallsign] && times.Split(',') is [var minimumFuel, var mayday])
         {
             _fuel = (double.Parse(minimumFuel, CultureInfo.InvariantCulture), double.Parse(mayday, CultureInfo.InvariantCulture), fuelCallsign);
@@ -290,6 +293,12 @@ public partial class Main : Node2D
         {
             _fuel = null;
             _world.SetFuel(fuelCs, minimumFuelSec, maydaySec);
+        }
+
+        if (_world is not null && _goAround is { } goAroundCs && _world.Aircraft.Any(a => a.Callsign == goAroundCs))
+        {
+            _goAround = null;
+            _world.PlanGoAround(goAroundCs, RandomGoAroundReason.Windshear);
         }
 
         // 開始畫面、設定頁沒有模擬時間：只有 r 開頭的真實秒數會觸發。

@@ -633,6 +633,13 @@ public sealed class Pilot
                 InitiateGoAround(rwy, tick, env, "runway occupied");
             }
         }
+
+        // 天氣之類的原因，在管制員造成的之後才看：同一刻兩種都成立時算管制員的。
+        if (a.ApproachRunway is not null && a.PlannedGoAround is { } random && along <= RandomGoAround.TriggerNm(random))
+        {
+            a.PlannedGoAround = null;
+            InitiateGoAround(rwy, tick, env, RandomGoAround.Phrase(random));
+        }
     }
 
     private void InitiateGoAround(Runway rwy, long tick, PilotEnvironment env, string reason)
