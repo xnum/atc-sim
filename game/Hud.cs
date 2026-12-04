@@ -186,11 +186,12 @@ public partial class Hud : Node2D
         {
             double age = World.TimeSeconds - e.Tick * World.TickSeconds;
             int points = Scoring.Points(e);
-            string text = $"{(points > 0 ? "+" : "")}{points}  {Describe(e)}";
+            // 不算分的事件（宣告緊急）不寫 0，用紅色引起注意。
+            string text = points == 0 ? Describe(e) : $"{(points > 0 ? "+" : "")}{points}  {Describe(e)}";
             float w = _font.GetStringSize(text, HorizontalAlignment.Left, -1, 15).X;
             float alpha = (float)Math.Clamp((FeedSeconds - age) / 3, 0, 1);
             // 靠右，但在離場進度條架的左邊。
-            DrawString(_font, new Vector2(size.X - 32 - StripBay.Width - w, y), text, fontSize: 15, modulate: (points >= 0 ? Good : Bad) with { A = alpha });
+            DrawString(_font, new Vector2(size.X - 32 - StripBay.Width - w, y), text, fontSize: 15, modulate: (points > 0 ? Good : Bad) with { A = alpha });
             y += 22;
         }
     }
@@ -203,7 +204,17 @@ public partial class Hud : Node2D
         SimEventKind.LossOfSeparation => $"失隔 {e.Callsign} / {e.Other}",
         SimEventKind.WakeViolation => $"尾流間隔不足 {e.Callsign} 跟 {e.Other}（需 {e.Detail}）",
         SimEventKind.LeftAirspace => $"{e.Callsign} 飛出管制範圍",
+        SimEventKind.Emergency => $"{e.Callsign} 宣告緊急 7700：{EmergencyReasonText(e.Detail)}",
+        SimEventKind.EmergencyDelayed => $"{e.Other} 比緊急的 {e.Callsign} 先落地",
         _ => e.Kind.ToString(),
+    };
+
+    private static string EmergencyReasonText(string? detail) => detail switch
+    {
+        nameof(EmergencyReason.SmokeInCabin) => "客艙冒煙",
+        nameof(EmergencyReason.Medical) => "機上急病",
+        nameof(EmergencyReason.FuelLeak) => "疑似漏油",
+        _ => detail ?? "",
     };
 
     private static string GoAroundReason(string? detail) => detail switch

@@ -188,6 +188,17 @@ internal static class Phraseology
 
     public static string HowLongToHold(Aircraft aircraft) => $"{aircraft.SpokenCallsign}, how much longer do you expect us to hold?";
 
+    /// <summary>遇險呼叫：MAYDAY 講三次，再報呼號、狀況、意圖（ICAO Annex 10）。</summary>
+    public static string Mayday(Aircraft aircraft, EmergencyReason reason, string runway) =>
+        $"MAYDAY MAYDAY MAYDAY, {aircraft.SpokenCallsign}, {EmergencyText(reason)}, request priority landing runway {runway}";
+
+    private static string EmergencyText(EmergencyReason reason) => reason switch
+    {
+        EmergencyReason.SmokeInCabin => "smoke in the cabin",
+        EmergencyReason.Medical => "medical emergency on board",
+        _ => "suspected fuel leak",
+    };
+
     private static TurnDirection? TurnDirectionOf(Aircraft aircraft, HeadingClearance h)
     {
         if (h.Turn is { } forced)

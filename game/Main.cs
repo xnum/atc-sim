@@ -27,6 +27,7 @@ namespace AtcSim.Game;
 ///   --readback-error=1            覆寫複誦錯誤機率（每一項；一句三項就是三倍）
 ///   --say-again=0                 覆寫 Say again 機率
 ///   --no-response=0               覆寫沒反應（沒聽到）機率
+///   --emergency=120:CAL101        在模擬第 120 秒讓 CAL101 宣告緊急（客艙冒煙）。條件和遊戲裡一樣：還沒對準、沒有別架在緊急
 ///   --clicks=240:CAL101;242:~0,-150;243:~0,0;250:CAL101:right
 ///                                 在模擬秒數注入滑鼠事件。目標是呼號（飛機顯示位置）、
 ///                                 @x,y（畫面座標）、~dx,dy（相對畫面中心）或 呼號+dx,dy（相對飛機，點選單用）；
@@ -45,6 +46,7 @@ public partial class Main : Node2D
     private DisplaySettings _display = null!;
     private Queue<Trigger> _screenshots = new();
     private Queue<(Trigger At, string Target, string Kind)> _clicks = new();
+    private (double AtSec, string Callsign)? _emergency;
     private double _startedAt;
     private string _screenshotDir = "";
     private RadarScope _radar = null!;
@@ -69,6 +71,10 @@ public partial class Main : Node2D
             .Select(c => c.Split(':'))
             .Select(p => (Trigger.Parse(p[0]), p[1], p.Length > 2 ? p[2] : "left")));
         _screenshotDir = Arg("--screenshot-dir=") ?? OS.GetUserDataDir();
+        if (Arg("--emergency=")?.Split(':') is [var at, var callsign])
+        {
+            _emergency = (double.Parse(at, CultureInfo.InvariantCulture), callsign);
+        }
         AssistSettings.RadioVoiceOverride = Arg("--voice=") is { } voice ? voice == "on"
             : _screenshots.Count > 0 || _clicks.Count > 0 ? false : null;
 
@@ -265,6 +271,12 @@ public partial class Main : Node2D
         else
         {
             _world.Advance(delta * _clock.Scale);
+        }
+
+        if (_world is not null && _emergency is var (emergencyAt, emergencyCallsign) && _world.TimeSeconds >= emergencyAt)
+        {
+            _emergency = null;
+            _world.DeclareEmergency(emergencyCallsign, EmergencyReason.SmokeInCabin);
         }
 
         // 開始畫面、設定頁沒有模擬時間：只有 r 開頭的真實秒數會觸發。

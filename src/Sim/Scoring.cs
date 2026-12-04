@@ -14,6 +14,7 @@ public static class Scoring
         SimEventKind.LossOfSeparation => -50,
         SimEventKind.WakeViolation => -25,
         SimEventKind.LeftAirspace => -30,
+        SimEventKind.EmergencyDelayed => -20, // 比插隊那架落地的 +10 多：讓別人插在緊急機前面整體是虧的
         _ => 0,
     };
 

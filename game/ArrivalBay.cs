@@ -194,7 +194,15 @@ public partial class ArrivalBay : Node2D
         float line2 = rect.Position.Y + 38;
         DrawString(_mono, new Vector2(x, line1), a.Callsign, fontSize: 15, modulate: Colors.White);
         DrawString(_mono, new Vector2(x + 88, line1), $"{a.Type.Icao} {a.Type.Wake.ToString()[0]}", fontSize: 13, modulate: Text);
-        DrawString(_mono, new Vector2(x + 160, line1), a.Procedure ?? "", fontSize: 13, modulate: Text);
+        // 緊急機：程序的位置換成 7700。已經不會照程序飛了，管制員要知道的是它在緊急。
+        if (a.Emergency is not null)
+        {
+            EmergencyBadge.Draw(this, _mono, 13, new Vector2(x + 160, line1));
+        }
+        else
+        {
+            DrawString(_mono, new Vector2(x + 160, line1), a.Procedure ?? "", fontSize: 13, modulate: Text);
+        }
 
         // 短五邊：距離即時、一位小數；還沒拿到落地許可（說了還沒複誦也算沒拿到），2 海浬內變黃、1 海浬內變紅。
         // 決斷點在 0.6 海浬，講加複誦要幾秒，紅色就是快來不及了。

@@ -24,3 +24,23 @@ public readonly record struct UiButton(Rect2 Rect, string Label, bool Active = f
         BorderWidthTop = 1, BorderWidthBottom = 1, BorderWidthLeft = 1, BorderWidthRight = 1,
     };
 }
+
+/// <summary>
+/// 緊急機（應答機 7700）的標記：紅底白字的「7700」。實心底色和 STCA 的閃紅字分得開，也不會閃。
+/// 雷達標籤和到場進度條共用，看起來一樣才認得出是同一件事。
+/// </summary>
+public static class EmergencyBadge
+{
+    public static readonly Color Fill = new("d42a2a");
+
+    /// <summary>從 baseline 上的 at 開始畫，回傳占的寬度。</summary>
+    public static float Draw(CanvasItem canvas, Font font, int fontSize, Vector2 at)
+    {
+        const string text = "7700";
+        Vector2 size = font.GetStringSize(text, HorizontalAlignment.Left, -1, fontSize);
+        var box = new Rect2(at + new Vector2(0, -fontSize + 1), new Vector2(size.X + 6, fontSize + 3));
+        canvas.DrawRect(box, Fill);
+        canvas.DrawString(font, at + new Vector2(3, 0), text, fontSize: fontSize, modulate: Colors.White);
+        return box.Size.X;
+    }
+}

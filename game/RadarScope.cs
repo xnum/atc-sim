@@ -564,6 +564,10 @@ public partial class RadarScope : Node2D
         var pilot = aircraft?.Pilot;
         string trend = r.VerticalSpeedFpm < -300 ? "↓" : r.VerticalSpeedFpm > 300 ? "↑" : " ";
         DrawString(_font, label, r.Callsign, fontSize: FontSize, modulate: _labelColor);
+        if (aircraft?.Emergency is not null)
+        {
+            EmergencyBadge.Draw(this, _font, FontSize, label + new Vector2(_font.GetStringSize(r.Callsign, HorizontalAlignment.Left, -1, FontSize).X + 6, 0));
+        }
 
         Vector2 line2 = label + new Vector2(0, LineHeight);
         line2.X += DrawText(line2, $"{Hundreds(r.AltitudeFt)}{trend}", _labelColor);

@@ -390,6 +390,14 @@ public sealed class Pilot
         }
     }
 
+    /// <summary>宣告緊急：和重飛通報一樣是飛行員自己的通報，不等頻率安靜，比管制員排隊的指令先講。</summary>
+    internal void DeclareEmergency(EmergencyReason reason, string runway, long tick, PilotEnvironment env)
+    {
+        _aircraft.Emergency = new Emergency(reason, tick);
+        Announce(env, tick, Phraseology.Mayday(_aircraft, reason, runway));
+        env.Event(new SimEvent(tick, SimEventKind.Emergency, _aircraft.Callsign, Detail: reason.ToString()));
+    }
+
     private void Announce(PilotEnvironment env, long tick, string text)
     {
         _announcements.Enqueue(text);

@@ -50,6 +50,10 @@ public sealed class World
     private double _accumulator;
     private (long Tick, Aircraft Aircraft)? _lastTakeoff;
 
+    // 正在處理的緊急機，和宣告當下已對準或在跑道上的到場機（它們比緊急機先落地不算插隊）。同時最多一架。
+    private Aircraft? _emergency;
+    private readonly HashSet<string> _aheadOfEmergency = new();
+
     /// <summary>沒給飛行員參數時，飛行員立即複誦、立即執行、永遠正確。</summary>
     public World(AirportData? airport = null, PilotModel? pilot = null, int seed = 0)
         : this(airport, Array.Empty<ScheduledSpawn>(), pilot ?? PilotModel.Instant, seed)
@@ -228,6 +232,18 @@ public sealed class World
 
     public void Add(Aircraft aircraft) => _aircraft.Add(aircraft);
 
+    /// <summary>
+    /// 讓這架在下一步宣告緊急。交通產生器自己會排；這是給情境、測試和除錯參數用的入口，條件一樣：
+    /// 空中的到場機、還沒對準 localizer、沒有別架正在緊急，否則不宣告。
+    /// </summary>
+    public void DeclareEmergency(string callsign, EmergencyReason reason)
+    {
+        if (_aircraft.Find(a => a.Callsign == callsign) is { } aircraft)
+        {
+            aircraft.PlannedEmergency = (Tick, reason);
+        }
+    }
+
     public void Issue(Command command)
     {
         _issued.Add(new IssuedCommand(Tick, command));
@@ -263,6 +279,8 @@ public sealed class World
             Apply(command);
         }
 
+        DeclareDueEmergencies();
+
         // 頻率一次只能一個人講。空出來時的順序：欠著的複誦（頻率本來就留給它）、
         // 飛行員自己的通報（重飛）、管制員排隊的指令（先送出的先講）、飛行員主動發話。
         foreach (var aircraft in _aircraft)
@@ -292,6 +310,10 @@ public sealed class World
             if (aircraft.Vacated)
             {
                 _events.Add(new SimEvent(Tick, SimEventKind.Landed, aircraft.Callsign));
+                if (_emergency is { } em && em != aircraft && !aircraft.IsDeparture && !_aheadOfEmergency.Contains(aircraft.Callsign))
+                {
+                    _events.Add(new SimEvent(Tick, SimEventKind.EmergencyDelayed, em.Callsign, aircraft.Callsign));
+                }
             }
             else if (aircraft.Position.Length > RemovalRangeNm && !aircraft.HandedOff)
             {
@@ -306,8 +328,41 @@ public sealed class World
         }
 
         _aircraft.RemoveAll(a => a.Vacated || a.Position.Length > RemovalRangeNm);
+        if (_emergency is { } gone && !_aircraft.Contains(gone))
+        {
+            _emergency = null;
+            _aheadOfEmergency.Clear();
+        }
+
         Separation.Update(Tick, _aircraft, _events.Add);
         Tick++;
+    }
+
+    /// <summary>
+    /// 預定時間到了的緊急宣告。那時已經對準 localizer、在地面、已交接，或已經有別架在緊急，就取消不宣告：
+    /// 快落地的飛機沒有什麼要管制員處理的，兩架同時緊急第一版不做。
+    /// </summary>
+    private void DeclareDueEmergencies()
+    {
+        foreach (var aircraft in _aircraft)
+        {
+            if (aircraft.PlannedEmergency is not var (tick, reason) || tick > Tick)
+            {
+                continue;
+            }
+
+            aircraft.PlannedEmergency = null;
+            if (_emergency is not null || aircraft.Emergency is not null || ActiveRunway is not { } rwy
+                || aircraft is not { IsDeparture: false, HandedOff: false, Phase: FlightPhase.Airborne, LocalizerCaptured: false })
+            {
+                continue;
+            }
+
+            _emergency = aircraft;
+            _aheadOfEmergency.Clear();
+            _aheadOfEmergency.UnionWith(_aircraft.Where(a => !a.IsDeparture && (a.LocalizerCaptured || a.OnRunway is not null)).Select(a => a.Callsign));
+            aircraft.Pilot.DeclareEmergency(reason, rwy.Id, Tick, _pilotEnv);
+        }
     }
 
     /// <summary>開始起飛滑跑時，前一架起飛的是 Heavy、這架是 Medium / Light，且不到兩分鐘，就是尾流間隔不足。</summary>

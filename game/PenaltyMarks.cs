@@ -75,6 +75,7 @@ public partial class PenaltyMarks : Node2D
         SimEventKind.WakeViolation when e.Detail == "2min" => $"起飛尾流：{e.Other} 後要 2 分鐘",
         SimEventKind.WakeViolation => $"尾流：{e.Other} 後要 {e.Detail}",
         SimEventKind.GoAround => "重飛",
+        SimEventKind.EmergencyDelayed => $"{e.Other} 插在緊急機前面落地",
         _ => Hud.Describe(e),
     };
 }

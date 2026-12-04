@@ -208,6 +208,12 @@ public sealed class Aircraft
     /// <summary>落地滑跑完成、已脫離跑道，下一步就離開模擬。</summary>
     public bool Vacated { get; private set; }
 
+    /// <summary>已宣告緊急（應答機 7700）；沒有為 null。</summary>
+    public Emergency? Emergency { get; internal set; }
+
+    /// <summary>預定在這一步宣告緊急（由 World 判斷那時還能不能宣告）；沒有為 null。</summary>
+    internal (long Tick, EmergencyReason Reason)? PlannedEmergency { get; set; }
+
     /// <summary>到跑道頭的距離（沿延長線）；沒有許可進場為 null。</summary>
     public double? DistanceToThresholdNm => ApproachRunway is { } r ? Ils.AlongTrackNm(r, Position) : null;
 

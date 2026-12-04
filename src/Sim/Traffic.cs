@@ -13,6 +13,14 @@ public sealed record TrafficSettings(double ArrivalIntervalSec, double Departure
     /// <summary>等待點最多排幾架；滿了就晚點再來（現實中是地面管制擋在停機坪）。</summary>
     public const int MaxDepartureQueue = 5;
 
+    /// <summary>
+    /// 每架到場機宣告緊急的機率（暫定）。中等交通量每小時約 1.5 次。現實少得多，遊戲要它常出現才有得練。
+    /// 進來後 <see cref="EmergencyMinDelaySec"/>–<see cref="EmergencyMaxDelaySec"/> 秒宣告，那時多半還在 25–35 海浬外。
+    /// </summary>
+    public const double EmergencyChance = 0.07;
+    public const double EmergencyMinDelaySec = 60;
+    public const double EmergencyMaxDelaySec = 240;
+
     public static TrafficSettings For(TrafficLevel level) => level switch
     {
         TrafficLevel.Light => new(240, 300),
@@ -26,6 +34,7 @@ public sealed record TrafficSettings(double ArrivalIntervalSec, double Departure
 /// 同樣的種子得到同樣的交通。
 /// 到場飛機提早 <see cref="World.ArrivalNoticeSec"/> 排定（呼號、機型、到場程序、預計時間），進度條架上先出現預告條。
 /// 排定只看時間和到場專用的亂數，所以玩家的指令（包括放不放離場機）不會改變之後來的到場飛機。
+/// 哪一架會宣告緊急也在排定時決定，用另一個亂數：加了緊急狀況，同一個種子的交通不變。
 /// </summary>
 internal sealed class TrafficGenerator
 {
@@ -37,12 +46,13 @@ internal sealed class TrafficGenerator
 
     private readonly Random _rng;
     private readonly Random _arrivalRng;
+    private readonly Random _emergencyRng;
     private readonly DataCatalog _catalog;
     private readonly AirportData _airport;
     private readonly TrafficSettings _settings;
     private readonly TrafficMix _mix;
     private readonly HashSet<string> _callsigns = new();
-    private readonly List<(ExpectedArrival Flight, IReadOnlyList<RoutePoint> Route)> _planned = new();
+    private readonly List<(ExpectedArrival Flight, IReadOnlyList<RoutePoint> Route, (double DelaySec, EmergencyReason Reason)? Emergency)> _planned = new();
     private readonly List<(ExpectedDeparture Flight, IReadOnlyList<RoutePoint> Route)> _taxiing = new();
     private double _nextArrivalSec;
     private double _nextDepartureSec;
@@ -55,6 +65,7 @@ internal sealed class TrafficGenerator
         _mix = airport.Traffic ?? throw new InvalidOperationException($"{airport.Icao} has no traffic mix in its airport data");
         _rng = new Random(unchecked(seed * 7919 + 17));
         _arrivalRng = new Random(unchecked(seed * 104729 + 31));
+        _emergencyRng = new Random(unchecked(seed * 15485863 + 43));
         _nextArrivalSec = 5;
         _nextDepartureSec = 60;
     }
@@ -82,9 +93,15 @@ internal sealed class TrafficGenerator
             yield break;
         }
 
-        var (flight, route) = _planned[due];
+        var (flight, route, emergency) = _planned[due];
         _planned.RemoveAt(due);
-        yield return World.CreateArrival(flight.Callsign, _catalog.SpokenCallsign(flight.Callsign), flight.Type, route, flight.Star);
+        var arrival = World.CreateArrival(flight.Callsign, _catalog.SpokenCallsign(flight.Callsign), flight.Type, route, flight.Star);
+        if (emergency is var (delaySec, reason))
+        {
+            arrival.PlannedEmergency = ((long)Math.Round((timeSec + delaySec) / World.TickSeconds), reason);
+        }
+
+        yield return arrival;
     }
 
     private void PlanArrivals(double timeSec)
@@ -94,9 +111,20 @@ internal sealed class TrafficGenerator
             var star = _airport.Stars[_arrivalRng.Next(_airport.Stars.Count)];
             var route = World.RouteOf(_airport, star);
             var (callsign, type) = NewFlight(_arrivalRng);
-            _planned.Add((new ExpectedArrival(callsign, type, star.Name, route[0].Name, _nextArrivalSec), route));
+            _planned.Add((new ExpectedArrival(callsign, type, star.Name, route[0].Name, _nextArrivalSec), route, PlanEmergency()));
             _nextArrivalSec += _settings.ArrivalIntervalSec * (0.6 + 0.8 * _arrivalRng.NextDouble());
         }
+    }
+
+    /// <summary>每架都抽同樣多次，這一架有沒有緊急不影響後面幾架的抽法。</summary>
+    private (double DelaySec, EmergencyReason Reason)? PlanEmergency()
+    {
+        bool declares = _emergencyRng.NextDouble() < TrafficSettings.EmergencyChance;
+        double delay = TrafficSettings.EmergencyMinDelaySec
+            + _emergencyRng.NextDouble() * (TrafficSettings.EmergencyMaxDelaySec - TrafficSettings.EmergencyMinDelaySec);
+        var reasons = Enum.GetValues<EmergencyReason>();
+        var reason = reasons[_emergencyRng.Next(reasons.Length)];
+        return declares ? (delay, reason) : null;
     }
 
     /// <summary>

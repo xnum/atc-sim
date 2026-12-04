@@ -19,6 +19,15 @@ public enum SimEventKind
 
     /// <summary>到場飛機沒落地就飛出管制範圍。</summary>
     LeftAirspace,
+
+    /// <summary>到場飛機宣告緊急（MAYDAY，7700）。Detail 是 <see cref="EmergencyReason"/> 的名稱。</summary>
+    Emergency,
+
+    /// <summary>
+    /// 緊急機宣告後，另一架到場機（Other）比它先落地。Callsign 是緊急機。
+    /// 宣告當下已對準 localizer 或在跑道上的不算：那些本來就排在前面，帶出去反而更慢。
+    /// </summary>
+    EmergencyDelayed,
 }
 
 /// <summary>模擬裡發生的事，給計分、統計與畫面用。</summary>
