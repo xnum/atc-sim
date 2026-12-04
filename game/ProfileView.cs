@@ -34,19 +34,44 @@ public partial class ProfileView : Node2D
     public World World { get; init; } = null!;
     public TutorialRun? Tutorial { get; init; }
 
+    private PanelDrag? _drag;
+
+    /// <summary>整個框都是把手（<see cref="PanelDrag"/>）：框裡沒有能點的東西。</summary>
+    private PanelDrag Drag => _drag ??= new PanelDrag("profile") { Enabled = Tutorial is null };
+
+    private bool Shown => (AssistSettings.AltitudeAssist || Tutorial is not null) && World.ActiveRunway is not null;
+
     public override void _Process(double delta) => QueueRedraw();
+
+    public override void _Input(InputEvent @event)
+    {
+        if (Drag.Track(@event))
+        {
+            GetViewport().SetInputAsHandled();
+        }
+    }
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (Shown && Drag.Press(@event))
+        {
+            GetViewport().SetInputAsHandled();
+        }
+    }
 
     public override void _Draw()
     {
-        if (!AssistSettings.AltitudeAssist && Tutorial is null || World.ActiveRunway is not { } rwy)
+        if (!Shown || World.ActiveRunway is not { } rwy)
         {
             return;
         }
 
         Vector2 size = GetViewportRect().Size;
-        var box = new Rect2(size.X - Width - Margin, size.Y - Height - Margin, Width, Height);
+        var home = new Rect2(size.X - Width - Margin, size.Y - Height - Margin, Width, Height);
+        var box = new Rect2(home.Position + Drag.Begin(home, size), home.Size);
         DrawStyleBox(UiButton.Box(Background, Frame, 8), box);
         DrawString(_font, box.Position + new Vector2(12, 18), $"下滑道剖面　跑道 {rwy.Id}", fontSize: 12, modulate: Axis);
+        Drag.DrawGrip(this, box.Position.Y + 14);
 
         // 繪圖區：跑道頭在右邊，飛機由左往右飛近。
         var plot = new Rect2(box.Position + new Vector2(44, 30), box.Size - new Vector2(44 + 16, 30 + 26));

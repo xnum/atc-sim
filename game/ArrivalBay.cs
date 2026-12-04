@@ -41,9 +41,13 @@ public partial class ArrivalBay : Node2D
     private long _lastSweep = -1;
     private Rect2 _area;
     private Vector2 _mouse = new(-1, -1);
+    private PanelDrag? _drag;
 
     public World World { get; init; } = null!;
     public TutorialRun? Tutorial { get; init; }
+
+    /// <summary>按住標題列可以把整架拖走（<see cref="PanelDrag"/>）。</summary>
+    private PanelDrag Drag => _drag ??= new PanelDrag("arrivals") { Enabled = Tutorial is null };
 
     /// <summary>雷達：滑鼠停在雷達上哪架飛機，這裡就把它的進度條亮起來。</summary>
     public RadarScope? Radar { get; set; }
@@ -100,11 +104,20 @@ public partial class ArrivalBay : Node2D
         {
             _mouse = motion.Position;
         }
+
+        if (Drag.Track(@event))
+        {
+            GetViewport().SetInputAsHandled();
+        }
     }
 
     public override void _UnhandledInput(InputEvent @event)
     {
-        if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left or MouseButton.Right } click
+        if (Drag.Press(@event))
+        {
+            GetViewport().SetInputAsHandled();
+        }
+        else if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left or MouseButton.Right } click
             && _hitAreas.FirstOrDefault(kv => kv.Value.HasPoint(click.Position)).Key is { } callsign)
         {
             GetViewport().SetInputAsHandled();
@@ -122,12 +135,15 @@ public partial class ArrivalBay : Node2D
         }
 
         Vector2 size = GetViewportRect().Size;
-        float left = Left;
-        // 下緣：讓出左下角的無線電字幕。
-        float bottom = size.Y - RadioSubtitles.Height;
+        Vector2 offset = Drag.Begin(new Rect2(Left, Hud.BarHeight + 8, Width, 28), size);
+        float left = Left + offset.X;
+        float top = Hud.BarHeight + offset.Y;
+        // 下緣：預設位置時讓出左下角的無線電字幕；拖走後跟著移，但不超出畫面。
+        float bottom = Math.Min(size.Y - RadioSubtitles.Height + offset.Y, size.Y - 8);
 
-        float y = Hud.BarHeight + 28;
+        float y = top + 28;
         DrawString(_sans, new Vector2(left, y), $"到場　跑道 {runway.Id}", fontSize: 16, modulate: Colors.White);
+        Drag.DrawGrip(this);
         y += 12;
 
         var aircraft = _order.Select(c => World.Aircraft.FirstOrDefault(a => a.Callsign == c)).OfType<Aircraft>().ToList();
@@ -170,7 +186,7 @@ public partial class ArrivalBay : Node2D
             y += 22;
         }
 
-        _area = new Rect2(left, Hud.BarHeight, Width, y - Hud.BarHeight);
+        _area = new Rect2(left, top, Width, y - top);
     }
 
     private void DrawStrip(Aircraft a, Rect2 rect)

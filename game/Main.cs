@@ -33,7 +33,7 @@ namespace AtcSim.Game;
 ///   --clicks=240:CAL101;242:~0,-150;243:~0,0;250:CAL101:right
 ///                                 在模擬秒數注入滑鼠事件。目標是呼號（飛機顯示位置）、
 ///                                 @x,y（畫面座標）、~dx,dy（相對畫面中心）或 呼號+dx,dy（相對飛機，點選單用）；
-///                                 tut = 教學提示框的第一個按鈕。可加 :right 或 :move。選單項目在右鍵點擊處 +36, 36+20×順序（0 = 許可 ILS 進場）。
+///                                 tut = 教學提示框的第一個按鈕。可加 :right、:move，或 :down / :up（只按下 / 只放開左鍵，中間用 :move 拖曳）。選單項目在右鍵點擊處 +36, 36+20×順序（0 = 許可 ILS 進場）。
 ///   截圖與點擊的時間前面加 r（例如 r12）表示開局後的真實秒數：教學會暫停模擬，用模擬時間就永遠等不到。
 /// </summary>
 public partial class Main : Node2D
@@ -353,8 +353,15 @@ public partial class Main : Node2D
         }
 
         var button = kind == "right" ? MouseButton.Right : MouseButton.Left;
-        Input.ParseInputEvent(new InputEventMouseButton { Position = window, GlobalPosition = window, ButtonIndex = button, Pressed = true });
-        Input.ParseInputEvent(new InputEventMouseButton { Position = window, GlobalPosition = window, ButtonIndex = button, Pressed = false });
+        if (kind != "up")
+        {
+            Input.ParseInputEvent(new InputEventMouseButton { Position = window, GlobalPosition = window, ButtonIndex = button, Pressed = true });
+        }
+
+        if (kind != "down")
+        {
+            Input.ParseInputEvent(new InputEventMouseButton { Position = window, GlobalPosition = window, ButtonIndex = button, Pressed = false });
+        }
     }
 
     private static Vector2 Point(string xy)

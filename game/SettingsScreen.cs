@@ -9,7 +9,7 @@ using Godot;
 namespace AtcSim.Game;
 
 /// <summary>
-/// 設定頁：從開始畫面進來，或在遊戲中從上方資訊列打開（<see cref="Overlay"/>，蓋住整個畫面，開著時遊戲暫停）。管制輔助、飛行員失誤、介面大小、語音開關，以及神經網路語音的聲音：
+/// 設定頁：從開始畫面進來，或在遊戲中從上方資訊列打開（<see cref="Overlay"/>，蓋住整個畫面，開著時遊戲暫停）。管制輔助、飛行員失誤、介面大小與面板位置還原、語音開關，以及神經網路語音的聲音：
 /// 挑管制員（你）的聲音，試聽飛行員的聲音、不喜歡的排除掉。試聽和遊戲裡走同一個 <see cref="RadioPlayer"/>，聽到的就是遊戲裡的樣子。
 /// 改了立刻存進設定檔，沒有「套用」。
 /// </summary>
@@ -124,7 +124,17 @@ public partial class SettingsScreen : Node2D
         Button(new Rect2(left, y, 40, 36), "−", false, () => Display.Step(-1));
         DrawString(_font, new Vector2(left + 52, y + 25), $"{Display.UiScale:0.##}×", fontSize: 17, modulate: Colors.White);
         Button(new Rect2(left + 110, y, 40, 36), "+", false, () => Display.Step(1));
-        DrawString(_font, new Vector2(left + 166, y + 25), "遊戲中也可以按 ⌘= 放大、⌘- 縮小、⌘0 還原", fontSize: 14, modulate: Dim);
+        // 面板拖到別處後（拖標題列），這裡一次放回原位；都在原位時只寫一行字，按了有沒有效一看就知道。
+        if (PanelDrag.AnyMoved)
+        {
+            Button(new Rect2(left + 166, y, 130, 36), "面板位置還原", false, PanelDrag.ResetAll);
+        }
+        else
+        {
+            DrawString(_font, new Vector2(left + 166, y + 25), "面板在預設位置", fontSize: 15, modulate: Text);
+        }
+
+        DrawString(_font, new Vector2(left + 312, y + 25), "遊戲中按 ⌘= 放大、⌘- 縮小、⌘0 還原；進度條架和剖面拖標題列移動", fontSize: 14, modulate: Dim);
         y += 70;
 
         Heading(ref y, left, "語音");

@@ -42,6 +42,11 @@ public partial class StripBay : Node2D
 
     public TutorialRun? Tutorial { get; init; }
 
+    private PanelDrag? _drag;
+
+    /// <summary>按住標題列可以把整架拖走（<see cref="PanelDrag"/>）。</summary>
+    private PanelDrag Drag => _drag ??= new PanelDrag("departures") { Enabled = Tutorial is null };
+
     /// <summary>點到進度條：呼號、按鍵、點擊位置。</summary>
     public event Action<string, MouseButton, Vector2>? StripClicked;
 
@@ -58,8 +63,22 @@ public partial class StripBay : Node2D
         QueueRedraw();
     }
 
+    public override void _Input(InputEvent @event)
+    {
+        if (Drag.Track(@event))
+        {
+            GetViewport().SetInputAsHandled();
+        }
+    }
+
     public override void _UnhandledInput(InputEvent @event)
     {
+        if (Drag.Press(@event))
+        {
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+
         if (@event is InputEventMouseMotion motion)
         {
             _mouse = motion.Position;
@@ -84,14 +103,15 @@ public partial class StripBay : Node2D
         }
 
         Vector2 size = GetViewportRect().Size;
-        float left = size.X - Right - Width;
-        // 下緣：教學時讓出教學提示框，開著高度輔助時讓出右下角的下滑道剖面。
+        Vector2 offset = Drag.Begin(new Rect2(size.X - Right - Width, Hud.BarHeight + 8, Width, 28), size);
+        float left = size.X - Right - Width + offset.X;
+        // 下緣：教學時讓出教學提示框，開著高度輔助時讓出右下角的下滑道剖面（預設位置時；拖走後跟著移，但不超出畫面）。
         float bottom = Tutorial is not null ? TutorialOverlay.Top - 8
-            : AssistSettings.AltitudeAssist ? size.Y - ProfileView.Height - ProfileView.Margin * 2
-            : size.Y - 16;
+            : Math.Min((AssistSettings.AltitudeAssist ? size.Y - ProfileView.Height - ProfileView.Margin * 2 : size.Y - 16) + offset.Y, size.Y - 8);
 
-        float y = Hud.BarHeight + 28;
+        float y = Hud.BarHeight + 28 + offset.Y;
         DrawString(_sans, new Vector2(left, y), $"離場　跑道 {runway.Id}", fontSize: 16, modulate: Colors.White);
+        Drag.DrawGrip(this);
         y += 24;
 
         var occupant = World.Aircraft.FirstOrDefault(a => a.OnRunway?.Id == runway.Id);

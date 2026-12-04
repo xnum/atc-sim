@@ -84,8 +84,9 @@ public partial class RadioPopups : Node2D
 
         if (Strips.StripRectOf(callsign) is { } strip)
         {
-            // 離場進度條架在右側，框往左長。
-            return (new Vector2(strip.Position.X - 10, strip.GetCenter().Y), false);
+            // 框往畫面中間長：進度條架預設在右側，框往左；被拖到左半邊就往右，不蓋住進度條。
+            bool toRight = strip.GetCenter().X < GetViewportRect().Size.X / 2;
+            return (new Vector2(toRight ? strip.End.X + 10 : strip.Position.X - 10, strip.GetCenter().Y), toRight);
         }
 
         return null;
