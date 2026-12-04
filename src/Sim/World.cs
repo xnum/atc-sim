@@ -124,7 +124,7 @@ public sealed class World
         : 0;
 
     /// <summary>
-    /// 五邊間隔標記：每架已截獲 LOC 的到場機後方，下一架（到場進度條上的下一架）最近能到哪裡。
+    /// 五邊間隔標記：每架已截獲 LOC 的到場機後方，下一架（到場進度條上的下一架，玩家排過就照玩家的）最近能到哪裡。
     /// 間隔取 3 海浬雷達隔離和尾流間隔較大的那個，標在延長線上；後機超過這條線就是太近了。
     /// 真實雷達也有類似的工具（例如希斯洛的時間尾流間隔標記）。只畫位置，不判斷夠不夠。
     /// </summary>
@@ -150,19 +150,43 @@ public sealed class World
     }
 
     /// <summary>
-    /// 到場進度條的順序，最上面是下一架落地的：跑道上和已對準 localizer 的排前面，依離跑道頭的距離；
-    /// 其他依直線距離。直線距離不是還要飛的距離（三邊上的飛機離跑道近、卻還要飛很久），
-    /// 所以已對準的一律排在還沒對準的前面。
+    /// 到場進度條的順序，最上面是下一架落地的。
+    /// 自動排序：跑道上和已對準 localizer 的排前面，依離跑道頭的距離；其他依直線距離。
+    /// 直線距離不是還要飛的距離（三邊上的飛機離跑道近、卻還要飛很久），所以已對準的一律排在還沒對準的前面。
+    /// 玩家在進度條上拖過順序（<see cref="SetArrivalSequence"/>）就照玩家排的：排過的照順序，
+    /// 之後才進來的接在最後（彼此照自動排序），就像新印出的進度條插在架子最下面。
     /// </summary>
     public IReadOnlyList<Aircraft> ArrivalOrder()
     {
         var rwy = ActiveRunway;
-        return _aircraft
+        var auto = _aircraft
             .Where(a => !a.IsDeparture)
             .OrderBy(a => a.OnRunway is null && !a.LocalizerCaptured)
             .ThenBy(a => rwy is null ? a.Position.Length : Vec2.Distance(a.Position, rwy.Threshold))
             .ToList();
+        if (_arrivalSequence is null)
+        {
+            return auto;
+        }
+
+        // 落地離開的從玩家的順序拿掉：之後同一個呼號再來是另一個航班，不該回到舊位置。
+        var byCallsign = auto.ToDictionary(a => a.Callsign);
+        _arrivalSequence.RemoveAll(c => !byCallsign.ContainsKey(c));
+        return _arrivalSequence.Select(c => byCallsign[c])
+            .Concat(auto.Where(a => !_arrivalSequence.Contains(a.Callsign)))
+            .ToList();
     }
+
+    private List<string>? _arrivalSequence;
+
+    /// <summary>到場順序是玩家排的（不是自動排序）。</summary>
+    public bool ArrivalSequenceIsManual => _arrivalSequence is not null;
+
+    /// <summary>
+    /// 玩家在到場進度條上排的落地順序（真實的進度條架上，順序本身就是進場計畫）。null = 回到自動排序。
+    /// 只改進度條和五邊間隔標記認定的「下一架」，不改飛機怎麼飛。
+    /// </summary>
+    public void SetArrivalSequence(IEnumerable<string>? callsigns) => _arrivalSequence = callsigns?.ToList();
 
     /// <summary>目前分數，由事件算出。</summary>
     public int Score => Scoring.Total(_events);

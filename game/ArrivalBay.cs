@@ -11,6 +11,8 @@ namespace AtcSim.Game;
 /// 最下面是還沒進來、預告要來的飛機（淡色，像真實系統提早印出的進度條）。
 /// 點進度條等於點雷達上那架飛機；滑鼠停在進度條上，雷達上那架會亮起來，反過來也一樣。
 /// 順序和距離跟著雷達掃描（每 4 秒）更新，不會在游標底下跳來跳去。
+/// 左鍵按住進度條上下拖可以改落地順序（<see cref="World.SetArrivalSequence"/>），之後就照玩家排的，標題列的「恢復自動排序」改回來。
+/// 所以左鍵點進度條是在放開時才算（沒拖動），右鍵照舊按下就開選單。
 /// </summary>
 public partial class ArrivalBay : Node2D
 {
@@ -42,6 +44,14 @@ public partial class ArrivalBay : Node2D
     private Rect2 _area;
     private Vector2 _mouse = new(-1, -1);
     private PanelDrag? _drag;
+
+    /// <summary>游標離按下處超過這個距離才算拖曳；沒超過，放開就是點擊。</summary>
+    private const float ReorderThresholdPx = 6;
+
+    private (string Callsign, Vector2 From)? _press;
+    private bool _reordering;
+    private readonly List<(string Callsign, Rect2 Rect)> _drawn = new();
+    private UiButton? _autoButton;
 
     public World World { get; init; } = null!;
     public TutorialRun? Tutorial { get; init; }
@@ -109,11 +119,43 @@ public partial class ArrivalBay : Node2D
         {
             GetViewport().SetInputAsHandled();
         }
+
+        if (_press is not { } press)
+        {
+            return;
+        }
+
+        if (@event is InputEventMouseMotion move)
+        {
+            _reordering |= move.Position.DistanceTo(press.From) > ReorderThresholdPx;
+            GetViewport().SetInputAsHandled(); // 不讓雷達拿去平移
+        }
+        else if (@event is InputEventMouseButton { Pressed: false, ButtonIndex: MouseButton.Left } release)
+        {
+            GetViewport().SetInputAsHandled();
+            _press = null;
+            if (_reordering)
+            {
+                _reordering = false;
+                MoveTo(press.Callsign, InsertIndex(press.Callsign, release.Position.Y));
+            }
+            else
+            {
+                StripClicked?.Invoke(press.Callsign, MouseButton.Left, press.From);
+            }
+        }
     }
 
     public override void _UnhandledInput(InputEvent @event)
     {
-        if (Drag.Press(@event))
+        if (World.ArrivalSequenceIsManual && _autoButton is { } auto
+            && @event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } autoClick && auto.Rect.HasPoint(autoClick.Position))
+        {
+            GetViewport().SetInputAsHandled();
+            World.SetArrivalSequence(null);
+            _lastSweep = -1; // 馬上照自動排序重排，不等下一次掃描
+        }
+        else if (Drag.Press(@event))
         {
             GetViewport().SetInputAsHandled();
         }
@@ -121,8 +163,31 @@ public partial class ArrivalBay : Node2D
             && _hitAreas.FirstOrDefault(kv => kv.Value.HasPoint(click.Position)).Key is { } callsign)
         {
             GetViewport().SetInputAsHandled();
-            StripClicked?.Invoke(callsign, click.ButtonIndex, click.Position);
+            if (click.ButtonIndex == MouseButton.Left)
+            {
+                _press = (callsign, click.Position);
+            }
+            else
+            {
+                StripClicked?.Invoke(callsign, click.ButtonIndex, click.Position);
+            }
         }
+    }
+
+    /// <summary>拖著的進度條放在這個高度，會插到第幾個（不算它自己，只看畫出來的進度條）。</summary>
+    private int InsertIndex(string dragged, float y) =>
+        _drawn.Count(d => d.Callsign != dragged && d.Rect.GetCenter().Y < y);
+
+    /// <summary>把一架移到第 index 個，畫面上的順序就是玩家的進場計畫，交給模擬（五邊間隔標記也照這個）。</summary>
+    private void MoveTo(string callsign, int index)
+    {
+        if (!_order.Remove(callsign))
+        {
+            return; // 拖的時候它已經落地離開
+        }
+
+        _order.Insert(Math.Min(index, _order.Count), callsign);
+        World.SetArrivalSequence(_order);
     }
 
     public override void _Draw()
@@ -144,6 +209,8 @@ public partial class ArrivalBay : Node2D
         float y = top + 28;
         DrawString(_sans, new Vector2(left, y), $"到場　跑道 {runway.Id}", fontSize: 16, modulate: Colors.White);
         Drag.DrawGrip(this);
+        _autoButton = World.ArrivalSequenceIsManual ? new UiButton(new Rect2(left + 140, top + 10, 108, 24), "恢復自動排序") : null;
+        _autoButton?.Draw(this, _sans, 13);
         y += 12;
 
         var aircraft = _order.Select(c => World.Aircraft.FirstOrDefault(a => a.Callsign == c)).OfType<Aircraft>().ToList();
@@ -155,6 +222,7 @@ public partial class ArrivalBay : Node2D
 
         int total = aircraft.Count + notices.Count;
         int shown = 0;
+        _drawn.Clear();
         bool Fits() => y + StripHeight <= bottom - (shown + 1 < total ? 22 : 0);
         foreach (var a in aircraft)
         {
@@ -164,9 +232,12 @@ public partial class ArrivalBay : Node2D
             }
 
             DrawStrip(a, new Rect2(left, y, Width, StripHeight));
+            _drawn.Add((a.Callsign, new Rect2(left, y, Width, StripHeight)));
             y += StripHeight + Gap;
             shown++;
         }
+
+        DrawReorder();
 
         foreach (var e in notices)
         {
@@ -187,6 +258,28 @@ public partial class ArrivalBay : Node2D
         }
 
         _area = new Rect2(left, top, Width, y - top);
+    }
+
+    /// <summary>拖曳中：被拖的那張框起來，要插進去的位置畫一條亮線。</summary>
+    private void DrawReorder()
+    {
+        if (!_reordering || _press is not { } press)
+        {
+            return;
+        }
+
+        int from = _drawn.FindIndex(d => d.Callsign == press.Callsign);
+        if (from < 0)
+        {
+            return;
+        }
+
+        DrawRect(_drawn[from].Rect.Grow(2), Highlight, filled: false, width: 2);
+        var others = _drawn.Where(d => d.Callsign != press.Callsign).ToList();
+        int index = InsertIndex(press.Callsign, _mouse.Y);
+        float lineY = index < others.Count ? others[index].Rect.Position.Y - Gap / 2 : (others.Count > 0 ? others[^1].Rect.End.Y : _drawn[from].Rect.End.Y) + Gap / 2;
+        float x = _drawn[from].Rect.Position.X;
+        DrawLine(new Vector2(x - 6, lineY), new Vector2(x + Width + 6, lineY), Highlight, 3);
     }
 
     private void DrawStrip(Aircraft a, Rect2 rect)

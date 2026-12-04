@@ -110,6 +110,42 @@ public class SeparationTests
     }
 
     [Fact]
+    public void The_spacing_marker_follows_the_landing_order_the_player_set_on_the_strip_board()
+    {
+        // 玩家把後面那架 Heavy 排到 Medium 前面：前機後方的標記要改量 Heavy 該保持的 4 海浬，
+        // 不然進度條上排的是一架、五邊上量的是另一架，標記會教錯間隔。
+        var catalog = DataCatalog.LoadEmbedded();
+        var airport = catalog.Airports["ZKES"];
+        var rwy = airport.Runways[0];
+        Vec2 OnFinal(double nm) => rwy.Threshold.Move(rwy.CourseDeg + 180, nm);
+        var world = new World(airport);
+        world.Add(new Aircraft("LEAD1", catalog.AircraftTypes["A333"], OnFinal(8), rwy.CourseDeg, Ils.GlidepathFt(rwy, 8), 160));
+        world.Add(new Aircraft("MED1", catalog.AircraftTypes["B738"], OnFinal(14), rwy.CourseDeg, Ils.GlidepathFt(rwy, 14), 160));
+        world.Add(new Aircraft("HVY2", catalog.AircraftTypes["A333"], OnFinal(16).Move(rwy.CourseDeg + 90, 6), rwy.CourseDeg, 6000, 200));
+        // 快飛出空域的一架：玩家排過它，它離開後順序裡不能還留著它。
+        world.Add(new Aircraft("LOST1", catalog.AircraftTypes["B738"], default(Vec2).Move(0, World.RemovalRangeNm - 0.5), 0, 9000, 250));
+        world.Issue(new ClearedApproach("LEAD1", "05"));
+        world.Advance(1);
+
+        FinalSpacingMarker BehindLead() => world.FinalSpacingMarkers().Single(m => m.Leader == "LEAD1");
+        Assert.Equal(("MED1", 5.0), (BehindLead().Follower, BehindLead().MinimumNm));
+
+        world.SetArrivalSequence(new[] { "LEAD1", "HVY2", "MED1", "LOST1" });
+        Assert.Equal(new[] { "LEAD1", "HVY2", "MED1", "LOST1" }, world.ArrivalOrder().Select(a => a.Callsign));
+        Assert.Equal(("HVY2", 4.0), (BehindLead().Follower, BehindLead().MinimumNm));
+
+        world.Advance(10);
+        Assert.DoesNotContain(world.Aircraft, a => a.Callsign == "LOST1");
+        Assert.Equal(new[] { "LEAD1", "HVY2", "MED1" }, world.ArrivalOrder().Select(a => a.Callsign));
+
+        // 之後才進來的接在最後（它比 MED1 近，自動排序會排第二）；回到自動排序就照距離。
+        world.Add(new Aircraft("NEW1", catalog.AircraftTypes["B738"], OnFinal(10).Move(rwy.CourseDeg + 90, 3), rwy.CourseDeg, 5000, 200));
+        Assert.Equal(new[] { "LEAD1", "HVY2", "MED1", "NEW1" }, world.ArrivalOrder().Select(a => a.Callsign));
+        world.SetArrivalSequence(null);
+        Assert.Equal(new[] { "LEAD1", "NEW1", "MED1", "HVY2" }, world.ArrivalOrder().Select(a => a.Callsign));
+    }
+
+    [Fact]
     public void Pilot_initiated_go_arounds_cost_more_than_ordered_ones()
     {
         // 飛行員自己重飛代表管制員沒處理好；管制員主動下令重飛是補救。
