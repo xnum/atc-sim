@@ -45,3 +45,18 @@ dotnet build game/AtcSim.csproj && /Applications/Godot_mono.app/Contents/MacOS/G
 ```
 
 遊戲資料（機型、機場、情境）在 `data/`，以內嵌資源打包進 Sim，載入時會驗證引用關係。
+
+## 授權
+
+本專案以 GPL-3.0 授權，全文見 [LICENSE](LICENSE)。
+
+用到的第三方元件：
+
+| 元件 | 授權 | 備註 |
+|---|---|---|
+| Godot Engine | MIT | 遊戲引擎 |
+| sherpa-onnx（NuGet `org.k2fsa.sherpa.onnx`） | Apache-2.0 | 語音合成 |
+| piper-phonemize（NuGet `com.github.csukuangfj.piper.phonemize`），內含 espeak-ng | GPL-3.0-or-later | 音素轉換；整個專案用 GPL-3.0 就是因為它 |
+| Piper `en_US-libritts_r-medium` 語音模型 | 訓練資料 LibriTTS-R 為 CC BY 4.0（<http://www.openslr.org/141/>） | 不在 repo 裡，由 `tools/fetch-voice.sh` 下載 |
+
+字型用 macOS 系統字型，沒有附在 repo 裡。航空公司的代碼與通話代號只用來模擬無線電通話，商標屬於各航空公司；機場 ZKES 與其航點是虛構的。

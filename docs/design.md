@@ -125,7 +125,7 @@
 
 - 模型：Piper `en_US-libritts_r-medium`（904 個說話者），透過 sherpa-onnx（NuGet `org.k2fsa.sherpa.onnx`）在本機合成，CPU 上約 50 倍即時（一句 0.1 秒內）。2026-12-02 試聽 Kokoro、Kitten、Piper ryan-high、Piper libritts_r 四種加無線電效果後都可以，使用者選轉換最快的這個（Kokoro 約 5 倍即時，2× 時會來不及）。
 - 模型不進 git：跑 `tools/fetch-voice.sh` 下載到 repo 根目錄的 `voices/`（約 100 MB）。遊戲從 `res://` 的上一層找；沒有就用系統語音並在 log 提示。匯出的遊戲還沒處理（模型路徑、要不要打包都沒決定）。
-- 授權：libritts_r 的資料是 CC BY 4.0，發佈時要標註出處；音素轉換用的 `com.github.csukuangfj.piper.phonemize` 內含 espeak-ng（GPL-3.0），發佈前要決定（換成不需要 espeak 的模型，例如 Kokoro 的字典模式，或接受 GPL）。
+- 授權：libritts_r 的資料是 CC BY 4.0，發佈時要標註出處；音素轉換用的 `com.github.csukuangfj.piper.phonemize` 內含 espeak-ng（GPL-3.0）。2026-12-04 決定接受 GPL：使用者要公開在 GitHub、免費給人玩，不營利，整個專案改用 GPL-3.0（`LICENSE`），公開的 repo 就是遊戲的原始碼。代價是不能上 Mac App Store（GPL 和它的條款衝突）。
 - 無線電效果（試聽時選的版本）：每句先把峰值拉到 -1 dBFS（各說話者音量不一），人聲只留 300–3000 Hz，再壓縮（-20 dB、4:1、攻擊 2 ms、+13 dB）並限制在 -1 dB；講話時底下有一層同樣濾過的粉紅雜訊，不經過壓縮，免得跟著人聲忽大忽小。沒做按鍵聲。
 - 音量對準試聽檔（人聲平均約 -21.6 dB、峰值 -1 dB，用 Godot 的 `--write-movie` 錄下實際混音來量）。照搬試聽時 ffmpeg 的壓縮參數（+6 dB）在 Godot 裡小了 11 dB，使用者回報「沒聲音」（2026-12-02）：Godot 的壓縮器攻擊時間最長 2 ms，ffmpeg 是 20 ms，峰值壓得多。
 - 聲音：管制員預設說話者 3（低沉男聲，使用者試聽過），設定頁可以換。飛行員依呼號雜湊挑一個，同一架每次都一樣，不會和管制員同一個，也不用玩家排除的聲音；用到被排除聲音的飛機往後找下一個，其他飛機的聲音不變。排除到一個不剩就只避開管制員。
