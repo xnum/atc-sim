@@ -23,6 +23,9 @@ public enum SimEventKind
     /// <summary>到場飛機宣告緊急（MAYDAY，7700）。Detail 是 <see cref="EmergencyReason"/> 的名稱。</summary>
     Emergency,
 
+    /// <summary>到場飛機喊 MINIMUM FUEL：再等下去就會宣告緊急。</summary>
+    MinimumFuel,
+
     /// <summary>
     /// 緊急機宣告後，另一架到場機（Other）比它先落地。Callsign 是緊急機。
     /// 宣告當下已對準 localizer 或在跑道上的不算：那些本來就排在前面，帶出去反而更慢。

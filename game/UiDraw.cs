@@ -27,6 +27,7 @@ public readonly record struct UiButton(Rect2 Rect, string Label, bool Active = f
 
 /// <summary>
 /// 緊急機（應答機 7700）的標記：紅底白字的「7700」。實心底色和 STCA 的閃紅字分得開，也不會閃。
+/// 喊過 MINIMUM FUEL 的是紅框紅字的「FUEL」：同一個紅色表示同一件事，空心表示還沒到緊急。
 /// 雷達標籤和到場進度條共用，看起來一樣才認得出是同一件事。
 /// </summary>
 public static class EmergencyBadge
@@ -43,4 +44,23 @@ public static class EmergencyBadge
         canvas.DrawString(font, at + new Vector2(3, 0), text, fontSize: fontSize, modulate: Colors.White);
         return box.Size.X;
     }
+
+    /// <summary>MINIMUM FUEL 的空心「FUEL」，位置和大小同 <see cref="Draw"/>。</summary>
+    public static float DrawMinimumFuel(CanvasItem canvas, Font font, int fontSize, Vector2 at)
+    {
+        const string text = "FUEL";
+        Vector2 size = font.GetStringSize(text, HorizontalAlignment.Left, -1, fontSize);
+        var box = new Rect2(at + new Vector2(0, -fontSize + 1), new Vector2(size.X + 6, fontSize + 3));
+        canvas.DrawRect(box, Outline, filled: false, width: 1.5f);
+        canvas.DrawString(font, at + new Vector2(3, 0), text, fontSize: fontSize, modulate: Outline);
+        return box.Size.X;
+    }
+
+    private static readonly Color Outline = new("ff5a5a");
+
+    /// <summary>緊急畫 7700，喊過 MINIMUM FUEL 畫 FUEL，都沒有就不畫、回傳 0。</summary>
+    public static float DrawFor(CanvasItem canvas, Font font, int fontSize, Vector2 at, AtcSim.Sim.Aircraft aircraft) =>
+        aircraft.Emergency is not null ? Draw(canvas, font, fontSize, at)
+        : aircraft.MinimumFuel ? DrawMinimumFuel(canvas, font, fontSize, at)
+        : 0;
 }

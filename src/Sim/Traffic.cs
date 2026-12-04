@@ -21,6 +21,17 @@ public sealed record TrafficSettings(double ArrivalIntervalSec, double Departure
     public const double EmergencyMinDelaySec = 60;
     public const double EmergencyMaxDelaySec = 240;
 
+    /// <summary>
+    /// 油量預算（暫定）：從進來起還能飛幾分鐘就要宣告 MAYDAY FUEL；剩 <see cref="MinimumFuelLeadMin"/> 分鐘時先喊 MINIMUM FUEL。
+    /// 大部分很寬（60 分鐘），<see cref="TightFuelChance"/> 的飛機只有 35–45 分鐘，約在進來後 20–30 分鐘喊 MINIMUM FUEL。
+    /// 對照：不排序的規則機器人帶的到場機，進來到落地中位數約 16 分鐘，最慢約 35 分鐘（2026-12-04 量）。
+    /// </summary>
+    public const double RoomyFuelMin = 60;
+    public const double TightFuelChance = 0.25;
+    public const double TightFuelMinMin = 35;
+    public const double TightFuelMaxMin = 45;
+    public const double MinimumFuelLeadMin = 15;
+
     public static TrafficSettings For(TrafficLevel level) => level switch
     {
         TrafficLevel.Light => new(240, 300),
@@ -34,7 +45,7 @@ public sealed record TrafficSettings(double ArrivalIntervalSec, double Departure
 /// 同樣的種子得到同樣的交通。
 /// 到場飛機提早 <see cref="World.ArrivalNoticeSec"/> 排定（呼號、機型、到場程序、預計時間），進度條架上先出現預告條。
 /// 排定只看時間和到場專用的亂數，所以玩家的指令（包括放不放離場機）不會改變之後來的到場飛機。
-/// 哪一架會宣告緊急也在排定時決定，用另一個亂數：加了緊急狀況，同一個種子的交通不變。
+/// 哪一架會宣告緊急、油量預算多少也在排定時決定，各用自己的亂數：加了這些，同一個種子的交通不變。
 /// </summary>
 internal sealed class TrafficGenerator
 {
@@ -47,12 +58,13 @@ internal sealed class TrafficGenerator
     private readonly Random _rng;
     private readonly Random _arrivalRng;
     private readonly Random _emergencyRng;
+    private readonly Random _fuelRng;
     private readonly DataCatalog _catalog;
     private readonly AirportData _airport;
     private readonly TrafficSettings _settings;
     private readonly TrafficMix _mix;
     private readonly HashSet<string> _callsigns = new();
-    private readonly List<(ExpectedArrival Flight, IReadOnlyList<RoutePoint> Route, (double DelaySec, EmergencyReason Reason)? Emergency)> _planned = new();
+    private readonly List<(ExpectedArrival Flight, IReadOnlyList<RoutePoint> Route, (double DelaySec, EmergencyReason Reason)? Emergency, double FuelMin)> _planned = new();
     private readonly List<(ExpectedDeparture Flight, IReadOnlyList<RoutePoint> Route)> _taxiing = new();
     private double _nextArrivalSec;
     private double _nextDepartureSec;
@@ -66,6 +78,7 @@ internal sealed class TrafficGenerator
         _rng = new Random(unchecked(seed * 7919 + 17));
         _arrivalRng = new Random(unchecked(seed * 104729 + 31));
         _emergencyRng = new Random(unchecked(seed * 15485863 + 43));
+        _fuelRng = new Random(unchecked(seed * 32452843 + 59));
         _nextArrivalSec = 5;
         _nextDepartureSec = 60;
     }
@@ -93,13 +106,17 @@ internal sealed class TrafficGenerator
             yield break;
         }
 
-        var (flight, route, emergency) = _planned[due];
+        var (flight, route, emergency, fuelMin) = _planned[due];
         _planned.RemoveAt(due);
         var arrival = World.CreateArrival(flight.Callsign, _catalog.SpokenCallsign(flight.Callsign), flight.Type, route, flight.Star);
         if (emergency is var (delaySec, reason))
         {
             arrival.PlannedEmergency = ((long)Math.Round((timeSec + delaySec) / World.TickSeconds), reason);
         }
+
+        // 從真的進來時算：入口有人、晚進來的不會因為在區管那邊等而少油（那段不歸玩家管）。
+        long Tick(double min) => (long)Math.Round((timeSec + min * 60) / World.TickSeconds);
+        arrival.Fuel = (Tick(fuelMin - TrafficSettings.MinimumFuelLeadMin), Tick(fuelMin));
 
         yield return arrival;
     }
@@ -111,7 +128,7 @@ internal sealed class TrafficGenerator
             var star = _airport.Stars[_arrivalRng.Next(_airport.Stars.Count)];
             var route = World.RouteOf(_airport, star);
             var (callsign, type) = NewFlight(_arrivalRng);
-            _planned.Add((new ExpectedArrival(callsign, type, star.Name, route[0].Name, _nextArrivalSec), route, PlanEmergency()));
+            _planned.Add((new ExpectedArrival(callsign, type, star.Name, route[0].Name, _nextArrivalSec), route, PlanEmergency(), PlanFuel()));
             _nextArrivalSec += _settings.ArrivalIntervalSec * (0.6 + 0.8 * _arrivalRng.NextDouble());
         }
     }
@@ -122,9 +139,19 @@ internal sealed class TrafficGenerator
         bool declares = _emergencyRng.NextDouble() < TrafficSettings.EmergencyChance;
         double delay = TrafficSettings.EmergencyMinDelaySec
             + _emergencyRng.NextDouble() * (TrafficSettings.EmergencyMaxDelaySec - TrafficSettings.EmergencyMinDelaySec);
-        var reasons = Enum.GetValues<EmergencyReason>();
-        var reason = reasons[_emergencyRng.Next(reasons.Length)];
+        var reason = RandomReasons[_emergencyRng.Next(RandomReasons.Length)];
         return declares ? (delay, reason) : null;
+    }
+
+    /// <summary>亂數抽得到的原因。油量不足不在這裡：那是油量預算用完的結果。</summary>
+    private static readonly EmergencyReason[] RandomReasons = { EmergencyReason.SmokeInCabin, EmergencyReason.Medical, EmergencyReason.FuelLeak };
+
+    /// <summary>每架都抽同樣多次。</summary>
+    private double PlanFuel()
+    {
+        bool tight = _fuelRng.NextDouble() < TrafficSettings.TightFuelChance;
+        double tightMin = TrafficSettings.TightFuelMinMin + _fuelRng.NextDouble() * (TrafficSettings.TightFuelMaxMin - TrafficSettings.TightFuelMinMin);
+        return tight ? tightMin : TrafficSettings.RoomyFuelMin;
     }
 
     /// <summary>

@@ -205,6 +205,7 @@ public partial class Hud : Node2D
         SimEventKind.WakeViolation => $"尾流間隔不足 {e.Callsign} 跟 {e.Other}（需 {e.Detail}）",
         SimEventKind.LeftAirspace => $"{e.Callsign} 飛出管制範圍",
         SimEventKind.Emergency => $"{e.Callsign} 宣告緊急 7700：{EmergencyReasonText(e.Detail)}",
+        SimEventKind.MinimumFuel => $"{e.Callsign} MINIMUM FUEL：再等就會宣告緊急",
         SimEventKind.EmergencyDelayed => $"{e.Other} 比緊急的 {e.Callsign} 先落地",
         _ => e.Kind.ToString(),
     };
@@ -214,6 +215,7 @@ public partial class Hud : Node2D
         nameof(EmergencyReason.SmokeInCabin) => "客艙冒煙",
         nameof(EmergencyReason.Medical) => "機上急病",
         nameof(EmergencyReason.FuelLeak) => "疑似漏油",
+        nameof(EmergencyReason.Fuel) => "油量不足",
         _ => detail ?? "",
     };
 

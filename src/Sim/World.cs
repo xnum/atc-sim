@@ -50,9 +50,9 @@ public sealed class World
     private double _accumulator;
     private (long Tick, Aircraft Aircraft)? _lastTakeoff;
 
-    // 正在處理的緊急機，和宣告當下已對準或在跑道上的到場機（它們比緊急機先落地不算插隊）。同時最多一架。
-    private Aircraft? _emergency;
-    private readonly HashSet<string> _aheadOfEmergency = new();
+    // 正在緊急的飛機，各自帶著宣告當下已對準或在跑道上的到場機（它們比緊急機先落地不算插隊）。
+    // 隨機的緊急同時最多一架；油量不足是管制員造成的，可以和別的同時發生。
+    private readonly List<(Aircraft Aircraft, HashSet<string> Ahead)> _emergencies = new();
 
     /// <summary>沒給飛行員參數時，飛行員立即複誦、立即執行、永遠正確。</summary>
     public World(AirportData? airport = null, PilotModel? pilot = null, int seed = 0)
@@ -244,6 +244,18 @@ public sealed class World
         }
     }
 
+    /// <summary>
+    /// 設定這架的油量預算（模擬秒數）：到 <paramref name="minimumFuelAtSec"/> 喊 MINIMUM FUEL，到 <paramref name="maydayAtSec"/> 喊 MAYDAY FUEL。
+    /// 交通產生器自己會給；這是給測試和除錯參數用的入口。
+    /// </summary>
+    public void SetFuel(string callsign, double minimumFuelAtSec, double maydayAtSec)
+    {
+        if (_aircraft.Find(a => a.Callsign == callsign) is { } aircraft)
+        {
+            aircraft.Fuel = ((long)Math.Round(minimumFuelAtSec / TickSeconds), (long)Math.Round(maydayAtSec / TickSeconds));
+        }
+    }
+
     public void Issue(Command command)
     {
         _issued.Add(new IssuedCommand(Tick, command));
@@ -310,9 +322,13 @@ public sealed class World
             if (aircraft.Vacated)
             {
                 _events.Add(new SimEvent(Tick, SimEventKind.Landed, aircraft.Callsign));
-                if (_emergency is { } em && em != aircraft && !aircraft.IsDeparture && !_aheadOfEmergency.Contains(aircraft.Callsign))
+                // 自己也在緊急的不算插隊：兩架都要優先，先落哪一架是管制員的判斷。
+                foreach (var (em, ahead) in aircraft is { IsDeparture: false, Emergency: null } ? _emergencies : new())
                 {
-                    _events.Add(new SimEvent(Tick, SimEventKind.EmergencyDelayed, em.Callsign, aircraft.Callsign));
+                    if (!ahead.Contains(aircraft.Callsign))
+                    {
+                        _events.Add(new SimEvent(Tick, SimEventKind.EmergencyDelayed, em.Callsign, aircraft.Callsign));
+                    }
                 }
             }
             else if (aircraft.Position.Length > RemovalRangeNm && !aircraft.HandedOff)
@@ -328,41 +344,56 @@ public sealed class World
         }
 
         _aircraft.RemoveAll(a => a.Vacated || a.Position.Length > RemovalRangeNm);
-        if (_emergency is { } gone && !_aircraft.Contains(gone))
-        {
-            _emergency = null;
-            _aheadOfEmergency.Clear();
-        }
+        _emergencies.RemoveAll(e => !_aircraft.Contains(e.Aircraft));
 
         Separation.Update(Tick, _aircraft, _events.Add);
         Tick++;
     }
 
     /// <summary>
-    /// 預定時間到了的緊急宣告。那時已經對準 localizer、在地面、已交接，或已經有別架在緊急，就取消不宣告：
-    /// 快落地的飛機沒有什麼要管制員處理的，兩架同時緊急第一版不做。
+    /// 緊急宣告與油量通報。都只在空中、還沒對準 localizer、還沒緊急的到場機身上發生：快落地的飛機沒有什麼要管制員處理的。
+    /// 隨機的緊急時間到了卻不能宣告（或已經有別架在緊急）就取消，不延後。
+    /// 油量是狀態，不是一次性的：已對準的先不喊，重飛後還是會喊。
     /// </summary>
     private void DeclareDueEmergencies()
     {
+        if (ActiveRunway is not { } rwy)
+        {
+            return;
+        }
+
         foreach (var aircraft in _aircraft)
         {
-            if (aircraft.PlannedEmergency is not var (tick, reason) || tick > Tick)
+            bool canDeclare = aircraft is { IsDeparture: false, HandedOff: false, Phase: FlightPhase.Airborne, LocalizerCaptured: false, Emergency: null };
+            if (aircraft.PlannedEmergency is var (tick, reason) && tick <= Tick)
             {
-                continue;
+                aircraft.PlannedEmergency = null;
+                if (canDeclare && _emergencies.Count == 0)
+                {
+                    Declare(aircraft, reason, rwy);
+                    continue;
+                }
             }
 
-            aircraft.PlannedEmergency = null;
-            if (_emergency is not null || aircraft.Emergency is not null || ActiveRunway is not { } rwy
-                || aircraft is not { IsDeparture: false, HandedOff: false, Phase: FlightPhase.Airborne, LocalizerCaptured: false })
+            if (canDeclare && aircraft.Fuel is var (minimumFuelTick, maydayTick))
             {
-                continue;
+                if (Tick >= maydayTick)
+                {
+                    Declare(aircraft, EmergencyReason.Fuel, rwy);
+                }
+                else if (Tick >= minimumFuelTick && !aircraft.MinimumFuel)
+                {
+                    aircraft.Pilot.DeclareMinimumFuel(Tick, _pilotEnv);
+                }
             }
-
-            _emergency = aircraft;
-            _aheadOfEmergency.Clear();
-            _aheadOfEmergency.UnionWith(_aircraft.Where(a => !a.IsDeparture && (a.LocalizerCaptured || a.OnRunway is not null)).Select(a => a.Callsign));
-            aircraft.Pilot.DeclareEmergency(reason, rwy.Id, Tick, _pilotEnv);
         }
+    }
+
+    private void Declare(Aircraft aircraft, EmergencyReason reason, Runway rwy)
+    {
+        var ahead = _aircraft.Where(a => !a.IsDeparture && (a.LocalizerCaptured || a.OnRunway is not null)).Select(a => a.Callsign).ToHashSet();
+        _emergencies.Add((aircraft, ahead));
+        aircraft.Pilot.DeclareEmergency(reason, rwy.Id, Tick, _pilotEnv);
     }
 
     /// <summary>開始起飛滑跑時，前一架起飛的是 Heavy、這架是 Medium / Light，且不到兩分鐘，就是尾流間隔不足。</summary>

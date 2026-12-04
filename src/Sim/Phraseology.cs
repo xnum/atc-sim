@@ -188,9 +188,16 @@ internal static class Phraseology
 
     public static string HowLongToHold(Aircraft aircraft) => $"{aircraft.SpokenCallsign}, how much longer do you expect us to hold?";
 
-    /// <summary>遇險呼叫：MAYDAY 講三次，再報呼號、狀況、意圖（ICAO Annex 10）。</summary>
-    public static string Mayday(Aircraft aircraft, EmergencyReason reason, string runway) =>
-        $"MAYDAY MAYDAY MAYDAY, {aircraft.SpokenCallsign}, {EmergencyText(reason)}, request priority landing runway {runway}";
+    /// <summary>
+    /// 遇險呼叫：MAYDAY 講三次，再報呼號、狀況、意圖（ICAO Annex 10）。
+    /// 油量不足的照 ICAO 說「MAYDAY MAYDAY MAYDAY FUEL」，不另外講原因。
+    /// </summary>
+    public static string Mayday(Aircraft aircraft, EmergencyReason reason, string runway) => reason == EmergencyReason.Fuel
+        ? $"MAYDAY MAYDAY MAYDAY FUEL, {aircraft.SpokenCallsign}, request priority landing runway {runway}"
+        : $"MAYDAY MAYDAY MAYDAY, {aircraft.SpokenCallsign}, {EmergencyText(reason)}, request priority landing runway {runway}";
+
+    /// <summary>ICAO 的 MINIMUM FUEL：告知再等下去就要宣告緊急，本身不要求優先。</summary>
+    public static string MinimumFuel(Aircraft aircraft) => $"{aircraft.SpokenCallsign}, MINIMUM FUEL";
 
     private static string EmergencyText(EmergencyReason reason) => reason switch
     {

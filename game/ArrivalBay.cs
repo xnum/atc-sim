@@ -194,12 +194,8 @@ public partial class ArrivalBay : Node2D
         float line2 = rect.Position.Y + 38;
         DrawString(_mono, new Vector2(x, line1), a.Callsign, fontSize: 15, modulate: Colors.White);
         DrawString(_mono, new Vector2(x + 88, line1), $"{a.Type.Icao} {a.Type.Wake.ToString()[0]}", fontSize: 13, modulate: Text);
-        // 緊急機：程序的位置換成 7700。已經不會照程序飛了，管制員要知道的是它在緊急。
-        if (a.Emergency is not null)
-        {
-            EmergencyBadge.Draw(this, _mono, 13, new Vector2(x + 160, line1));
-        }
-        else
+        // 緊急機、喊過 MINIMUM FUEL 的：程序的位置換成 7700 或 FUEL。管制員這時要知道的是這個，不是程序。
+        if (EmergencyBadge.DrawFor(this, _mono, 13, new Vector2(x + 160, line1), a) == 0)
         {
             DrawString(_mono, new Vector2(x + 160, line1), a.Procedure ?? "", fontSize: 13, modulate: Text);
         }

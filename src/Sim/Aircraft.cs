@@ -214,6 +214,15 @@ public sealed class Aircraft
     /// <summary>預定在這一步宣告緊急（由 World 判斷那時還能不能宣告）；沒有為 null。</summary>
     internal (long Tick, EmergencyReason Reason)? PlannedEmergency { get; set; }
 
+    /// <summary>
+    /// 油量預算：到了 MinimumFuelTick 喊 MINIMUM FUEL，到了 MaydayTick 喊 MAYDAY FUEL。
+    /// 只有交通產生器的到場機有；沒有為 null（情境、教學裡的飛機油永遠夠）。
+    /// </summary>
+    internal (long MinimumFuelTick, long MaydayTick)? Fuel { get; set; }
+
+    /// <summary>已經喊過 MINIMUM FUEL：再等下去就會宣告緊急。不是緊急，不必優先。</summary>
+    public bool MinimumFuel { get; internal set; }
+
     /// <summary>到跑道頭的距離（沿延長線）；沒有許可進場為 null。</summary>
     public double? DistanceToThresholdNm => ApproachRunway is { } r ? Ils.AlongTrackNm(r, Position) : null;
 

@@ -398,6 +398,14 @@ public sealed class Pilot
         env.Event(new SimEvent(tick, SimEventKind.Emergency, _aircraft.Callsign, Detail: reason.ToString()));
     }
 
+    /// <summary>喊 MINIMUM FUEL：和 MAYDAY 一樣頻率一空就講，管制員要盡早知道。</summary>
+    internal void DeclareMinimumFuel(long tick, PilotEnvironment env)
+    {
+        _aircraft.MinimumFuel = true;
+        Announce(env, tick, Phraseology.MinimumFuel(_aircraft));
+        env.Event(new SimEvent(tick, SimEventKind.MinimumFuel, _aircraft.Callsign));
+    }
+
     private void Announce(PilotEnvironment env, long tick, string text)
     {
         _announcements.Enqueue(text);

@@ -176,6 +176,7 @@ public class EmergencyTests
     public void Generated_traffic_declares_emergencies_one_at_a_time_away_from_final(TrafficLevel level)
     {
         // 沒有管制員：到場機飛完程序就照航向飛，多半不會進場，緊急機也一直在空中，正好看「同時最多一架」守不守得住。
+        // 只看隨機的：油量不足是管制員讓它等太久的結果，可以和別的同時發生（見 FuelTests）。
         int declared = 0;
         for (int seed = 1; seed <= 5; seed++)
         {
@@ -184,10 +185,10 @@ public class EmergencyTests
             while (world.TimeSeconds < 3600)
             {
                 world.Advance(World.TickSeconds);
-                Assert.True(world.Aircraft.Count(a => a.Emergency is not null) <= 1, $"two emergencies at once, seed {seed}");
+                Assert.True(world.Aircraft.Count(a => a.Emergency is { Reason: not EmergencyReason.Fuel }) <= 1, $"two emergencies at once, seed {seed}");
                 for (; seen < world.Events.Count; seen++)
                 {
-                    if (world.Events[seen] is { Kind: SimEventKind.Emergency } e)
+                    if (world.Events[seen] is { Kind: SimEventKind.Emergency } e && e.Detail != nameof(EmergencyReason.Fuel))
                     {
                         declared++;
                         var a = world.Aircraft.First(x => x.Callsign == e.Callsign);
