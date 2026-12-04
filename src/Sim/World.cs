@@ -112,6 +112,40 @@ public sealed class World
     public IReadOnlyList<ExpectedDeparture> TaxiingDepartures => _traffic?.Taxiing.ToList() ?? new List<ExpectedDeparture>();
 
     /// <summary>
+    /// Heavy 開始起飛滑跑後，Medium / Light 還要等幾秒才能開始滑跑（<see cref="DepartureWakeSec"/>）；不用等為 0。
+    /// 從 Heavy 開始滑跑算到下一架開始滑跑，和記尾流間隔不足用的是同一個時間。離場進度條的碼錶就是這個。
+    /// </summary>
+    public double DepartureWakeWaitSec => _lastTakeoff is var (tick, leader) && leader.Type.Wake == WakeCategory.Heavy
+        ? Math.Max(0, DepartureWakeSec - (Tick - tick) * TickSeconds)
+        : 0;
+
+    /// <summary>
+    /// 五邊間隔標記：每架已截獲 LOC 的到場機後方，下一架（到場進度條上的下一架）最近能到哪裡。
+    /// 間隔取 3 海浬雷達隔離和尾流間隔較大的那個，標在延長線上；後機超過這條線就是太近了。
+    /// 真實雷達也有類似的工具（例如希斯洛的時間尾流間隔標記）。只畫位置，不判斷夠不夠。
+    /// </summary>
+    public IReadOnlyList<FinalSpacingMarker> FinalSpacingMarkers()
+    {
+        var order = ArrivalOrder().Where(a => a.OnRunway is null).ToList();
+        var markers = new List<FinalSpacingMarker>();
+        for (int i = 0; i + 1 < order.Count; i++)
+        {
+            var (leader, follower) = (order[i], order[i + 1]);
+            if (!leader.LocalizerCaptured || leader.ApproachRunway is not { } rwy)
+            {
+                continue;
+            }
+
+            double wake = SeparationMonitor.WakeMinimumNm(leader.Type.Wake, follower.Type.Wake) ?? 0;
+            double minimum = Math.Max(SeparationMonitor.LateralNm, wake);
+            markers.Add(new FinalSpacingMarker(leader.Callsign, follower.Callsign, rwy,
+                Ils.AlongTrackNm(rwy, leader.Position) + minimum, minimum, wake > SeparationMonitor.LateralNm));
+        }
+
+        return markers;
+    }
+
+    /// <summary>
     /// 到場進度條的順序，最上面是下一架落地的：跑道上和已對準 localizer 的排前面，依離跑道頭的距離；
     /// 其他依直線距離。直線距離不是還要飛的距離（三邊上的飛機離跑道近、卻還要飛很久），
     /// 所以已對準的一律排在還沒對準的前面。
@@ -375,3 +409,6 @@ public sealed record IssuedCommand(long Tick, Command Command);
 public sealed record ExpectedArrival(string Callsign, AircraftType Type, string Star, string EntryFix, double DueSec);
 
 public sealed record ExpectedDeparture(string Callsign, AircraftType Type, string Sid, double DueSec);
+
+/// <summary>五邊間隔標記：<paramref name="AlongNm"/> 是延長線上離跑道頭的海浬；<paramref name="Wake"/> 表示是尾流間隔（比 3 海浬大）。</summary>
+public sealed record FinalSpacingMarker(string Leader, string Follower, Runway Runway, double AlongNm, double MinimumNm, bool Wake);

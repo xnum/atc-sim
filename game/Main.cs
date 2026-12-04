@@ -245,6 +245,7 @@ public partial class Main : Node2D
         _game.AddChild(strips); // 在雷達之後：進度條蓋在地圖上，點擊先給進度條
         _game.AddChild(arrivals);
         _game.AddChild(new RadioPopups { World = world, Clock = _clock, Radar = _radar, Strips = strips }); // 面板之下：開面板時不擋羅盤
+        _game.AddChild(new PenaltyMarks { World = world, Radar = _radar }); // 對話框之上：扣分不被蓋住
         _game.AddChild(panel); // 在雷達之後：先收到輸入，也畫在上層
         _game.AddChild(new Hud { World = world, Clock = _clock, OnQuit = ShowStartScreen, OnSettings = () => Callable.From(ShowSettingsInGame).CallDeferred() }); // 再之後：面板開著時仍可按暫停
         _game.AddChild(menu);

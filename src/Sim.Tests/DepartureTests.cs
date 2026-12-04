@@ -172,6 +172,32 @@ public class DepartureTests
     }
 
     [Fact]
+    public void Clearing_a_medium_the_moment_the_wake_countdown_reaches_zero_is_not_a_wake_violation()
+    {
+        // 進度條的碼錶要和記尾流用的是同一個時間：從 Heavy 開始滑跑算兩分鐘，歸零就能放，不會被扣分；
+        // 也不能保守太多，歸零時離 Heavy 開始滑跑就是兩分鐘。
+        var world = new World(Airport);
+        var heavy = Departure("HVY1", "A333");
+        var medium = Departure("MED1", "B738");
+        world.Add(heavy);
+        world.Add(medium);
+        Assert.Equal(0, world.DepartureWakeWaitSec);
+        world.Issue(new ClearedForTakeoff("HVY1"));
+        RunUntil(world, () => heavy.Phase == FlightPhase.TakeoffRoll, 60);
+        double rollAt = world.TimeSeconds;
+        Assert.InRange(world.DepartureWakeWaitSec, World.DepartureWakeSec - 1, World.DepartureWakeSec);
+        world.Issue(new LineUpAndWait("MED1"));
+        RunUntil(world, () => world.DepartureWakeWaitSec == 0, 300);
+        Assert.InRange(world.TimeSeconds - rollAt, World.DepartureWakeSec - 1, World.DepartureWakeSec + 1);
+
+        world.Issue(new ClearedForTakeoff("MED1"));
+        RunUntil(world, () => medium.Phase == FlightPhase.Airborne, 300);
+        Assert.Equal(FlightPhase.Airborne, medium.Phase);
+        Assert.DoesNotContain(world.Events, e => e.Kind == SimEventKind.WakeViolation);
+        Assert.Equal(0, world.DepartureWakeWaitSec); // 後面是 Medium，不用再等
+    }
+
+    [Fact]
     public void A_departure_lifting_off_ahead_of_an_arrival_on_short_final_is_not_a_loss_of_separation()
     {
         // 短五邊和剛起飛的飛機是塔台的跑道間隔，不套用雷達 3 海浬／1000 呎。

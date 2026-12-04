@@ -77,6 +77,38 @@ public class SeparationTests
         Assert.DoesNotContain(world.Events, e => e.Kind == SimEventKind.LossOfSeparation);
     }
 
+    [Theory]
+    [InlineData("A333", "B738", 5, true, -0.3, true)]
+    [InlineData("A333", "B738", 5, true, 0.3, false)]
+    [InlineData("B738", "B738", 3, false, -0.3, true)]
+    [InlineData("B738", "B738", 3, false, 0.3, false)]
+    public void The_final_spacing_marker_is_where_the_follower_starts_being_too_close(
+        string leaderType, string followerType, double minimum, bool wake, double behindMarkerNm, bool penalised)
+    {
+        // 後機在標記前面一點就扣分（尾流或失隔），在後面一點就不扣：標記畫的就是規則的界線。
+        var catalog = DataCatalog.LoadEmbedded();
+        var airport = catalog.Airports["ZKES"];
+        var rwy = airport.Runways[0];
+        Vec2 OnFinal(double nm) => rwy.Threshold.Move(rwy.CourseDeg + 180, nm);
+        double followerNm = 8 + minimum + behindMarkerNm;
+
+        var world = new World(airport);
+        world.Add(new Aircraft("LEAD1", catalog.AircraftTypes[leaderType], OnFinal(8), rwy.CourseDeg, Ils.GlidepathFt(rwy, 8), 160));
+        world.Add(new Aircraft("FOLL1", catalog.AircraftTypes[followerType], OnFinal(followerNm), rwy.CourseDeg, Ils.GlidepathFt(rwy, followerNm), 160));
+        world.Issue(new ClearedApproach("LEAD1", "05"));
+        world.Issue(new ClearedApproach("FOLL1", "05"));
+        world.Advance(1);
+
+        var marker = Assert.Single(world.FinalSpacingMarkers());
+        Assert.Equal(("LEAD1", "FOLL1", minimum, wake), (marker.Leader, marker.Follower, marker.MinimumNm, marker.Wake));
+        var follower = world.Aircraft.Single(a => a.Callsign == "FOLL1");
+        Assert.Equal(behindMarkerNm, Ils.AlongTrackNm(rwy, follower.Position) - marker.AlongNm, 1);
+
+        world.Advance(5);
+        var kind = wake ? SimEventKind.WakeViolation : SimEventKind.LossOfSeparation;
+        Assert.Equal(penalised, world.Events.Any(e => e.Kind == kind));
+    }
+
     [Fact]
     public void Pilot_initiated_go_arounds_cost_more_than_ordered_ones()
     {

@@ -107,6 +107,15 @@ public partial class StripBay : Node2D
             y += 20;
         }
 
+        // 起飛尾流的碼錶：Heavy 開始滑跑後兩分鐘內，Medium / Light 不能開始滑跑。
+        if (World.DepartureWakeWaitSec > 0)
+        {
+            var wait = TimeSpan.FromSeconds(Math.Ceiling(World.DepartureWakeWaitSec));
+            DrawString(_sans, new Vector2(left, y), $"Heavy 尾流：M / L 還要等 {(int)wait.TotalMinutes}:{wait.Seconds:00}",
+                fontSize: 16, modulate: OnRunway);
+            y += 22;
+        }
+
         y += 8;
         // 跑道上的排最前面，等待點的照排隊順序。
         var strips = World.Aircraft

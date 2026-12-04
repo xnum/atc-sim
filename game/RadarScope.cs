@@ -29,7 +29,7 @@ public partial class RadarScope : Node2D
     private static readonly Color LabelColor = new("c4f0c9");
     private static readonly Color Hud = new("7d93ab");
     private static readonly Color DraftColor = new("5fd4f4");
-    private static readonly Color AlertColor = new("ff4d4d");
+    internal static readonly Color AlertColor = new("ff4d4d");
     private static readonly Color DecisionColor = new("ffd84d");
     private static readonly Color MeasureColor = new("e8d27a");
     private static readonly Color HandedOffColor = new("5f7690");
@@ -38,10 +38,18 @@ public partial class RadarScope : Node2D
     private static readonly Color SectorFill = new(0.62f, 0.48f, 0.92f, 0.16f);
     private static readonly Color SectorEdge = new(0.62f, 0.48f, 0.92f, 0.5f);
     private static readonly Color HoverColor = new("8fd0ff");
+    internal static readonly Color WakeColor = new("ffa94d");
+    private static readonly Color SpacingColor = new("8aa3bd");
+    private static readonly Color SeparationRingColor = new(0.56f, 0.89f, 0.6f, 0.22f);
+
+    /// <summary>隔離圈半徑：3 海浬的一半，兩圈相碰就是水平 3 海浬。</summary>
+    private const double SeparationRingNm = SeparationMonitor.LateralNm / 2;
 
     private readonly Dictionary<string, List<RadarReturn>> _returns = new();
     private readonly Dictionary<string, Rect2> _hitAreas = new();
     private readonly Font _font = Fonts.Mono;
+    private readonly Font _sans = Fonts.Sans;
+    private IReadOnlyList<FinalSpacingMarker> _spacing = Array.Empty<FinalSpacingMarker>();
     private long _lastSweep = -1;
     private float _pxPerNm;
     private Vec2 _centerNm = new(-4, 0);
@@ -178,6 +186,8 @@ public partial class RadarScope : Node2D
     public override void _Draw()
     {
         DrawMap();
+        DrawSpacingMarkers();
+        DrawSeparationRings();
         DrawGuidePath();
         _hitAreas.Clear();
         _labelRects.Clear();
@@ -194,9 +204,66 @@ public partial class RadarScope : Node2D
         }
 
         DrawConflictLines();
+        DrawWakeLines();
         DrawHeadingPreview();
         DrawMeasure();
         DrawTutorialFocus();
+    }
+
+    /// <summary>
+    /// 隔離圈：每架歸你管的空中飛機外面畫半徑 1.5 海浬的圈，兩圈相碰就是水平 3 海浬（高度差 1000 呎以上則不算失隔）。
+    /// 類似真實雷達（例如 STARS）可以加在目標外的距離圈。
+    /// </summary>
+    private void DrawSeparationRings()
+    {
+        if (!AssistSettings.SpacingAids)
+        {
+            return;
+        }
+
+        float radius = (float)(SeparationRingNm * _pxPerNm);
+        foreach (var a in World.Aircraft.Where(a => a is { Phase: FlightPhase.Airborne, HandedOff: false }))
+        {
+            if (ScreenPositionOf(a.Callsign) is { } p)
+            {
+                DrawArc(p, radius, 0, Mathf.Tau, 64, SeparationRingColor, 1f, true);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 五邊間隔標記：前機後方、後機最近能到的位置，畫在延長線上。橘色是尾流間隔，灰藍是 3 海浬。
+    /// 用上一次掃描的位置，和雷達目標一起跳。
+    /// </summary>
+    private void DrawSpacingMarkers()
+    {
+        if (!AssistSettings.SpacingAids)
+        {
+            return;
+        }
+
+        foreach (var m in _spacing)
+        {
+            double back = m.Runway.CourseDeg + 180;
+            Vec2 at = m.Runway.Threshold.Move(back, m.AlongNm);
+            Color color = m.Wake ? WakeColor : SpacingColor;
+            Vector2 left = ToScreen(at.Move(back - 90, 0.7));
+            DrawLine(left, ToScreen(at.Move(back + 90, 0.7)), color, 2f, true);
+            string text = m.Wake ? $"{m.Follower} 尾流 {m.MinimumNm:0}nm" : $"{m.Follower} {m.MinimumNm:0}nm";
+            DrawString(_sans, left + new Vector2(4, -4), text, fontSize: 11, modulate: color);
+        }
+    }
+
+    /// <summary>五邊尾流間隔不足的兩機之間畫橘線（失隔是紅線）。</summary>
+    private void DrawWakeLines()
+    {
+        foreach (var pair in World.Separation.WakeConflicts)
+        {
+            if (ScreenPositionOf(pair.A) is { } a && ScreenPositionOf(pair.B) is { } b)
+            {
+                DrawDashedLine(a, b, WakeColor, 1.5f, 5f);
+            }
+        }
     }
 
     /// <summary>教學的建議路線：淡色粗線，只是參考，飛機不會自己照著飛。</summary>
@@ -249,6 +316,7 @@ public partial class RadarScope : Node2D
 
     private void Sweep()
     {
+        _spacing = World.FinalSpacingMarkers();
         var alive = new HashSet<string>();
         // 等待點上排隊的離場飛機擠在同一點，只在進度條上顯示。
         foreach (var a in World.Aircraft.Where(a => a.Phase != FlightPhase.Holding))

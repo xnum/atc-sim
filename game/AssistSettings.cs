@@ -9,6 +9,7 @@ namespace AtcSim.Game;
 /// <item>高度輔助：延長線刻度旁標出下滑道高度，以及右下角的下滑道剖面。</item>
 /// <item>高度圈：依離機場的距離把地圖塗成幾圈，標出大約該在的高度。</item>
 /// <item>截獲區：localizer 訊號範圍塗成扇形，飛機在裡面、朝跑道飛、已許可進場才會截獲。</item>
+/// <item>間隔標記：飛機外的隔離圈（兩圈相碰 = 3 海浬），以及五邊上前機後方的間隔標記。</item>
 /// </list>
 /// 語音（無線電念出來）也存在這裡，放在 [audio]：它不是管制輔助，只是同一個存設定的地方。
 /// </summary>
@@ -33,6 +34,12 @@ public static class AssistSettings
     {
         get => Get("localizer_sector");
         set => Set("localizer_sector", value);
+    }
+
+    public static bool SpacingAids
+    {
+        get => Get("spacing");
+        set => Set("spacing", value);
     }
 
     /// <summary>把無線電通話用系統語音念出來。預設開啟；<see cref="RadioVoiceOverride"/> 有值時以它為準。</summary>
