@@ -155,6 +155,8 @@ public sealed class World
     /// 直線距離不是還要飛的距離（三邊上的飛機離跑道近、卻還要飛很久），所以已對準的一律排在還沒對準的前面。
     /// 玩家在進度條上拖過順序（<see cref="SetArrivalSequence"/>）就照玩家排的：排過的照順序，
     /// 之後才進來的接在最後（彼此照自動排序），就像新印出的進度條插在架子最下面。
+    /// 只有還沒對準的照玩家排：跑道上和已對準 localizer 的在五邊上超不了車，一律照實際位置排在最前面，
+    /// 不然間隔標記量的「下一架」和扣分看的「真的跟在後面的那架」會是不同架。
     /// </summary>
     public IReadOnlyList<Aircraft> ArrivalOrder()
     {
@@ -172,8 +174,11 @@ public sealed class World
         // 落地離開的從玩家的順序拿掉：之後同一個呼號再來是另一個航班，不該回到舊位置。
         var byCallsign = auto.ToDictionary(a => a.Callsign);
         _arrivalSequence.RemoveAll(c => !byCallsign.ContainsKey(c));
-        return _arrivalSequence.Select(c => byCallsign[c])
-            .Concat(auto.Where(a => !_arrivalSequence.Contains(a.Callsign)))
+        var established = auto.TakeWhile(a => a.OnRunway is not null || a.LocalizerCaptured).ToList();
+        var planned = _arrivalSequence.Select(c => byCallsign[c]).Where(a => !established.Contains(a));
+        return established
+            .Concat(planned)
+            .Concat(auto.Skip(established.Count).Where(a => !_arrivalSequence.Contains(a.Callsign)))
             .ToList();
     }
 
@@ -184,7 +189,7 @@ public sealed class World
 
     /// <summary>
     /// 玩家在到場進度條上排的落地順序（真實的進度條架上，順序本身就是進場計畫）。null = 回到自動排序。
-    /// 只改進度條和五邊間隔標記認定的「下一架」，不改飛機怎麼飛。
+    /// 只改進度條和五邊間隔標記認定的「下一架」，不改飛機怎麼飛；已對準的照實際位置，見 <see cref="ArrivalOrder"/>。
     /// </summary>
     public void SetArrivalSequence(IEnumerable<string>? callsigns) => _arrivalSequence = callsigns?.ToList();
 

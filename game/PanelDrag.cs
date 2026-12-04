@@ -5,7 +5,7 @@ using Godot;
 namespace AtcSim.Game;
 
 /// <summary>
-/// 面板拖曳：按住面板的把手（進度條架的標題列、整個下滑道剖面）拖到別處，放開時存進 user://settings.cfg 的 [layout]。
+/// 面板拖曳：按住面板的標題列拖到別處，放開時存進 user://settings.cfg 的 [layout]。
 /// 存的是「離預設位置多遠」，不是絕對座標：靠右、靠下的面板在視窗變大、⌘= 縮放後仍貼著原本那一側。
 /// 畫的時候把位移夾在畫面內，視窗縮小後也拉得回來。設定頁「面板位置還原」清掉全部。
 /// 教學一律用預設位置（<see cref="Enabled"/> = false）：教學文字說的是「左側」「右上角」。
@@ -34,13 +34,16 @@ public sealed class PanelDrag
     /// <summary>有沒有面板離開預設位置（設定頁用來決定還原鈕要不要亮）。</summary>
     public static bool AnyMoved => Offsets.Count > 0;
 
-    /// <summary>每次畫之前呼叫：anchor 是面板在預設位置時把手的範圍，要整塊留在畫面內（上方資訊列之下）。回傳要加在面板上的位移。</summary>
-    public Vector2 Begin(Rect2 anchor, Vector2 screen)
+    /// <summary>
+    /// 每次畫之前呼叫：anchor 是面板在預設位置時要整塊留在畫面內（上方資訊列之下）的範圍，把手是它最上面 handleHeight 高的一條。
+    /// 回傳要加在面板上的位移。
+    /// </summary>
+    public Vector2 Begin(Rect2 anchor, Vector2 screen, float? handleHeight = null)
     {
         _anchor = anchor;
         _screen = screen;
         Vector2 offset = Clamped(Enabled && Offsets.TryGetValue(_id, out var o) ? o : Vector2.Zero);
-        Handle = new Rect2(anchor.Position + offset, anchor.Size);
+        Handle = new Rect2(anchor.Position + offset, anchor.Size.X, handleHeight ?? anchor.Size.Y);
         return offset;
     }
 
@@ -94,8 +97,7 @@ public sealed class PanelDrag
     }
 
     /// <summary>把手右端的六個點：告訴玩家這裡可以拖。游標停在把手上、拖動中變亮。</summary>
-    /// <param name="centerY">點的垂直中心，預設是把手的中間（整個框都是把手時，傳標題列的高度）。</param>
-    public void DrawGrip(CanvasItem canvas, float? centerY = null)
+    public void DrawGrip(CanvasItem canvas)
     {
         if (!Enabled)
         {
@@ -104,7 +106,7 @@ public sealed class PanelDrag
 
         bool lit = Dragging || Handle.HasPoint(_mouse);
         var color = new Color("8fa6bf") with { A = lit ? 0.95f : 0.4f };
-        Vector2 at = new(Handle.End.X - 16, (centerY ?? Handle.Position.Y + Handle.Size.Y / 2) - 6);
+        Vector2 at = new(Handle.End.X - 16, Handle.Position.Y + Handle.Size.Y / 2 - 6);
         for (int row = 0; row < 3; row++)
         {
             for (int col = 0; col < 2; col++)

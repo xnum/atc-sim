@@ -146,6 +146,31 @@ public class SeparationTests
     }
 
     [Fact]
+    public void Aircraft_already_established_keep_their_real_order_whatever_the_board_says()
+    {
+        // 已對準 localizer 的飛機在五邊上超不了車：扣分看的是誰真的在前面。
+        // 玩家把三邊上的 Heavy 排到兩架已對準的中間，標記仍要量真正跟在後面的那架，不然標記和扣分講不同的話。
+        var catalog = DataCatalog.LoadEmbedded();
+        var airport = catalog.Airports["ZKES"];
+        var rwy = airport.Runways[0];
+        Vec2 OnFinal(double nm) => rwy.Threshold.Move(rwy.CourseDeg + 180, nm);
+        var world = new World(airport);
+        world.Add(new Aircraft("LEAD1", catalog.AircraftTypes["A333"], OnFinal(8), rwy.CourseDeg, Ils.GlidepathFt(rwy, 8), 160));
+        world.Add(new Aircraft("MED1", catalog.AircraftTypes["B738"], OnFinal(14), rwy.CourseDeg, Ils.GlidepathFt(rwy, 14), 160));
+        world.Add(new Aircraft("HVY2", catalog.AircraftTypes["A333"], rwy.Threshold.Move(rwy.CourseDeg + 90, 4), rwy.CourseDeg + 180, 4000, 200));
+        world.Issue(new ClearedApproach("LEAD1", "05"));
+        world.Issue(new ClearedApproach("MED1", "05"));
+        world.Advance(1);
+        Assert.True(world.Aircraft.Single(a => a.Callsign == "MED1").LocalizerCaptured);
+
+        world.SetArrivalSequence(new[] { "LEAD1", "HVY2", "MED1" });
+
+        Assert.Equal(new[] { "LEAD1", "MED1", "HVY2" }, world.ArrivalOrder().Select(a => a.Callsign));
+        var marker = world.FinalSpacingMarkers().Single(m => m.Leader == "LEAD1");
+        Assert.Equal(("MED1", 5.0), (marker.Follower, marker.MinimumNm));
+    }
+
+    [Fact]
     public void Pilot_initiated_go_arounds_cost_more_than_ordered_ones()
     {
         // 飛行員自己重飛代表管制員沒處理好；管制員主動下令重飛是補救。
