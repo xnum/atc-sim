@@ -28,6 +28,7 @@ public partial class CommandMenu : PopupMenu
 
     private readonly PopupMenu _fixes = new();
     private readonly PopupMenu _holdFixes = new();
+    private readonly List<string> _fixNames = new();
     private Aircraft? _target;
 
     public World World { get; init; } = null!;
@@ -50,13 +51,14 @@ public partial class CommandMenu : PopupMenu
         {
             _fixes.AddItem(fix);
             _holdFixes.AddItem(fix);
+            _fixNames.Add(fix);
         }
 
         _holdFixes.IndexPressed += i =>
         {
             if (_target is not null && World.Aircraft.Contains(_target) && SpecialCommands.IsAvailable(World, _target, SpecialCommand.Hold))
             {
-                World.Issue(new HoldAt(_target.Callsign, _holdFixes.GetItemText((int)i)));
+                World.Issue(new HoldAt(_target.Callsign, _fixNames[(int)i])); // 項目文字教學時會加箭頭
             }
         };
 
@@ -146,6 +148,8 @@ public partial class CommandMenu : PopupMenu
                 SpecialCommand.ClearedIlsApproach => expect?.Approach == true,
                 SpecialCommand.ClearedToLand => expect?.Landing == true,
                 SpecialCommand.ClearedForTakeoff => expect?.Takeoff == true,
+                SpecialCommand.Hold => expect?.HoldFix is not null,
+                SpecialCommand.ResumeOwnNavigation => expect?.Resume == true,
                 _ => false,
             };
             // 跑道沒淨空時寫出是誰擋著，玩家才知道要等什麼。
@@ -156,6 +160,15 @@ public partial class CommandMenu : PopupMenu
             if (GetItemText(index) != text)
             {
                 SetItemText(index, text);
+            }
+        }
+
+        for (int i = 0; i < _fixNames.Count; i++)
+        {
+            string text = (expect?.HoldFix == _fixNames[i] ? "▶ " : "") + _fixNames[i];
+            if (_holdFixes.GetItemText(i) != text)
+            {
+                _holdFixes.SetItemText(i, text);
             }
         }
     }

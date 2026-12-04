@@ -111,6 +111,39 @@ public class RouteTests
         Assert.Null(aircraft.AssignedHeadingDeg);
     }
 
+    [Theory]
+    // 航點在側邊、比轉彎半徑還近：一直朝它轉只會繞著它打轉（250 節、11000 呎時半徑約 2.9 海浬）。
+    [InlineData(11000, 250, 2.5, -0.5)]
+    [InlineData(11000, 250, -2.5, -0.5)]
+    [InlineData(11000, 250, 2.0, 1.0)]
+    [InlineData(6000, 210, 1.6, -0.3)]
+    [InlineData(6000, 210, -1.6, -0.3)]
+    // 航點在身後 2 海浬內：剛叫它直飛，它要轉回去，不能當作已經飛過、照原航向飛走。
+    [InlineData(11000, 250, 0.5, -1.5)]
+    [InlineData(6000, 210, -0.4, -1.0)]
+    public void Direct_to_a_fix_inside_the_turn_or_just_behind_reaches_it_with_one_loop_at_most(double altitudeFt, double iasKt, double x, double y)
+    {
+        // 真實的噴射機不會在航點旁一圈圈打轉：飛出去、轉一次回來，總共轉不到一圈。
+        var fix = new Vec2(x, y);
+        var route = new[] { new RoutePoint("A", new Vec2(0, 30), null, null), new RoutePoint("X", fix, null, null) };
+        var aircraft = At(altitudeFt, iasKt, headingDeg: 0, route: route);
+        var world = WorldWith(aircraft);
+        world.Issue(new ProceedDirect(aircraft.Callsign, "X"));
+        double turned = 0, previous = aircraft.HeadingDeg, closest = double.MaxValue;
+
+        while (aircraft.NextFix is not null && world.TimeSeconds < 600)
+        {
+            world.Advance(World.TickSeconds);
+            turned += Math.Abs(Heading.ShortestDelta(previous, aircraft.HeadingDeg));
+            previous = aircraft.HeadingDeg;
+            closest = Math.Min(closest, Vec2.Distance(aircraft.Position, fix));
+        }
+
+        Assert.Null(aircraft.NextFix);
+        Assert.True(closest < 0.5, $"closest to the fix was {closest:F2}nm");
+        Assert.True(turned < 360, $"turned {turned:F0}° to get there");
+    }
+
     [Fact]
     public void Resume_own_navigation_flies_back_to_the_fix_it_left_and_descends_via_again()
     {

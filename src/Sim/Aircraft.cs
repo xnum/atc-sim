@@ -81,6 +81,15 @@ public sealed class Aircraft
     private int _descendingToIndex = -1;
     private int _slowingToIndex = -1;
     private TurnDirection? _forcedTurn;
+
+    /// <summary>這一段航點曾經在機頭前方（<see cref="SequenceRoute"/> 用來判斷飛過），-1 表示還沒有。</summary>
+    private int _aheadIndex = -1;
+
+    /// <summary>航點在轉彎圓裡、正維持航向往外飛（<see cref="Toward"/>）。</summary>
+    private bool _extending;
+
+    /// <summary>往外飛到航點離轉彎圓心多遠（半徑的倍數）才開始轉回來。</summary>
+    private const double ExtendMargin = 1.2;
     private double? _previousGlidepathDelta;
     private double _lineUpRemainingSec;
     private HoldState? _hold;
@@ -317,6 +326,8 @@ public sealed class Aircraft
     {
         _descendingToIndex = -1;
         _slowingToIndex = -1;
+        _aheadIndex = -1;
+        _extending = false;
     }
 
     internal void AssignAltitude(double altitudeFt) => AssignedAltitudeFt = altitudeFt;
@@ -556,7 +567,7 @@ public sealed class Aircraft
             }
             else
             {
-                targetHeading = Position.BearingTo(_route[_nextIndex].Pos);
+                targetHeading = Toward(_route[_nextIndex].Pos);
             }
         }
         else
@@ -599,7 +610,7 @@ public sealed class Aircraft
                     && Math.Abs(Heading.ShortestDelta(HeadingDeg, Position.BearingTo(hold.Fix))) > 90;
                 if (distance > 0.3 && !passed)
                 {
-                    return Position.BearingTo(hold.Fix);
+                    return Toward(hold.Fix);
                 }
 
                 hold.Leg = HoldLeg.Outbound;
@@ -623,6 +634,21 @@ public sealed class Aircraft
         }
     }
 
+    /// <summary>
+    /// 飛向航點的航向。航點在轉彎圓裡面時，一直朝它轉只會繞著它打轉，永遠到不了：
+    /// 先維持航向飛出去，等轉得到了再轉回來，和飛行員或 FMS 的做法一樣。
+    /// 要飛到航點離轉彎圓有一段餘裕才開始轉：剛好在圓上就轉，每一步都會掉回圓裡、又改直飛，結果繞著航點兜大圈。
+    /// </summary>
+    private double Toward(Vec2 fix)
+    {
+        double bearing = Position.BearingTo(fix);
+        double side = Math.Sign(Heading.ShortestDelta(HeadingDeg, bearing));
+        double radiusNm = GroundSpeedKt / 3600.0 / (TurnRateDegPerSec * Math.PI / 180.0);
+        double fromCenter = Vec2.Distance(Position.Move(HeadingDeg + 90 * side, radiusNm), fix);
+        _extending = side != 0 && fromCenter < radiusNm * (_extending ? ExtendMargin : 1);
+        return _extending ? HeadingDeg : bearing;
+    }
+
     /// <summary>接近航點時提前轉向下一段（轉彎提前量），飛過最後一個航點時結束程序。</summary>
     private void SequenceRoute()
     {
@@ -640,7 +666,14 @@ public sealed class Aircraft
         }
 
         // 已經飛過航點（航點在身後）也要換下一段，避免繞回去。
-        bool passed = Math.Abs(Heading.ShortestDelta(HeadingDeg, Position.BearingTo(next.Pos))) > 90 && distance < 2;
+        // 只算這一段曾經朝著航點飛過的：剛叫它直飛身後的航點，它要轉回去，不是當作飛過。
+        double offNose = Math.Abs(Heading.ShortestDelta(HeadingDeg, Position.BearingTo(next.Pos)));
+        if (offNose < 90)
+        {
+            _aheadIndex = _nextIndex;
+        }
+
+        bool passed = _aheadIndex == _nextIndex && offNose > 90 && distance < 2;
         if (distance <= lead || passed)
         {
             _nextIndex++;

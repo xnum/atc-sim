@@ -13,7 +13,9 @@ public sealed record Expect(
     double? SpeedKt = null,
     bool Approach = false,
     bool Landing = false,
-    bool Takeoff = false)
+    bool Takeoff = false,
+    string? HoldFix = null,
+    bool Resume = false)
 {
     public const double HeadingToleranceDeg = 10;
 
@@ -24,6 +26,16 @@ public sealed record Expect(
         if (HeadingDeg is not null || AltitudeFt is not null || SpeedKt is not null)
         {
             commands.Add(new Transmit(Callsign, HeadingDeg, null, AltitudeFt, SpeedKt));
+        }
+
+        if (HoldFix is not null)
+        {
+            commands.Add(new HoldAt(Callsign, HoldFix));
+        }
+
+        if (Resume)
+        {
+            commands.Add(new ResumeOwnNavigation(Callsign));
         }
 
         if (Approach)
@@ -192,6 +204,17 @@ public sealed class TutorialRun
             (a, b) => a - b, 1, "高度", v => $"{v / 100:000}");
         Field(expect.SpeedKt, transmits.LastOrDefault(t => t.SpeedKt is not null)?.SpeedKt,
             (a, b) => a - b, 1, "速度", v => $"{v:0}");
+        if (expect.HoldFix is { } holdFix)
+        {
+            var hold = said.OfType<HoldAt>().LastOrDefault();
+            ok &= hold?.Fix == holdFix;
+            if (hold is not null && hold.Fix != holdFix)
+            {
+                hint ??= $"要在 {holdFix} 等待，你選的是 {hold.Fix}。再右鍵點一次重選，新的會取代剛才那句。";
+            }
+        }
+
+        ok &= !expect.Resume || said.OfType<ResumeOwnNavigation>().Any();
         ok &= !expect.Approach || said.OfType<ClearedApproach>().Any();
         ok &= !expect.Landing || said.OfType<ClearedToLand>().Any();
         ok &= !expect.Takeoff || said.OfType<ClearedForTakeoff>().Any();
@@ -247,12 +270,12 @@ public sealed class TutorialRun
     };
 }
 
-/// <summary>內建的三課。數字都在模擬裡跑過（TutorialTests）。</summary>
+/// <summary>內建的四課。數字都在模擬裡跑過（TutorialTests）。</summary>
 public static class Tutorials
 {
     private const string Airport = "ZKES";
 
-    public static IReadOnlyList<TutorialLesson> All { get; } = new[] { StraightIn(), Vectors(), Departure() };
+    public static IReadOnlyList<TutorialLesson> All { get; } = new[] { StraightIn(), Vectors(), Departure(), Holding() };
 
     /// <summary>第一課：從 SENDA 直進。只教讀標籤、下降、ILS、落地。</summary>
     private static TutorialLesson StraightIn()
@@ -361,6 +384,45 @@ public static class Tutorials
                 new WaitStep("等它碰到下滑道、開始下降。可以按 4× 加速。", arr, w => Find(w, arr)?.GlideslopeCaptured == true),
                 new ActionStep("許可落地。", new Expect(arr, Landing: true)),
                 new WaitStep("等它落地。", arr, w => Landed(w, arr)),
+            },
+            airport => new[] { Fix(airport, "SENDA").Move(Fix(airport, "SENDA").BearingTo(Fix(airport, "LUMEN")), 10), Fix(airport, "SENDA"), airport.Runways[0].Threshold });
+    }
+
+    /// <summary>第四課：兩架一前一後從 SENDA 直進，後面那架先在 SENDA 等待，等前機落地前再放出來。</summary>
+    private static TutorialLesson Holding()
+    {
+        const string lead = "EVA501";
+        const string follower = "UIA502";
+        return new TutorialLesson(
+            "在航點等待",
+            "後面那架太近：先讓它在航點上繞圈，前機快落地再放出來",
+            catalog =>
+            {
+                var world = NewWorld(catalog);
+                world.Add(ArrivalBefore(catalog, "SENDA1A", "SENDA", nmBefore: 6, lead, "B738", 6000, 210));
+                world.Add(ArrivalBefore(catalog, "SENDA1A", "SENDA", nmBefore: 10, follower, "B738", 7000, 210));
+                return world;
+            },
+            new TutorialStep[]
+            {
+                new InfoStep("EVA501 和後面的 UIA502 都要從 SENDA 直進，只差 4 海浬。前機進五邊會減速，後機就會追上來，太近了。", follower),
+                new InfoStep("這時候叫後面那架先在航點上空繞圈等，叫做「等待航線」：飛到航點、右轉往回飛一分鐘、再右轉飛回航點，一圈約 4 分鐘，一直重複。", follower),
+                new ActionStep("先照第一課處理前機：EVA501 下降到 030、速度 180。", new Expect(lead, AltitudeFt: 3000, SpeedKt: 180)),
+                new ActionStep("許可 EVA501 ILS 進場。", new Expect(lead, Approach: true)),
+                new ActionStep("叫 UIA502 等待：右鍵點 UIA502，選「在航點等待」，再選 SENDA。", new Expect(follower, HoldFix: "SENDA")),
+                new WaitStep("等它飛到 SENDA、右轉往回飛。標籤上的 HLD SENDA 表示它在等待。它維持現在的高度；速度沒給的話不超過 230 節。可以按 4× 加速。",
+                    follower, w => Find(w, follower) is { IsHolding: true } a && Math.Abs(Heading.ShortestDelta(a.HeadingDeg, 230)) < 20),
+                new InfoStep("繞圈的飛機占住航點上空的那個高度。如果再來一架也要在同一點等，要給它不同的高度，至少差 1000 呎，不然兩架在同一個圈裡會失隔。", follower),
+                new WaitStep("等 EVA501 碰到下滑道、開始下降。", lead, w => Find(w, lead)?.GlideslopeCaptured == true),
+                new ActionStep("許可 EVA501 落地。", new Expect(lead, Landing: true)),
+                new WaitStep("UIA502 會一直繞圈，等 EVA501 落地。", lead, w => Landed(w, lead)),
+                new InfoStep("跑道空出來了。要讓 UIA502 離開等待，給它新的路就好：航向、直飛、恢復照程序飛都會結束等待。", follower),
+                new ActionStep("右鍵點 UIA502，選「恢復照程序飛」。它會飛回 SENDA，從那裡直進。", new Expect(follower, Resume: true)),
+                new ActionStep("UIA502 下降到 030、速度 180。", new Expect(follower, AltitudeFt: 3000, SpeedKt: 180)),
+                new ActionStep("許可 UIA502 ILS 進場。", new Expect(follower, Approach: true)),
+                new WaitStep("等它碰到下滑道、開始下降。", follower, w => Find(w, follower)?.GlideslopeCaptured == true),
+                new ActionStep("許可 UIA502 落地。", new Expect(follower, Landing: true)),
+                new WaitStep("等它落地。", follower, w => Landed(w, follower)),
             },
             airport => new[] { Fix(airport, "SENDA").Move(Fix(airport, "SENDA").BearingTo(Fix(airport, "LUMEN")), 10), Fix(airport, "SENDA"), airport.Runways[0].Threshold });
     }
