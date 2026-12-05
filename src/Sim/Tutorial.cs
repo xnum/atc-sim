@@ -293,7 +293,9 @@ public static class Tutorials
             new TutorialStep[]
             {
                 new InfoStep("這一課讓 CAL101 從西南方直接飛進來，降落在 05 跑道。閃爍的圓圈就是它。", cs),
-                new WaitStep("它剛從區管轉到你的頻率，第一件事是報到。聽它說什麼。", cs, w => Find(w, cs)?.Pilot.CheckInUnanswered == true),
+                // 等報到整句講完才往下：一開口就換步驟，下一步的說明會讓模擬停在它講到一半。
+                new WaitStep("它剛從區管轉到你的頻率，第一件事是報到。聽它說什麼。", cs,
+                    w => w.Radio.Any(m => m.Callsign == cs && m.Speaker == Speaker.Pilot && m.EndTick <= w.Tick)),
                 new InfoStep("它說「Kestrel Approach, Dynasty 101, maintaining 6000 feet, SENDA 1 Alpha arrival, information Lima」。" +
                     "Kestrel Approach 是在叫你；Dynasty 101 是 CAL101 在無線電上的念法；maintaining 6000 feet 是它保持在 6000 呎；" +
                     "SENDA 1 Alpha arrival 是它走的到場程序。", cs),

@@ -99,6 +99,27 @@ public class TutorialTests
     }
 
     [Fact]
+    public void The_first_lesson_waits_for_the_whole_check_in_before_explaining_it()
+    {
+        // 「聽它說什麼」那一步要留到報到講完：一開口就跳到下一步，玩家看到的是 1 直接跳 3，模擬也停在它講到一半。
+        var run = new TutorialRun(Tutorials.All[0], Catalog);
+        run.Next();
+        Assert.Equal(1, run.StepIndex);
+        long listenFrom = run.World.Tick;
+        while (run.StepIndex == 1)
+        {
+            Assert.True(run.World.TimeSeconds < 60, "stuck waiting for the check-in");
+            run.World.Advance(World.TickSeconds);
+            run.Update();
+        }
+
+        var checkIn = Assert.Single(run.World.Radio);
+        Assert.Equal((Speaker.Pilot, "CAL101"), (checkIn.Speaker, checkIn.Callsign));
+        Assert.True(checkIn.EndTick <= run.World.Tick, "explained before the check-in ended");
+        Assert.True(run.World.Tick - listenFrom >= checkIn.EndTick - checkIn.Tick, "the listening step was shorter than the check-in");
+    }
+
+    [Fact]
     public void The_first_lesson_quotes_the_check_in_and_the_QNH_exactly_as_they_are_spoken()
     {
         // 第一課逐字解釋飛行員的報到、你那句的 QNH，右上角的 ATIS 代號：飛行員報到的說法、天氣、教學的種子改了，教學文字就會講錯。
