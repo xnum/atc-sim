@@ -629,6 +629,7 @@ public partial class RadarScope : Node2D
         OwnNavigationClearance o => $">{o.Fix}",
         GoAroundClearance => "GA",
         HoldClearance hold => $"HLD {hold.Fix}",
+        OrbitClearance orbit => orbit.Direction == TurnDirection.Left ? "ORB L" : "ORB R",
         _ => "",
     };
 

@@ -45,6 +45,12 @@ public sealed record GoAround(string Callsign) : Command(Callsign);
 /// <summary>在航點等待：右轉、一分鐘航段，入航航道是收到指令時飛向航點的方向。維持目前高度。</summary>
 public sealed record HoldAt(string Callsign, string Fix) : Command(Callsign);
 
+/// <summary>
+/// 原地轉一圈（orbit left / right）：往指定方向轉 360°，轉完回到原本的航向或程序。用來讓飛機晚一點到、拉開和前機的距離。
+/// 用語照 ICAO（UAE GCAA AMC-69 4.3.3「KISH AIR 7136 ORBIT LEFT FOR SEQUENCING」）。
+/// </summary>
+public sealed record Orbit(string Callsign, TurnDirection Direction) : Command(Callsign);
+
 /// <summary>進跑道等待。</summary>
 public sealed record LineUpAndWait(string Callsign) : Command(Callsign);
 

@@ -53,6 +53,9 @@ public sealed record GoAroundClearance(string Runway) : LateralClearance;
 /// <summary>在航點等待，右轉，入航航道 InboundDeg。</summary>
 public sealed record HoldClearance(string Fix, double InboundDeg) : LateralClearance;
 
+/// <summary>原地轉一圈。轉完後側向欄位退回轉之前的指令（航向，或沒有＝照程序飛）。</summary>
+public sealed record OrbitClearance(TurnDirection Direction) : LateralClearance;
+
 /// <summary>
 /// 一個欄位（側向、高度或速度）目前的指令狀態，給畫面呈現複誦動畫用。
 /// Commanded 是管制員說的值；ReadBack 是飛行員複誦的值，複誦前等於 Commanded。

@@ -68,6 +68,9 @@ internal static class Phraseology
             case HoldClearance hold:
                 parts.Add($"hold at {hold.Fix}, inbound track {Hdg(hold.InboundDeg)} degrees, right hand pattern");
                 break;
+            case OrbitClearance orbit:
+                parts.Add($"orbit {Side(orbit.Direction)}");
+                break;
             case OwnNavigationClearance o:
                 parts.Add($"resume own navigation direct {o.Fix}{ViaProcedure(aircraft)}");
                 break;
@@ -165,6 +168,9 @@ internal static class Phraseology
                 break;
             case HoldClearance hold:
                 parts.Add($"hold at {hold.Fix}, inbound {Hdg(hold.InboundDeg)}, right hand pattern");
+                break;
+            case OrbitClearance orbit:
+                parts.Add($"orbit {Side(orbit.Direction)}");
                 break;
             case OwnNavigationClearance o:
                 parts.Add($"own navigation direct {o.Fix}{ViaProcedure(aircraft)}");
@@ -309,6 +315,8 @@ internal static class Phraseology
         double delta = Heading.ShortestDelta(aircraft.HeadingDeg, h.HeadingDeg);
         return Math.Abs(delta) < 3 ? null : delta > 0 ? TurnDirection.Right : TurnDirection.Left;
     }
+
+    private static string Side(TurnDirection direction) => direction == TurnDirection.Left ? "left" : "right";
 
     private static string Hdg(double deg)
     {

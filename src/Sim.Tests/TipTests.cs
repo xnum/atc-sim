@@ -153,6 +153,15 @@ public class TipTests
                 }, "WX1");
             }
 
+            case Tip.Orbit:
+            {
+                // 兩架同高度對頭飛：一碰到 3 海浬就失隔。
+                var world = new World(Airport, Pilot, seed: 1);
+                world.Add(new Aircraft("LOS1", B738, new Vec2(-20, 20), 90, 6000, 210));
+                world.Add(new Aircraft("LOS2", B738, new Vec2(-8, 20), 270, 6000, 210));
+                return (world, 120, null, "LOS1");
+            }
+
             default:
                 throw new ArgumentOutOfRangeException(nameof(tip));
         }

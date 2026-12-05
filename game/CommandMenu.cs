@@ -25,10 +25,12 @@ public partial class CommandMenu : PopupMenu
         [SpecialCommand.ClearedForTakeoff] = "許可起飛",
         [SpecialCommand.CancelTakeoffClearance] = "取消起飛許可",
         [SpecialCommand.LineUpBehind] = "等落地機過後進跑道",
+        [SpecialCommand.Orbit] = "原地轉一圈",
     };
 
     private readonly PopupMenu _fixes = new();
     private readonly PopupMenu _holdFixes = new();
+    private readonly PopupMenu _orbitSides = new();
     private readonly List<string> _fixNames = new();
     private Aircraft? _target;
 
@@ -39,7 +41,7 @@ public partial class CommandMenu : PopupMenu
 
     public override void _Ready()
     {
-        foreach (var menu in new[] { this, _fixes, _holdFixes })
+        foreach (var menu in new[] { this, _fixes, _holdFixes, _orbitSides })
         {
             menu.AddThemeFontOverride("font", Fonts.Sans);
             menu.AddThemeFontOverride("font_separator", Fonts.Sans);
@@ -63,6 +65,16 @@ public partial class CommandMenu : PopupMenu
             }
         };
 
+        _orbitSides.AddItem("左轉一圈");
+        _orbitSides.AddItem("右轉一圈");
+        _orbitSides.IndexPressed += i =>
+        {
+            if (_target is not null && World.Aircraft.Contains(_target) && SpecialCommands.IsAvailable(World, _target, SpecialCommand.Orbit))
+            {
+                World.Issue(new Orbit(_target.Callsign, i == 0 ? TurnDirection.Left : TurnDirection.Right));
+            }
+        };
+
         _fixes.IndexPressed += i =>
         {
             if (_target is not null && World.Aircraft.Contains(_target))
@@ -81,6 +93,10 @@ public partial class CommandMenu : PopupMenu
             else if (command == SpecialCommand.Hold)
             {
                 AddSubmenuNodeItem(Labels[command], _holdFixes, (int)command);
+            }
+            else if (command == SpecialCommand.Orbit)
+            {
+                AddSubmenuNodeItem(Labels[command], _orbitSides, (int)command);
             }
             else
             {

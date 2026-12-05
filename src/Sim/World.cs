@@ -534,7 +534,7 @@ public sealed class World
 
         switch (command)
         {
-            case Transmit or ProceedDirect or HoldAt or ResumeOwnNavigation or ClearedApproach or ClearedToLand or ContinueApproach or GoAround or AcknowledgeCheckIn or LineUpBehind
+            case Transmit or ProceedDirect or HoldAt or Orbit or ResumeOwnNavigation or ClearedApproach or ClearedToLand or ContinueApproach or GoAround or AcknowledgeCheckIn or LineUpBehind
                 or LineUpAndWait or ClearedForTakeoff or CancelTakeoff:
                 aircraft.Pilot.Queue(command, Tick, _pilotEnv);
                 if (!_waitingToTransmit.Contains(aircraft.Callsign))

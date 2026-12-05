@@ -17,6 +17,7 @@ public enum Tip
     Emergency,
     MinimumFuel,
     WeatherGoAround,
+    Orbit,
 }
 
 public sealed record TipText(Tip Tip, string Callsign, string Title, string Text);
@@ -73,6 +74,7 @@ public sealed class TipWatcher(IEnumerable<Tip> seen)
                 SimEventKind.Emergency when Due(Tip.Emergency) => Emergency(e.Callsign),
                 SimEventKind.MinimumFuel when Due(Tip.MinimumFuel) => MinimumFuel(e.Callsign),
                 SimEventKind.GoAround when RandomGoAround.IsRandom(e.Detail) && Due(Tip.WeatherGoAround) => WeatherGoAround(e.Callsign, e.Detail!),
+                SimEventKind.LossOfSeparation when Due(Tip.Orbit) => Orbit(e.Callsign),
                 _ => null,
             };
             if (tip is not null)
@@ -151,6 +153,10 @@ public sealed class TipWatcher(IEnumerable<Tip> seen)
 
     private static TipText MinimumFuel(string cs) => new(Tip.MinimumFuel, cs, "MINIMUM FUEL",
         $"{cs} 等太久，油快不夠了，標籤上出現紅框 FUEL。現在只是告訴你、不扣分；再讓它等下去，它會喊 MAYDAY FUEL，變成緊急機並 −30。");
+
+    private static TipText Orbit(string cs) => new(Tip.Orbit, cs, "失隔：讓後面那架晚一點到",
+        $"{cs} 和別架水平不到 3 海浬、高度不到 1000 呎，失去隔離。兩架快要擠在一起時，可以叫後面那架原地轉一圈：" +
+        "右鍵點它，選「原地轉一圈」再選左或右。它轉 360°（約兩分鐘）後接著飛原本的航向或程序，等於晚兩分鐘到；標籤上轉的時候寫 ORB。");
 
     private static TipText WeatherGoAround(string cs, string detail) => new(Tip.WeatherGoAround, cs, "天氣重飛",
         $"{cs} {(detail == "windshear" ? "在短五邊遇到風切" : "到決斷高度還看不到跑道")}，重飛了。這是天氣，不是你的錯，不扣分。" +

@@ -16,6 +16,9 @@ public enum SpecialCommand
     ClearedForTakeoff,
     CancelTakeoffClearance,
     LineUpBehind,
+
+    /// <summary>原地轉一圈（左或右）。放最後，前面的項目位置不變。</summary>
+    Orbit,
 }
 
 public static class SpecialCommands
@@ -60,6 +63,7 @@ public static class SpecialCommands
             SpecialCommand.ClearedForTakeoff => !aircraft.TakeoffCleared && !IsPending(aircraft.Pilot.Ground, GroundClearance.Takeoff)
                 && (aircraft.Phase is FlightPhase.LiningUp or FlightPhase.LinedUp
                     || (aircraft.Phase == FlightPhase.Holding && thresholdFree)),
+            SpecialCommand.Orbit => airborne && !aircraft.LocalizerCaptured && !aircraft.IsHolding && !aircraft.IsOrbiting,
             SpecialCommand.CancelTakeoffClearance => onGround && (aircraft.TakeoffCleared || IsPending(aircraft.Pilot.Ground, GroundClearance.Takeoff)),
             _ => false,
         };

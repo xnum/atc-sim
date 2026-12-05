@@ -94,6 +94,9 @@ public sealed class Aircraft
     private double _lineUpRemainingSec;
     private HoldState? _hold;
 
+    /// <summary>原地轉一圈：往哪邊轉、已經轉了幾度。轉完就回到原本的航向或程序。</summary>
+    private (TurnDirection Direction, double TurnedDeg)? _orbit;
+
     private enum HoldLeg { ToFix, Outbound, Inbound }
 
     private sealed class HoldState(Vec2 fix, double inboundDeg)
@@ -296,6 +299,7 @@ public sealed class Aircraft
     internal void AssignHeading(double headingDeg, TurnDirection? turn = null)
     {
         _hold = null;
+        _orbit = null;
         AssignedHeadingDeg = Heading.Normalize(headingDeg);
         AssignedAltitudeFt ??= AltitudeWhenLeavingProcedure();
         _forcedTurn = turn;
@@ -321,6 +325,7 @@ public sealed class Aircraft
         AssignedHeadingDeg = null;
         _forcedTurn = null;
         _hold = null;
+        _orbit = null;
         ResetProcedureLatches();
     }
 
@@ -331,11 +336,31 @@ public sealed class Aircraft
     internal void Hold(Vec2 fix, double inboundDeg)
     {
         _hold = new HoldState(fix, inboundDeg);
+        _orbit = null;
         AssignedHeadingDeg = null;
         AssignedAltitudeFt ??= AltitudeWhenLeavingProcedure();
         _forcedTurn = null;
         ResetProcedureLatches();
     }
+
+    /// <summary>
+    /// 原地轉一圈：往指定方向轉 360°，高度、速度照舊，轉完接回原本的航向或程序。
+    /// 轉的時候不看程序上的航點（不會因為航點跑到身後就當作飛過），也不截獲 localizer：飛行員正在做管制員要的這一圈。
+    /// 轉完回到差不多同一個位置、同一個航向，程序的狀態和開始轉之前一樣。
+    /// </summary>
+    internal void Orbit(TurnDirection direction)
+    {
+        if (LocalizerCaptured)
+        {
+            return; // 講的時候還沒截獲、執行前截獲了：已經對準跑道，繼續進場（和截獲前給的切入航向一樣不算中斷）
+        }
+
+        _orbit = (direction, 0);
+        _forcedTurn = null;
+    }
+
+    /// <summary>正在原地轉一圈。</summary>
+    public bool IsOrbiting => _orbit is not null;
 
     /// <summary>是否正在等待（含飛向等待航點的途中）。</summary>
     public bool IsHolding => _hold is not null;
@@ -350,6 +375,7 @@ public sealed class Aircraft
     internal void ResumeOwnNavigation()
     {
         _hold = null;
+        _orbit = null;
         AssignedHeadingDeg = null;
         AssignedAltitudeFt = null;
         AssignedSpeedKt = null;
@@ -413,6 +439,7 @@ public sealed class Aircraft
     internal void GoAround(Runway runway)
     {
         CancelApproach();
+        _orbit = null;
         AssignedHeadingDeg = runway.CourseDeg;
         AssignedAltitudeFt = Math.Max(runway.MissedApproachAltFt, Math.Ceiling(AltitudeFt / ClearanceGrid.AltitudeStepFt) * ClearanceGrid.AltitudeStepFt);
         AssignSpeed(GoAroundSpeedKt);
@@ -548,7 +575,7 @@ public sealed class Aircraft
         }
 
         double along = Ils.AlongTrackNm(rwy, Position);
-        if (!LocalizerCaptured)
+        if (!LocalizerCaptured && _orbit is null)
         {
             bool inbound = Math.Abs(Heading.ShortestDelta(HeadingDeg, rwy.CourseDeg)) <= 110; // 90° 切入也要能截獲
             if (inbound && Ils.InCaptureSector(rwy, Position))
@@ -582,6 +609,13 @@ public sealed class Aircraft
         {
             double correction = Ils.CrossTrackNm(rwy, Position) * LocGainDegPerNm;
             targetHeading = Heading.Normalize(rwy.CourseDeg - Math.Clamp(correction, -LocMaxCorrectionDeg, LocMaxCorrectionDeg));
+        }
+        else if (_orbit is var (direction, turned))
+        {
+            double step = Math.Min(TurnRateDegPerSec * dt, 360 - turned);
+            HeadingDeg = Heading.Normalize(HeadingDeg + (direction == TurnDirection.Right ? step : -step));
+            _orbit = turned + step >= 360 - 1e-9 ? null : (direction, turned + step);
+            return;
         }
         else if (AssignedHeadingDeg is { } assigned)
         {

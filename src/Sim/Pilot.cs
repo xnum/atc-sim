@@ -130,6 +130,9 @@ public sealed partial class Pilot
                 _queuedFixPos = FixPosition(c.Fix, env);
                 Lateral = Supersede(Lateral, new HoldClearance(c.Fix, HoldInbound(_queuedFixPos.Value)), tick);
                 break;
+            case Orbit c:
+                Lateral = Supersede(Lateral, new OrbitClearance(c.Direction), tick);
+                break;
             case ResumeOwnNavigation:
                 Lateral = Supersede(Lateral, new OwnNavigationClearance(_aircraft.ResumeFix?.Name
                     ?? throw new InvalidOperationException($"{callsign} has no procedure to resume")), tick);
@@ -523,6 +526,9 @@ public sealed partial class Pilot
                     break;
                 case HoldClearance hold:
                     _aircraft.Hold(t.FixPos!.Value, hold.InboundDeg);
+                    break;
+                case OrbitClearance orbit:
+                    _aircraft.Orbit(orbit.Direction);
                     break;
                 case OwnNavigationClearance:
                     _aircraft.ResumeOwnNavigation();

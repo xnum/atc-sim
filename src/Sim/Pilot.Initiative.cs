@@ -268,13 +268,19 @@ public sealed partial class Pilot
             Ground = null; // 離地了，跑道許可不再需要顯示
         }
 
+        // 轉完一圈：標籤退回轉之前的航向（照程序飛就是沒有）。
+        if (Lateral is { Phase: ClearancePhase.Executing, ReadBack: OrbitClearance } && !a.IsOrbiting)
+        {
+            Lateral = Lateral.Previous;
+        }
+
         if (a.Phase != FlightPhase.Airborne || a.ApproachRunway is not { } rwy || !a.LocalizerCaptured)
         {
             return;
         }
 
         // 截獲後畫面不再顯示已經不飛的航向、高度、速度（還在通話中的新指令除外）。
-        if (Lateral is { Phase: ClearancePhase.Executing } && Lateral.ReadBack is HeadingClearance or DirectClearance or OwnNavigationClearance or HoldClearance)
+        if (Lateral is { Phase: ClearancePhase.Executing } && Lateral.ReadBack is HeadingClearance or DirectClearance or OwnNavigationClearance or HoldClearance or OrbitClearance)
         {
             Lateral = null;
         }
