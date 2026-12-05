@@ -32,7 +32,8 @@ internal sealed record PilotEnvironment(
     string Facility = "",
     Weather? Weather = null,
     Func<Aircraft, int>? LandingNumber = null,
-    Func<string, Aircraft?>? Find = null);
+    Func<string, Aircraft?>? Find = null,
+    Func<string, (string From, IReadOnlyList<RoutePoint> Points)?>? ApproachRoute = null);
 
 /// <summary>
 /// 一架飛機的飛行員：收到通話，延遲後複誦，再延遲後操作自動駕駛。
@@ -443,7 +444,13 @@ public sealed partial class Pilot
         if (Approach is { TransmissionId: var pid, Phase: ClearancePhase.ReadBack } app && pid == t.Id
             && env.Runway(app.ReadBack) is { } approachRunway)
         {
-            _aircraft.ClearForApproach(approachRunway);
+            var transition = _aircraft.Procedure is { } procedure ? env.ApproachRoute?.Invoke(procedure) : null;
+            if (_aircraft.ClearForApproach(approachRunway, transition)
+                && Altitude is { Phase: not ClearancePhase.Queued } && Altitude.TransmissionId < t.Id)
+            {
+                Altitude = null; // 接上公告的進場路線：照路線上的高度下降，先前給的高度不再適用（同一句給的高度下面照常執行）
+            }
+
             _gateChecked = false;
             ResetApproachRequests();
             Approach = app with { Phase = ClearancePhase.Executing, PhaseTick = tick };

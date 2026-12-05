@@ -26,7 +26,12 @@
     { "name": "NOVIK", "pos": { "x": -10, "y": 39 } },
     { "name": "ULMAR", "pos": { "x": -5, "y": 25 } },
     { "name": "GENTA", "pos": { "x": 1.01, "y": 9.98 } },
-    { "name": "HOLMA", "pos": { "x": -5.12, "y": 4.84 } }
+    { "name": "HOLMA", "pos": { "x": -5.12, "y": 4.84 } },
+    { "name": "LIRKO", "pos": { "x": -15.84, "y": -4.16 } },
+    { "name": "BALDA", "pos": { "x": -13.27, "y": -7.22 } },
+    { "name": "RUSKO", "pos": { "x": -6.85, "y": -14.88 } },
+    { "name": "BREVA", "pos": { "x": -9.42, "y": -11.82 } },
+    { "name": "FINOR", "pos": { "x": -9.05, "y": -7.59 } }
   ],
   "stars": [
     {
@@ -43,6 +48,11 @@
         { "fix": "CORVA", "altFt": 11000, "speedKt": 250 },
         { "fix": "HADEN", "altFt": 8000 },
         { "fix": "MIRRA", "altFt": 6000, "speedKt": 210 }
+      ],
+      "approach": [
+        { "fix": "LIRKO", "altFt": 4000, "speedKt": 210 },
+        { "fix": "BALDA", "speedKt": 180 },
+        { "fix": "FINOR", "altFt": 3000, "speedKt": 180 }
       ]
     },
     {
@@ -51,6 +61,11 @@
         { "fix": "VOLKA", "altFt": 11000, "speedKt": 250 },
         { "fix": "BRISK", "altFt": 8000 },
         { "fix": "TALON", "altFt": 6000, "speedKt": 210 }
+      ],
+      "approach": [
+        { "fix": "RUSKO", "altFt": 4000, "speedKt": 210 },
+        { "fix": "BREVA", "speedKt": 180 },
+        { "fix": "FINOR", "altFt": 3000, "speedKt": 180 }
       ]
     },
     {
@@ -60,6 +75,11 @@
         { "fix": "ULMAR", "altFt": 8000 },
         { "fix": "GENTA", "altFt": 6000, "speedKt": 210 },
         { "fix": "HOLMA", "altFt": 4000, "speedKt": 210 }
+      ],
+      "approach": [
+        { "fix": "LIRKO", "altFt": 4000, "speedKt": 210 },
+        { "fix": "BALDA", "speedKt": 180 },
+        { "fix": "FINOR", "altFt": 3000, "speedKt": 180 }
       ]
     }
   ],

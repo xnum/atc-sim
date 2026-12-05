@@ -179,14 +179,15 @@ public class PilotRequestTests
     }
 
     [Fact]
-    public void Established_high_at_SENDA_the_pilot_asks_for_lower_at_once_while_there_is_still_time()
+    public void Held_high_on_the_localizer_the_pilot_asks_for_lower_at_once_while_there_is_still_time()
     {
-        // SENDA 在延長線上、6000 呎，比下滑道高約 1200 呎（不到 1500 呎的一般門檻）。
-        // 許可 ILS 後截獲 localizer，許可高度還是 6000：照這樣永遠截不到下滑道。飛行員一建立就要求下降，
-        // 這時叫它下去還來得及落地；原本要等到 3 海浬才因太高重飛。
+        // SENDA 在延長線上、6000 呎，比下滑道高約 1200 呎（不到 1500 呎的一般門檻）。對準後飛行員本來會照進場圖自己下降，
+        // 但管制員又叫它維持 6000：照這樣永遠截不到下滑道。飛行員馬上要求下降，這時叫它下去還來得及落地；原本要等到 3 海浬才因太高重飛。
         var (world, aircraft) = Setup(OnApproach(15), Rwy.CourseDeg, 6000, 210);
         world.Issue(new ClearedApproach(aircraft.Callsign, "05"));
         world.Issue(new ClearedToLand(aircraft.Callsign, "05"));
+        world.Advance(5);
+        world.Issue(new Transmit(aircraft.Callsign, AltitudeFt: 6000));
 
         while (Said(world, "request lower").Count == 0 && world.TimeSeconds < 60)
         {

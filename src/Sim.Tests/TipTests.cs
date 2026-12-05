@@ -162,6 +162,28 @@ public class TipTests
                 return (world, 120, null, "LOS1");
             }
 
+            case Tip.ApproachRoute:
+            {
+                // 照 TALON1A 飛、離終點 TALON 還有幾海浬時許可進場：接上後面的 RUSKO、BREVA、FINOR。
+                var world = new World(Airport, Pilot, seed: 1);
+                var star = Airport.Stars.Single(s => s.Name == "TALON1A");
+                var route = star.Fixes.Select(f => new RoutePoint(f.Fix, Airport.Fixes.Single(x => x.Name == f.Fix).Pos, f.AltFt, f.SpeedKt)).ToList();
+                var talon = route[^1].Pos;
+                double inbound = route[^2].Pos.BearingTo(talon);
+                world.Add(new Aircraft("RTE1", B738, talon.Move(inbound + 180, 6), inbound, 6000, 210, route.TakeLast(1).ToList()) { Procedure = star.Name });
+                world.Issue(new ClearedApproach("RTE1", Rwy.Id));
+                return (world, 60, null, "RTE1");
+            }
+
+            case Tip.ChartDescent:
+            {
+                // SENDA 直進、到 SENDA 才許可：對準時比下滑道高一千多呎。
+                var world = new World(Airport, Pilot, seed: 1);
+                world.Add(new Aircraft("CHT1", B738, Rwy.Threshold.Move(Rwy.CourseDeg + 180, 15.5), Rwy.CourseDeg, 6000, 210));
+                world.Issue(new ClearedApproach("CHT1", Rwy.Id));
+                return (world, 60, null, "CHT1");
+            }
+
             default:
                 throw new ArgumentOutOfRangeException(nameof(tip));
         }
@@ -196,6 +218,8 @@ public class TipTests
             Tip.SayAgain => "Say again",
             Tip.Number => "number 2",
             Tip.ReadbackError => "Climb to",
+            Tip.ApproachRoute => "Cleared ILS approach",
+            Tip.ChartDescent => "established localizer",
             _ => null,
         };
         if (heard is not null)

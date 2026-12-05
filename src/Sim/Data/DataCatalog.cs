@@ -219,9 +219,19 @@ public sealed class DataCatalog
                 continue;
             }
 
-            foreach (var fix in star.Fixes.Where(f => !fixNames.Contains(f.Fix)))
+            foreach (var fix in star.Fixes.Concat(star.Approach ?? Array.Empty<StarFix>()).Where(f => !fixNames.Contains(f.Fix)))
             {
                 errors.Add($"{airport.Icao} {star.Name}: unknown fix {fix.Fix}");
+            }
+
+            // 進場路線的終點是五邊上的切入點：要在延長線上，高度不高於下滑道，飛機才會從下方接上。
+            if (star.Approach is { Count: > 0 } approach && airport.Runways.FirstOrDefault() is { } rwy
+                && airport.Fixes.FirstOrDefault(f => f.Name == approach[^1].Fix) is { } last)
+            {
+                if (Math.Abs(Ils.CrossTrackNm(rwy, last.Pos)) > 0.3 || approach[^1].AltFt is not { } alt || alt > Ils.GlidepathFt(rwy, Ils.AlongTrackNm(rwy, last.Pos)))
+                {
+                    errors.Add($"{airport.Icao} {star.Name}: approach must end on the extended centreline at or below the glidepath");
+                }
             }
 
             // 飛機在第一個點生成，需要知道初始高度與速度。

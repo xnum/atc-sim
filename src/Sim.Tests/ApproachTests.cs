@@ -96,10 +96,13 @@ public class ApproachTests
     [Fact]
     public void Staying_above_the_glideslope_is_unstable_and_ends_in_a_go_around()
     {
-        // 「維持 6000 直到建立」卻一直沒下降：下滑道永遠在下面，到 1000 呎檢查點就重飛。
+        // 對準後管制員又叫它維持 6000：飛行員照做、不照進場圖下降，下滑道永遠在下面，到 1000 呎檢查點就重飛。
         var (world, aircraft) = Setup(OnApproach(15), Rwy.CourseDeg, 6000, 180);
         world.Issue(new ClearedApproach(aircraft.Callsign, "05"));
         world.Issue(new ClearedToLand(aircraft.Callsign, "05"));
+        world.Advance(5);
+        Assert.True(aircraft.LocalizerCaptured);
+        world.Issue(new Transmit(aircraft.Callsign, AltitudeFt: 6000));
 
         Fly(world, aircraft, 400);
 

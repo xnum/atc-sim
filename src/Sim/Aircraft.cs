@@ -399,14 +399,50 @@ public sealed class Aircraft
         _speedUntilNm = untilNm;
     }
 
-    /// <summary>許可 ILS 進場：LOC 預位，飛機繼續照目前的航向或程序飛，直到進入 localizer 訊號範圍。</summary>
-    internal void ClearForApproach(Runway runway)
+    /// <summary>
+    /// 許可 ILS 進場：LOC 預位，飛機繼續照目前的航向或程序飛，直到進入 localizer 訊號範圍。
+    /// 正照程序飛（沒被引導、沒在等待或轉圈）而且程序有公告的進場路線（<paramref name="transition"/>）時，接著飛那段路線：
+    /// 程序還沒飛完就接在程序終點後面；被叫去直飛路線上的某一點，就從那一點接。接上後照路線上的高度下降，先前指定的高度作廢。
+    /// 回傳有沒有接上。
+    /// </summary>
+    internal bool ClearForApproach(Runway runway, (string From, IReadOnlyList<RoutePoint> Points)? transition = null)
     {
         ApproachRunway = runway;
         LocalizerCaptured = false;
         GlideslopeCaptured = false;
         _previousGlidepathDelta = null;
+        if (transition is not var (from, points) || IsDeparture || AssignedHeadingDeg is not null || _hold is not null || _orbit is not null
+            || _nextIndex >= _route.Count)
+        {
+            return false;
+        }
+
+        int join = points.ToList().FindIndex(p => p.Name == _route[_nextIndex].Name);
+        if (join >= 0)
+        {
+            _route.RemoveRange(_nextIndex, _route.Count - _nextIndex);
+            _route.AddRange(points.Skip(join));
+        }
+        else if (_route[^1].Name == from && !_route.Any(p => points.Any(q => q.Name == p.Name)))
+        {
+            _route.AddRange(points);
+        }
+        else
+        {
+            return false;
+        }
+
+        AssignedAltitudeFt = null;
+        OnApproachRoute = true;
+        ResetProcedureLatches();
+        return true;
     }
+
+    /// <summary>對準 localizer 時在下滑道上方，照進場圖自己下降中（管制員沒給這個高度）。</summary>
+    public bool DescendingOnChart { get; private set; }
+
+    /// <summary>許可進場時接上了公告的進場路線，正照路線飛向五邊。</summary>
+    public bool OnApproachRoute { get; private set; }
 
     internal void ClearToLand() => LandingCleared = true;
 
@@ -430,6 +466,8 @@ public sealed class Aircraft
         LocalizerCaptured = false;
         GlideslopeCaptured = false;
         LandingCleared = false;
+        OnApproachRoute = false;
+        DescendingOnChart = false;
     }
 
     internal double MaintainAfterGlideslope() =>
@@ -580,6 +618,13 @@ public sealed class Aircraft
             bool inbound = Math.Abs(Heading.ShortestDelta(HeadingDeg, rwy.CourseDeg)) <= 110; // 90° 切入也要能截獲
             if (inbound && Ils.InCaptureSector(rwy, Position))
             {
+                // 進場圖：對準後還在下滑道上方，就自己降到圖上的高度、從上方穿過下滑道時接上；在下方的維持高度等下滑道下來。
+                if (AltitudeFt > Ils.GlidepathFt(rwy, along) && ClearedAltitudeFt > rwy.InterceptAltFt)
+                {
+                    AssignedAltitudeFt = rwy.InterceptAltFt;
+                    DescendingOnChart = true;
+                }
+
                 LocalizerCaptured = true;
                 AssignedHeadingDeg = null;
                 _hold = null;

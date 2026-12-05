@@ -290,6 +290,12 @@ public sealed partial class Pilot
             Altitude = null;
         }
 
+        // 照進場圖自己下降：你先前給的高度不再適用，標籤改顯示圖上的高度。
+        if (a.DescendingOnChart && Altitude is { Phase: ClearancePhase.Executing } given && given.ReadBack > a.ClearedAltitudeFt)
+        {
+            Altitude = null;
+        }
+
         if (a.AssignedSpeedKt is null && Speed is { Phase: ClearancePhase.Executing })
         {
             Speed = null;

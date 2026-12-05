@@ -18,6 +18,8 @@ public enum Tip
     MinimumFuel,
     WeatherGoAround,
     Orbit,
+    ApproachRoute,
+    ChartDescent,
 }
 
 public sealed record TipText(Tip Tip, string Callsign, string Title, string Text);
@@ -96,6 +98,13 @@ public sealed class TipWatcher(IEnumerable<Tip> seen)
                 return Number(m.Callsign, number.Groups[1].Value);
             }
 
+            // 報「established」的時候講：它接著就往下降，玩家會想知道為什麼。
+            if (m.Speaker == Speaker.Pilot && Due(Tip.ChartDescent) && m.Text.Contains("established localizer", StringComparison.Ordinal)
+                && world.Aircraft.FirstOrDefault(a => a.Callsign == m.Callsign) is { DescendingOnChart: true } descending)
+            {
+                return ChartDescent(m.Callsign, descending.ClearedAltitudeFt);
+            }
+
             if (m.Speaker == Speaker.Pilot && Due(Tip.SayAgain) && m.Text.StartsWith("Say again,", StringComparison.Ordinal))
             {
                 return SayAgain(m.Callsign);
@@ -122,6 +131,11 @@ public sealed class TipWatcher(IEnumerable<Tip> seen)
             if (Due(Tip.Heavy) && a.Type.Wake == WakeCategory.Heavy)
             {
                 return Heavy(a.Callsign);
+            }
+
+            if (Due(Tip.ApproachRoute) && a.OnApproachRoute)
+            {
+                return ApproachRoute(a.Callsign);
             }
         }
 
@@ -157,6 +171,14 @@ public sealed class TipWatcher(IEnumerable<Tip> seen)
     private static TipText Orbit(string cs) => new(Tip.Orbit, cs, "失隔：讓後面那架晚一點到",
         $"{cs} 和別架水平不到 3 海浬、高度不到 1000 呎，失去隔離。兩架快要擠在一起時，可以叫後面那架原地轉一圈：" +
         "右鍵點它，選「原地轉一圈」再選左或右。它轉 360°（約兩分鐘）後接著飛原本的航向或程序，等於晚兩分鐘到；標籤上轉的時候寫 ORB。");
+
+    private static TipText ApproachRoute(string cs) => new(Tip.ApproachRoute, cs, "照公告路線進場",
+        $"{cs} 照程序飛的時候拿到進場許可，接著飛程序後面那段較淡的線：轉四邊、對準 localizer，照線上的高度自己下降，不用再給航向和高度。" +
+        "不擠的時候可以讓它少飛一段：叫它直飛線上後面的點（例如四邊的 BALDA、BREVA 或五邊的 FINOR）。已經在引導（給了航向）的飛機，許可進場不會回到線上。");
+
+    private static TipText ChartDescent(string cs, double toFt) => new(Tip.ChartDescent, cs, "照進場圖下降",
+        $"{cs} 對準 localizer 時還在下滑道上方，照進場圖自己降到 {toFt:F0} 呎、從上方接下滑道；你先前給的高度不再適用。" +
+        "太高還是接不到，所以遠一點就要先叫它下降。在下滑道下方的則維持高度，等下滑道下來。");
 
     private static TipText WeatherGoAround(string cs, string detail) => new(Tip.WeatherGoAround, cs, "天氣重飛",
         $"{cs} {(detail == "windshear" ? "在短五邊遇到風切" : "到決斷高度還看不到跑道")}，重飛了。這是天氣，不是你的錯，不扣分。" +

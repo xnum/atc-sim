@@ -24,6 +24,7 @@ public partial class RadarScope : Node2D
     private static readonly Color RunwayColor = new("c9d3de");
     private static readonly Color Centerline = new("51657d");
     private static readonly Color RouteColor = new("24405e");
+    private static readonly Color ApproachRouteColor = new("24405e", 0.55f);
     private static readonly Color FixColor = new("6f8fb0");
     private static readonly Color Target = new("8fe39a");
     private static readonly Color LabelColor = new("c4f0c9");
@@ -424,6 +425,13 @@ public partial class RadarScope : Node2D
         foreach (var star in airport.Stars)
         {
             DrawPolyline(star.Fixes.Select(f => ToScreen(fixes[f.Fix])).ToArray(), RouteColor, 1f, true);
+
+            // 公告的進場路線（許可進場後自己飛的那段）接在程序終點後面，線較淡，和程序本身分得出來。
+            if (star.Approach is { Count: > 0 } approach)
+            {
+                DrawPolyline(star.Fixes.TakeLast(1).Concat(approach).Select(f => ToScreen(fixes[f.Fix])).ToArray(),
+                    ApproachRouteColor, 1f, true);
+            }
         }
 
         // SID 用虛線，從跑道尾畫起，和到場程序分得出來。

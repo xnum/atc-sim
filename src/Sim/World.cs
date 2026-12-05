@@ -73,7 +73,7 @@ public sealed class World
         _pilotEnv = new PilotEnvironment(pilot, _rng, FixPosition, FindRunway, IsRunwayOccupied, IsThresholdOccupied, OnRadio, _events.Add,
             tick => tick >= _frequencyBusyUntil, FrequencyFree, RoutineCallAllowed, airport?.Name ?? "", Weather,
             a => ArrivalOrder() is var order && order.Contains(a) ? order.ToList().IndexOf(a) + 1 : 1,
-            cs => _aircraft.FirstOrDefault(a => a.Callsign == cs));
+            cs => _aircraft.FirstOrDefault(a => a.Callsign == cs), ApproachRoute);
     }
 
     public AirportData? Airport { get; }
@@ -598,6 +598,12 @@ public sealed class World
     }
 
     private Vec2? FixPosition(string name) => Airport?.Fixes.FirstOrDefault(f => f.Name == name)?.Pos;
+
+    /// <summary>這條到場程序接的公告進場路線：從哪個航點接、接下來飛哪些點。</summary>
+    private (string From, IReadOnlyList<RoutePoint> Points)? ApproachRoute(string star) =>
+        Airport?.Stars.FirstOrDefault(s => s.Name == star) is { Approach: { Count: > 0 } approach } s
+            ? (s.Fixes[^1].Fix, approach.Select(f => new RoutePoint(f.Fix, FixPosition(f.Fix)!.Value, f.AltFt, f.SpeedKt)).ToList())
+            : null;
 
     /// <summary>依編號找跑道；null 表示使用中的跑道。</summary>
     private Runway? FindRunway(string? id) => id is null ? ActiveRunway : Airport?.Runways.FirstOrDefault(r => r.Id == id);
