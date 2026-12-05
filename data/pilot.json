@@ -6,5 +6,5 @@
   "readbackErrorChancePerItem": 0.03,
   "sayAgainChance": 0.03,
   "noResponseChance": 0.015,
-  "speechWordsPerSec": 2.5
+  "speechWordsPerSec": 3.0
 }
