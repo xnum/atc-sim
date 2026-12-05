@@ -94,7 +94,7 @@ public class AutoplayTests(ITestOutputHelper output)
     /// 把每架到場飛機引導到 14 海浬的五邊上，30° 切入，許可進場，建立後許可落地。
     /// 離場：五邊 4 海浬內沒有到場、離上一架起飛許可超過兩分鐘（尾流），就許可隊首起飛，之後讓它自己飛 SID。
     /// </summary>
-    private sealed class Bot(World world)
+    internal sealed class Bot(World world)
     {
         private readonly Runway _rwy = world.ActiveRunway!;
         private double _lastTakeoffClearance = double.NegativeInfinity;

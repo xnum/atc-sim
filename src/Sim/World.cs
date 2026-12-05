@@ -60,9 +60,10 @@ public sealed class World
     {
     }
 
-    private World(AirportData? airport, IEnumerable<ScheduledSpawn> spawns, PilotModel pilot, int seed, TrafficGenerator? traffic = null)
+    private World(AirportData? airport, IEnumerable<ScheduledSpawn> spawns, PilotModel pilot, int seed, TrafficGenerator? traffic = null, TrafficLevel? level = null)
     {
         _traffic = traffic;
+        _level = level;
         Airport = airport;
         PilotModel = pilot;
         Seed = seed;
@@ -177,9 +178,7 @@ public sealed class World
             return auto;
         }
 
-        // 落地離開的從玩家的順序拿掉：之後同一個呼號再來是另一個航班，不該回到舊位置。
         var byCallsign = auto.ToDictionary(a => a.Callsign);
-        _arrivalSequence.RemoveAll(c => !byCallsign.ContainsKey(c));
         var established = auto.TakeWhile(a => a.OnRunway is not null || a.LocalizerCaptured).ToList();
         var planned = _arrivalSequence.Select(c => byCallsign[c]).Where(a => !established.Contains(a));
         return established
@@ -197,7 +196,14 @@ public sealed class World
     /// 玩家在到場進度條上排的落地順序（真實的進度條架上，順序本身就是進場計畫）。null = 回到自動排序。
     /// 只改進度條和五邊間隔標記認定的「下一架」，不改飛機怎麼飛；已對準的照實際位置，見 <see cref="ArrivalOrder"/>。
     /// </summary>
-    public void SetArrivalSequence(IEnumerable<string>? callsigns) => _arrivalSequence = callsigns?.ToList();
+    public void SetArrivalSequence(IEnumerable<string>? callsigns)
+    {
+        // 只收還在的飛機（畫面上的回波最多晚 4 秒）；記下來，存檔重播時在同一步重排一次。
+        _arrivalSequence = callsigns?.Where(c => _aircraft.Exists(a => a.Callsign == c)).ToList();
+        _sequences.Add(new SavedSequence(Tick, _arrivalSequence?.ToList()));
+    }
+
+    private readonly List<SavedSequence> _sequences = new();
 
     /// <summary>目前分數，由事件算出。</summary>
     public int Score => Scoring.Total(_events);
@@ -247,8 +253,68 @@ public sealed class World
     {
         var airport = catalog.Airports[airportIcao];
         return new World(airport, Array.Empty<ScheduledSpawn>(), pilot ?? catalog.Pilot, seed,
-            new TrafficGenerator(catalog, airport, TrafficSettings.For(level), seed));
+            new TrafficGenerator(catalog, airport, TrafficSettings.For(level), seed), level);
     }
+
+    private readonly TrafficLevel? _level;
+
+    /// <summary>
+    /// 存檔：只存怎麼開局（機場、交通量、種子、飛行員參數）和玩家每一個輸入與當時的步數，不存飛機狀態。
+    /// 模擬是確定的，載入時從頭重播一次就回到同一個世界（<see cref="Load"/>）。只有交通產生器開的局（正式玩法）能存。
+    /// </summary>
+    public SaveGame Save()
+    {
+        if (_level is not { } level || Airport is null)
+        {
+            throw new InvalidOperationException("only games started with WithTraffic can be saved");
+        }
+
+        return new SaveGame(SaveGame.CurrentVersion, Airport.Icao, level, Seed, PilotModel, Tick,
+            _issued.Select(i => new SavedCommand(i.Tick, i.Command)).ToList(), _sequences.ToList(), Fingerprint());
+    }
+
+    /// <summary>
+    /// 重播存檔回到存檔那一步。<see cref="LoadedGame.Diverged"/>：重播出來的世界和存檔時不一樣——
+    /// 存檔之後模擬規則或資料改過（例如更新了遊戲），同樣的輸入走出不同的結果。
+    /// </summary>
+    public static LoadedGame Load(DataCatalog catalog, SaveGame save)
+    {
+        if (save.Version != SaveGame.CurrentVersion)
+        {
+            throw new InvalidDataException($"save format {save.Version}, expected {SaveGame.CurrentVersion}");
+        }
+
+        var world = WithTraffic(catalog, save.Airport, save.Level, save.Seed, save.Pilot);
+        int command = 0;
+        int sequence = 0;
+        while (true)
+        {
+            // 暫停時下的指令也記在當時那一步，和原本一樣在那一步開始時生效。
+            for (; command < save.Commands.Count && save.Commands[command].Tick <= world.Tick; command++)
+            {
+                world.Issue(save.Commands[command].Command);
+            }
+
+            for (; sequence < save.Sequences.Count && save.Sequences[sequence].Tick <= world.Tick; sequence++)
+            {
+                world.SetArrivalSequence(save.Sequences[sequence].Callsigns);
+            }
+
+            if (world.Tick >= save.Tick)
+            {
+                break;
+            }
+
+            world.Step();
+        }
+
+        return new LoadedGame(world, world.Fingerprint() != save.Fingerprint);
+    }
+
+    /// <summary>比對重播結果用：步數、分數、事件與通話數、每架飛機的位置、高度、速度、航向、階段。</summary>
+    public string Fingerprint() =>
+        $"{Tick} {Score} {_events.Count} {_radio.Count} " + string.Join(" ", _aircraft.Select(a =>
+            FormattableString.Invariant($"{a.Callsign}:{a.Position.X:F3},{a.Position.Y:F3},{a.AltitudeFt:F0},{a.IasKt:F0},{a.HeadingDeg:F0},{a.Phase}")));
 
     internal static IReadOnlyList<RoutePoint> RouteOf(AirportData airport, Star star) =>
         star.Fixes.Select(f => new RoutePoint(f.Fix, airport.Fixes.First(x => x.Name == f.Fix).Pos, f.AltFt, f.SpeedKt)).ToList();
@@ -389,6 +455,9 @@ public sealed class World
         }
 
         _aircraft.RemoveAll(a => a.Vacated || a.Position.Length > RemovalRangeNm);
+        // 落地離開的從玩家的順序拿掉：之後同一個呼號再來是另一個航班，不該回到舊位置。
+        // 在這裡拿、不在讀順序時拿：讀的時機跟著畫面走，存檔重播時沒有畫面。
+        _arrivalSequence?.RemoveAll(c => !_aircraft.Exists(a => a.Callsign == c));
         _emergencies.RemoveAll(e => !_aircraft.Contains(e.Aircraft));
 
         Separation.Update(Tick, _aircraft, _events.Add);
