@@ -12,7 +12,10 @@ namespace AtcSim.Game;
 /// </summary>
 public partial class Hud : Node2D
 {
-    public const float BarHeight = 40;
+    public const float BarHeight = 62;
+
+    /// <summary>第二列（頻率、天氣）的文字基線。第一列放按鈕、計分，視窗窄時兩者會疊在一起，所以分兩列。</summary>
+    private const float InfoBaseline = 52;
     private const double FeedSeconds = 12;
 
     private static readonly Color BarColor = new(0.02f, 0.04f, 0.07f, 0.9f);
@@ -110,7 +113,7 @@ public partial class Hud : Node2D
             DrawString(_font, new Vector2(x + 16, 26), "暫停中", fontSize: 15, modulate: Bad);
         }
 
-        DrawFrequency(x + 96);
+        DrawFrequency(16);
 
         DrawStats(size);
         DrawFeed(size);
@@ -133,16 +136,16 @@ public partial class Hud : Node2D
             : awaiting is not null ? $"等 {awaiting} 複誦" : "空";
         Color color = on is not null ? on.Speaker == Speaker.Controller ? ClearanceText.QueuedColor : PilotVoice
             : awaiting is not null ? PilotVoice with { A = 0.6f } : Dim;
-        DrawString(_font, new Vector2(x, 26), "頻率", fontSize: 15, modulate: Dim);
-        DrawString(_mono, new Vector2(x + 40, 26), who, fontSize: 15, modulate: color);
+        DrawString(_font, new Vector2(x, InfoBaseline), "頻率", fontSize: 15, modulate: Dim);
+        DrawString(_mono, new Vector2(x + 40, InfoBaseline), who, fontSize: 15, modulate: color);
 
         var waiting = World.WaitingToTransmit.Where(c => World.Aircraft.Any(a => a.Callsign == c && a.Pilot.HasQueued)).ToList();
         if (waiting.Count > 0)
         {
             float wx = x + 40 + _mono.GetStringSize(who, HorizontalAlignment.Left, -1, 15).X + 20;
             string count = $"排隊 {waiting.Count}";
-            DrawString(_font, new Vector2(wx, 26), count, fontSize: 15, modulate: ClearanceText.QueuedColor);
-            DrawString(_mono, new Vector2(wx + _font.GetStringSize(count, HorizontalAlignment.Left, -1, 15).X + 10, 26), string.Join(" ", waiting.Take(4)) + (waiting.Count > 4 ? " …" : ""),
+            DrawString(_font, new Vector2(wx, InfoBaseline), count, fontSize: 15, modulate: ClearanceText.QueuedColor);
+            DrawString(_mono, new Vector2(wx + _font.GetStringSize(count, HorizontalAlignment.Left, -1, 15).X + 10, InfoBaseline), string.Join(" ", waiting.Take(4)) + (waiting.Count > 4 ? " …" : ""),
                 fontSize: 15, modulate: ClearanceText.QueuedColor with { A = 0.75f });
         }
     }
@@ -159,7 +162,7 @@ public partial class Hud : Node2D
 
     private void AddButton(ref float x, string label, bool active, Action onClick, float width)
     {
-        _buttons.Add((new UiButton(new Rect2(x, 6, width, BarHeight - 12), label, active), onClick));
+        _buttons.Add((new UiButton(new Rect2(x, 6, width, 28), label, active), onClick));
         x += width + 6;
     }
 
