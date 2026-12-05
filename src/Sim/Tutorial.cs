@@ -283,7 +283,7 @@ public static class Tutorials
         const string cs = "CAL101";
         return new TutorialLesson(
             "直進落地",
-            "從延長線上直接進來：下降、許可 ILS、許可落地",
+            "從延長線上直接進來：聽懂報到、下降、許可 ILS、許可落地",
             catalog =>
             {
                 var world = NewWorld(catalog);

@@ -106,6 +106,6 @@ public partial class StartScreen : Node2D
         }
 
         y += 16;
-        DrawString(_font, new Vector2(left, y), "規則與標籤的意思在遊戲中上方的「說明」裡。", fontSize: 14, modulate: Dim);
+        DrawString(_font, new Vector2(left, y), "規則在教學裡學；標籤、顏色的意思在遊戲中上方的「說明」裡。", fontSize: 14, modulate: Dim);
     }
 }

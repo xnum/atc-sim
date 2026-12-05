@@ -255,7 +255,7 @@ public partial class Hud : Node2D
     private void DrawHelp(Vector2 size)
     {
         const float width = 900;
-        float height = 120 + (HelpText.Controls.Length + HelpText.Rules.Length) * 26;
+        float height = 120 + (HelpText.Controls.Length + HelpText.Legend.Length) * 26;
         var rect = new Rect2((size.X - width) / 2, (size.Y - height) / 2, width, height);
         DrawStyleBox(UiButton.Box(new Color(0.03f, 0.06f, 0.1f, 0.96f), new Color("3a536e"), 12), rect);
         float y = rect.Position.Y + 40;
@@ -268,8 +268,8 @@ public partial class Hud : Node2D
         Line("操作", Colors.White, 17);
         foreach (string s in HelpText.Controls) Line(s, Text);
         y += 10;
-        Line("規則", Colors.White, 17);
-        foreach (string s in HelpText.Rules) Line(s, Text);
+        Line("圖例", Colors.White, 17);
+        foreach (string s in HelpText.Legend) Line(s, Text);
         y += 4;
         Line("點任意處關閉", new Color("5f7690"), 13);
     }
