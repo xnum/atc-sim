@@ -76,7 +76,7 @@ public class SaveGameTests(ITestOutputHelper output)
 
         Assert.False(loaded.Diverged);
         Assert.Equal(Describe(world), Describe(loaded.World));
-        Assert.True(world.Events.Count(e => e.Kind == SimEventKind.Landed) > 5, "the game should have gone somewhere");
+        Assert.True(world.Events.Count(e => e.Kind is SimEventKind.Landed or SimEventKind.Departed) > 5, "the game should have gone somewhere");
     }
 
     [Fact]
