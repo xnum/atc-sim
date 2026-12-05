@@ -71,7 +71,7 @@ public partial class CommandPanel : Node2D
 
     /// <summary>
     /// 選的速度守到 4 海浬（「reduce speed 160 knots until 4 miles final」），沒選是平常的 5 海浬、不講出來。
-    /// 真實管制員用這句讓五邊上的飛機晚一點減速；要先在速度帶選了速度才能按。
+    /// 真實管制員用這句讓五邊上的飛機晚一點減速；要先在速度帶選了速度才能按，離場機不能按。
     /// </summary>
     public bool DraftUntil4 { get; private set; }
 
@@ -146,7 +146,7 @@ public partial class CommandPanel : Node2D
         }
         else if (UntilButton.HasPoint(p))
         {
-            if (DraftSpeed is not null)
+            if (UntilAvailable)
             {
                 DraftUntil4 = !DraftUntil4;
             }
@@ -199,7 +199,7 @@ public partial class CommandPanel : Node2D
         if (DraftHeading is not null || DraftAltitude is not null || DraftSpeed is not null)
         {
             World.Issue(new Transmit(Target!.Callsign, DraftHeading, DraftTurn, DraftAltitude, DraftSpeed,
-                DraftSpeed is not null && DraftUntil4 ? UntilNm : null));
+                UntilAvailable && DraftUntil4 ? UntilNm : null));
         }
 
         if (approach)
@@ -376,6 +376,9 @@ public partial class CommandPanel : Node2D
 
     private const double UntilNm = 4;
 
+    /// <summary>「到 4nm」只對到場機有意義（五邊上的距離），而且要先選了速度。</summary>
+    private bool UntilAvailable => DraftSpeed is not null && Target is { IsDeparture: false };
+
     /// <summary>速度帶下面的「到 4nm」開關：選了是青色實框，還沒選速度時灰掉。</summary>
     private Rect2 UntilButton => new(C + new Vector2(-TapeOffset - TapeWidth / 2, TapeHalfHeight + 12), new Vector2(TapeWidth, UntilButtonHeight));
 
@@ -383,7 +386,7 @@ public partial class CommandPanel : Node2D
     {
         Rect2 r = UntilButton;
         string label = $"到 {UntilNm:0}nm";
-        if (DraftSpeed is null)
+        if (!UntilAvailable)
         {
             DrawRect(r, Dim with { A = 0.6f }, filled: false, width: 1f);
             DrawCentered(label, r.GetCenter(), 14, Dim with { A = 0.6f });

@@ -169,8 +169,8 @@ public sealed class Pilot
 
     private string? _lineUpTraffic;
 
-    /// <summary>條件式進跑道等的那架到場機（呼號）；Ground 不是條件式進跑道時為 null。</summary>
-    public string? LineUpTraffic => Ground is { Commanded: GroundClearance.LineUpBehind } ? _lineUpTraffic : null;
+    /// <summary>最近一次條件式進跑道等的那架到場機（呼號）。畫面在畫條件式進跑道的許可時用；飛行員等不等看的是 Ground。</summary>
+    public string? LineUpTraffic => _lineUpTraffic;
 
     /// <summary>飛行員最近一次開口的時間（步數），畫面用來做飛機脈衝。</summary>
     public long? LastTransmissionTick { get; private set; }
