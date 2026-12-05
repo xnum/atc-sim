@@ -65,12 +65,23 @@ public class TutorialTests
     public void A_wrong_altitude_gets_a_hint_and_the_corrected_one_completes_the_step()
     {
         var run = new TutorialRun(Tutorials.All[0], Catalog);
-        while (run.Current is InfoStep)
+        while (run.Current is not ActionStep)
         {
-            run.Next();
+            Assert.True(run.World.TimeSeconds < 120, $"stuck at step {run.StepIndex}");
+            if (run.Current is InfoStep)
+            {
+                run.Next();
+            }
+            else
+            {
+                run.World.Advance(World.TickSeconds);
+            }
+
+            run.Update();
         }
 
         var expect = run.Expecting!;
+        long tick = run.World.Tick;
         run.World.Issue(new Transmit(expect.Callsign, AltitudeFt: 4000, SpeedKt: 180));
         run.Update();
 
@@ -84,7 +95,26 @@ public class TutorialTests
 
         Assert.NotSame(expect, run.Expecting);
         Assert.Null(run.Hint);
-        Assert.Equal(0, run.World.Tick);
+        Assert.Equal(tick, run.World.Tick);
+    }
+
+    [Fact]
+    public void The_first_lesson_quotes_the_check_in_and_the_QNH_exactly_as_they_are_spoken()
+    {
+        // 第一課逐字解釋飛行員的報到、你那句的 QNH，右上角的 ATIS 代號：飛行員報到的說法、天氣、教學的種子改了，教學文字就會講錯。
+        var run = Play(Tutorials.All[0]);
+        string text = string.Join("\n", run.Lesson.Steps.Select(s => s.Text));
+
+        var checkIn = run.World.Radio.First(m => m is { Callsign: "CAL101", Speaker: Speaker.Pilot });
+        Assert.Contains($"「{checkIn.Text}」", text);
+        var atis = run.World.Weather!.Atis(checkIn.Tick * World.TickSeconds);
+        Assert.Contains($"information {Weather.LetterName(atis.Letter)} ", text);
+        Assert.Contains($"「ATIS {atis.Letter}」", text);
+
+        var qnh = System.Text.RegularExpressions.Regex.Match(
+            run.World.Radio.First(m => m is { Callsign: "CAL101", Speaker: Speaker.Controller }).Text, @"radar contact.*(QNH \d+)");
+        Assert.True(qnh.Success, "the first instruction answers the check-in");
+        Assert.Contains($"「{qnh.Groups[1].Value}」", text);
     }
 
     [Fact]

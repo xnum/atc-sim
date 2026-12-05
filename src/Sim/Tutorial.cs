@@ -277,7 +277,7 @@ public static class Tutorials
 
     public static IReadOnlyList<TutorialLesson> All { get; } = new[] { StraightIn(), Vectors(), Departure(), Holding() };
 
-    /// <summary>第一課：從 SENDA 直進。只教讀標籤、下降、ILS、落地。</summary>
+    /// <summary>第一課：從 SENDA 直進。教報到、讀標籤、下降、ILS、落地，以及無線電上的 ATIS、QNH、風。</summary>
     private static TutorialLesson StraightIn()
     {
         const string cs = "CAL101";
@@ -287,26 +287,36 @@ public static class Tutorials
             catalog =>
             {
                 var world = NewWorld(catalog);
-                world.Add(ArrivalBefore(catalog, "SENDA1A", "SENDA", nmBefore: 6, cs, "B738", 6000, 210));
+                world.Add(ArrivalBefore(catalog, "SENDA1A", "SENDA", nmBefore: 6, cs, "B738", 6000, 210, checksIn: true));
                 return world;
             },
             new TutorialStep[]
             {
                 new InfoStep("這一課讓 CAL101 從西南方直接飛進來，降落在 05 跑道。閃爍的圓圈就是它。", cs),
+                new WaitStep("它剛從區管轉到你的頻率，第一件事是報到。聽它說什麼。", cs, w => Find(w, cs)?.Pilot.CheckInUnanswered == true),
+                new InfoStep("它說「Kestrel Approach, Dynasty 101, maintaining 6000, SENDA 1 Alpha arrival, information Lima」。" +
+                    "Kestrel Approach 是在叫你；Dynasty 101 是 CAL101 在無線電上的念法；maintaining 6000 是它保持在 6000 呎；" +
+                    "SENDA 1 Alpha arrival 是它走的到場程序。", cs),
+                new InfoStep("最後的 information Lima 是說它聽過機場的天氣廣播（ATIS）第 L 版，知道現在的風和氣壓。" +
+                    "廣播每 30 分鐘換一版、換下一個字母，右上角的「ATIS L」就是現在這版。左側進度條上它寫著黃字「報到待回」，等你回應。", cs),
                 new InfoStep("標籤第一行是呼號，第二行是高度，以百呎為單位：060 = 6000 呎。第三行是機型、尾流等級（M = 中型）、速度。", cs),
                 new InfoStep("虛線是跑道延長線，飛機要沿著它降落。刻度旁的數字是離跑道幾海浬、下滑道在那裡多高：" +
                     "「10nm 033」= 10 海浬處約 3300 呎。記法：高度約等於海浬 × 300 呎。", TutorialStep.Centerline),
-                new ActionStep("它現在 6000 呎，比下滑道高。叫它下降到 3000 呎、減速到 180 節：" +
-                    "左鍵點 CAL101 打開面板，右邊高度點 030，左邊速度點 180，再點中間的飛機送出。",
+                new ActionStep("它現在 6000 呎，比下滑道高。回應它，同時叫它下降到 3000 呎、減速到 180 節：" +
+                    "左鍵點 CAL101 打開面板，右邊高度點 030，左邊速度點 180，再點中間的飛機送出。" +
+                    "給它的第一句前面會自動加上「radar contact」（雷達上看到你了），這就是回應報到。",
                     new Expect(cs, AltitudeFt: 3000, SpeedKt: 180)),
                 new WaitStep("看標籤：剛說的 030 是空心的，表示你說了、飛行員還沒複誦；變成實心就是複誦了，飛機會開始下降。",
                     cs, w => Find(w, cs)?.Pilot.Altitude?.Phase is ClearancePhase.ReadBack or ClearancePhase.Executing),
+                new InfoStep("你那句最後帶了「QNH 1020」：機場現在的氣壓，單位百帕。飛行員把高度表調到這個值，報的高度才準，" +
+                    "所以它也複誦了一次。右上角的 QNH 就是它。", cs),
                 new ActionStep("許可 ILS 進場：右鍵點 CAL101，選「許可 ILS 進場」。它會自己對準延長線，等碰到下滑道就沿著下降。",
                     new Expect(cs, Approach: true)),
                 new WaitStep("等它碰到下滑道、開始下降。可以按上方的 4× 加速。", cs, w => Find(w, cs)?.GlideslopeCaptured == true),
                 new ActionStep("它開始沿下滑道下降了。許可落地：右鍵點 CAL101，選「許可落地」。沒給的話，飛行員到跑道前會自己重飛。",
                     new Expect(cs, Landing: true)),
-                new WaitStep("等它落地。", cs, w => Landed(w, cs)),
+                new WaitStep("等它落地。許可落地那句最後的 wind 是跑道上的風：「wind 040 degrees 8 knots」= 從 040 度方向吹來、8 節。" +
+                    "飛行員落地前要知道風，起飛許可也會帶。右上角也有。", cs, w => Landed(w, cs)),
             },
             airport => new[] { Fix(airport, "SENDA").Move(Fix(airport, "SENDA").BearingTo(Fix(airport, "LUMEN")), 6), Fix(airport, "SENDA"), airport.Runways[0].Threshold });
     }
@@ -327,6 +337,8 @@ public static class Tutorials
             new TutorialStep[]
             {
                 new InfoStep("ANA202 從西北方來，不在延長線上。要用航向帶它繞一個 U 字：先往外飛，再轉向延長線，最後斜斜切進去。淡色的線是建議路線。", cs),
+                new InfoStep("延長線上的紫色扇形是 localizer 的訊號範圍：已許可 ILS 進場、朝跑道飛的飛機進到扇形裡才會自己對準。" +
+                    "地圖上越靠近機場越深的藍色圈標著大約該在的高度（百呎），只是參考。", TutorialStep.Centerline),
                 new WaitStep("等它飛到 MIRRA。", cs, w => Find(w, cs) is { } a && Vec2.Distance(a.Position, Fix(w.Airport!, "MIRRA")) < 1.5),
                 new ActionStep("先往外飛：航向 230、高度 030、速度 180，一次送出。航向在羅盤左下方點 230。",
                     new Expect(cs, HeadingDeg: 230, AltitudeFt: 3000, SpeedKt: 180)),
@@ -432,14 +444,19 @@ public static class Tutorials
         new(catalog.Airports[Airport], catalog.Pilot.WithMistakes(0), seed: 1);
 
     /// <summary>在到場程序上、某航點前 nmBefore 海浬處出現，朝該航點飛，之後照程序。</summary>
-    private static Aircraft ArrivalBefore(DataCatalog catalog, string star, string fix, double nmBefore, string callsign, string type, double altitudeFt, double iasKt)
+    private static Aircraft ArrivalBefore(DataCatalog catalog, string star, string fix, double nmBefore, string callsign, string type, double altitudeFt, double iasKt,
+        bool checksIn = false)
     {
         var airport = catalog.Airports[Airport];
         var route = World.RouteOf(airport, airport.Stars.First(s => s.Name == star)).SkipWhile(p => p.Name != fix).ToList();
         int i = airport.Stars.First(s => s.Name == star).Fixes.ToList().FindIndex(f => f.Fix == fix);
         var previous = Fix(airport, airport.Stars.First(s => s.Name == star).Fixes[i - 1].Fix);
         var start = route[0].Pos.Move(route[0].Pos.BearingTo(previous), nmBefore);
-        return new Aircraft(callsign, catalog.AircraftTypes[type], start, start.BearingTo(route[0].Pos), altitudeFt, iasKt, route, catalog.SpokenCallsign(callsign));
+        return new Aircraft(callsign, catalog.AircraftTypes[type], start, start.BearingTo(route[0].Pos), altitudeFt, iasKt, route, catalog.SpokenCallsign(callsign))
+        {
+            Procedure = checksIn ? star : null,
+            ChecksIn = checksIn,
+        };
     }
 
     private static Vec2 OnApproach(Runway rwy, double alongNm, double crossNm) =>
