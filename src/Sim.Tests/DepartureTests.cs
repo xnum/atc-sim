@@ -40,6 +40,23 @@ public class DepartureTests
     }
 
     [Fact]
+    public void A_vectored_departure_sent_back_to_its_sid_is_told_to_climb_via_sid_to_the_top_altitude()
+    {
+        // ICAO 的「climb via SID to (level)」：離場機回到 SID 是往上爬到 SID 頂，不能講成到場機的「descend via STAR」。
+        var (world, aircraft) = Setup();
+        world.Issue(new ClearedForTakeoff("KTR1"));
+        RunUntil(world, () => aircraft.AltitudeFt > 2000, 300);
+        world.Issue(new AssignHeading("KTR1", 90));
+        world.Advance(20);
+        world.Issue(new ResumeOwnNavigation("KTR1"));
+        world.Advance(20);
+
+        string top = $"{Norta.Fixes[^1].AltFt!.Value:0} feet";
+        Assert.Contains(world.Radio, m => m.Speaker == Speaker.Controller && m.Text.EndsWith($", climb via SID to {top}", StringComparison.Ordinal));
+        Assert.Contains(world.Radio, m => m.Speaker == Speaker.Pilot && m.Text.EndsWith($", climb via SID to {top}, KTR1", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Cleared_for_takeoff_from_the_holding_point_flies_the_sid_and_is_handed_off()
     {
         // 完整的離場：滑進跑道、滑跑、離地、跑道航向爬到 400 呎才轉、照 SID 爬升、出 30 海浬交給區管。
@@ -126,7 +143,7 @@ public class DepartureTests
 
         Assert.Equal(FlightPhase.LinedUp, aircraft.Phase);
         Assert.Equal(0, aircraft.IasKt);
-        Assert.Contains(world.Radio, m => m.Text == "Holding position, KTR1");
+        Assert.Contains(world.Radio, m => m.Text == "Holding, KTR1");
     }
 
     [Fact]

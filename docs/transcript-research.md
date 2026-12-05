@@ -90,7 +90,7 @@
 ## 遊戲用語和真實的差異
 
 - 「4 miles final, request landing clearance」：871 句裡沒有出現 request landing clearance。真實是飛行員對準後跟塔台報到（「established ILS 34L」「seven miles final」），塔台回 continue approach 或直接許可。短五邊還沒拿到許可時，我記得常見的說法是「confirm cleared to land?」，但這次讀的逐字稿裡沒有這句，沒有出處。
-- 美國 FAA 和 ICAO 混用：遊戲用「descend and maintain」（FAA，紐約、DCA、Buffalo 都這樣說），又用「holding point」（ICAO；FAA 說 holding short）。歐洲語料是「descend flight level 100」「descend to 4000 feet」。要統一成哪一套是設計決定，未定。
+- 美國 FAA 和 ICAO 混用：遊戲原本用「descend and maintain」（FAA，紐約、DCA、Buffalo 都這樣說），又用「holding point」（ICAO；FAA 說 holding short）。歐洲語料是「descend flight level 100」「descend to 4000 feet」。2026-12-05 使用者決定統一成 ICAO（亞洲大多照 ICAO），見 design.md「真實性」。
 
 ## 建議（依「會不會多一個要玩家判斷的東西」排序）
 

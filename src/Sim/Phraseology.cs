@@ -36,7 +36,7 @@ internal static class Phraseology
                 break;
             case GroundClearance.Takeoff:
                 // 風放在許可後面，照羽田塔台的順序（「RUNWAY 34R cleared to land wind 310/8」）。
-                parts.Add($"runway {rwy}, cleared for takeoff");
+                parts.Add($"runway {rwy}, cleared for take-off");
                 if (wind is not null)
                 {
                     parts.Add(wind);
@@ -44,11 +44,11 @@ internal static class Phraseology
 
                 break;
             case GroundClearance.CancelTakeoff:
-                parts.Add("hold position, cancel takeoff clearance");
+                parts.Add("hold position, cancel take-off, I say again, cancel take-off"); // ICAO：重複一次，免得只聽到半句
                 break;
             case GroundClearance.LineUpBehind:
-                // 條件放前面、句尾再說一次 behind（ICAO PANS-ATM 的條件式許可；蘇黎世「behind Lufthansa line up runway 28 behind」）。
-                parts.Add($"behind landing {traffic}, line up and wait runway {rwy} behind");
+                // 條件放前面、句尾再說一次 behind（ICAO PANS-ATM 的條件式許可說 line up，不說 line up and wait；蘇黎世「behind Lufthansa line up runway 28 behind」）。
+                parts.Add($"behind landing {traffic}, line up runway {rwy} behind");
                 break;
         }
 
@@ -66,29 +66,25 @@ internal static class Phraseology
                 parts.Add($"proceed direct {d.Fix}");
                 break;
             case HoldClearance hold:
-                parts.Add($"hold at {hold.Fix}, inbound course {Hdg(hold.InboundDeg)}, right turns");
+                parts.Add($"hold at {hold.Fix}, inbound track {Hdg(hold.InboundDeg)} degrees, right hand pattern");
                 break;
             case OwnNavigationClearance o:
-                parts.Add($"resume own navigation direct {o.Fix}, descend via the arrival");
+                parts.Add($"resume own navigation direct {o.Fix}{ViaProcedure(aircraft)}");
                 break;
             case GoAroundClearance:
                 parts.Add("go around");
                 break;
         }
 
-        // 和進場許可同一句時，高度講成「保持到截獲 localizer」，速度放在許可後面，
-        // 照真實的順序：航向、高度 until established、cleared ILS、速度（見 docs/transcript-research.md）。
-        string until = approach is not null ? UntilEstablished : "";
+        // 和進場許可同一句時，速度放在許可後面，照真實的順序：航向、高度、cleared ILS、速度（見 docs/transcript-research.md）。
         if (altitudeFt is { } alt)
         {
-            parts.Add((alt < aircraft.AltitudeFt - 50 ? $"descend and maintain {Ft(alt)}"
-                : alt > aircraft.AltitudeFt + 50 ? $"climb and maintain {Ft(alt)}"
-                : $"maintain {Ft(alt)}") + until);
+            parts.Add(LevelChange(aircraft, alt, approach is not null));
         }
 
         string? speed = speedKt is { } spd
-            ? spd < aircraft.IasKt - 2 ? $"reduce speed {spd:0} knots"
-                : spd > aircraft.IasKt + 2 ? $"increase speed {spd:0} knots"
+            ? spd < aircraft.IasKt - 2 ? $"reduce speed to {spd:0} knots"
+                : spd > aircraft.IasKt + 2 ? $"increase speed to {spd:0} knots"
                 : $"maintain {spd:0} knots"
             : null;
         if (speed is not null && speedUntilNm is { } untilNm)
@@ -144,13 +140,13 @@ internal static class Phraseology
                 parts.Add($"line up and wait runway {rwy}");
                 break;
             case GroundClearance.Takeoff:
-                parts.Add($"cleared for takeoff runway {rwy}");
+                parts.Add($"cleared for take-off runway {rwy}");
                 break;
             case GroundClearance.CancelTakeoff:
-                parts.Add("holding position");
+                parts.Add("holding");
                 break;
             case GroundClearance.LineUpBehind:
-                parts.Add($"behind landing {traffic}, line up and wait runway {rwy} behind"); // 條件式許可一定要連條件一起複誦
+                parts.Add($"behind landing {traffic}, lining up runway {rwy} behind"); // 條件式許可一定要連條件一起複誦
                 break;
         }
 
@@ -168,10 +164,10 @@ internal static class Phraseology
                 parts.Add($"direct {d.Fix}");
                 break;
             case HoldClearance hold:
-                parts.Add($"hold at {hold.Fix}, inbound {Hdg(hold.InboundDeg)}, right turns");
+                parts.Add($"hold at {hold.Fix}, inbound {Hdg(hold.InboundDeg)}, right hand pattern");
                 break;
             case OwnNavigationClearance o:
-                parts.Add($"own navigation direct {o.Fix}, descend via");
+                parts.Add($"own navigation direct {o.Fix}{ViaProcedure(aircraft)}");
                 break;
             case GoAroundClearance:
                 parts.Add("going around");
@@ -180,12 +176,12 @@ internal static class Phraseology
 
         if (altitudeFt is { } alt)
         {
-            parts.Add($"maintain {Ft(alt)}" + (approach is not null ? " until established" : ""));
+            parts.Add(LevelChange(aircraft, alt, approach is not null, readback: true));
         }
 
         if (speedKt is { } spd && approach is null)
         {
-            parts.Add($"speed {spd:0}{until}");
+            parts.Add($"speed {spd:0} knots{until}");
         }
 
         if (approach is not null)
@@ -193,7 +189,7 @@ internal static class Phraseology
             parts.Add($"cleared ILS approach runway {approach}");
             if (speedKt is { } s)
             {
-                parts.Add($"speed {s:0}{until}");
+                parts.Add($"speed {s:0} knots{until}");
             }
         }
 
@@ -214,7 +210,7 @@ internal static class Phraseology
 
         if (unableAltitudeFt is { } unableAlt)
         {
-            parts.Add($"unable {Ft(unableAlt)}, established on the glideslope");
+            parts.Add($"unable {Ft(unableAlt)}, established on the glide path");
         }
 
         parts.Add(aircraft.SpokenCallsign);
@@ -223,15 +219,15 @@ internal static class Phraseology
     }
 
     /// <summary>
-    /// 到場機進頻率報到：叫誰、我是誰、高度、程序。正在下降時報「passing 10900, descending 6000」
-    /// （布拉格語料的「passing 2500 climbing 5000」那種說法），平飛報「maintaining 11000」。
+    /// 到場機進頻率報到：叫誰、我是誰、高度、程序。正在下降時報「passing 10900 feet, descending to 6000 feet」
+    /// （布拉格語料的「passing 2500 climbing 5000」那種說法），平飛報「maintaining 11000 feet」。
     /// </summary>
     public static string CheckIn(Aircraft aircraft, string facility, char? atis = null)
     {
         double now = Math.Round(aircraft.AltitudeFt / 100) * 100;
         double cleared = aircraft.ClearedAltitudeFt;
         string altitude = aircraft.VerticalSpeedFpm < -300 && aircraft.AltitudeFt > cleared + 100
-            ? $"passing {Ft(now)}, descending {Ft(cleared)}"
+            ? $"passing {Ft(now)}, descending to {Ft(cleared)}"
             : $"maintaining {Ft(now)}";
         string arrival = aircraft.Procedure is { } star ? $", {Star(star)} arrival" : "";
         string information = atis is { } letter ? $", information {Weather.LetterName(letter)}" : "";
@@ -320,30 +316,30 @@ internal static class Phraseology
         return (h == 0 ? 360 : h).ToString("000", CultureInfo.InvariantCulture);
     }
 
+    /// <summary>念出來幾個字（<see cref="RadioSpeech.Spoken"/> 的字數）：用來算一句話佔頻率多久。</summary>
+    public static int SpokenWords(string text) =>
+        RadioSpeech.Spoken(text).Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries).Length;
+
     /// <summary>
-    /// 唸出來大約幾個字：數字一位一個字（「230」唸 two three zero），整千的高度唸「three thousand」兩個字。
-    /// 用來算一句話佔頻率多久。
+    /// 改高度照 ICAO：「descend to 3000 feet」「climb to 11000 feet」，不說 FAA 的「descend and maintain」；
+    /// 高度不變才說「maintain」（ICAO 規定 maintain 不能拿來代替 climb / descend），和進場許可同一句時加「until established on the localizer」。
+    /// 複誦照同樣的字念回來（ICAO 的複誦就是把指令重複一次），用念回來那一刻的高度判斷上升或下降。
     /// </summary>
-    public static int SpokenWords(string text)
-    {
-        int words = 0;
-        foreach (var token in text.Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries))
-        {
-            if (token.All(char.IsDigit))
-            {
-                string t = token.TrimEnd('0');
-                words += token.Length >= 4 && token.Length - t.Length >= 3 ? token.Length - 3 + 1 : token.Length;
-            }
-            else
-            {
-                words++;
-            }
-        }
+    private static string LevelChange(Aircraft aircraft, double alt, bool withApproach, bool readback = false) =>
+        alt < aircraft.AltitudeFt - 50 ? $"descend to {Ft(alt)}"
+        : alt > aircraft.AltitudeFt + 50 ? $"climb to {Ft(alt)}"
+        : $"maintain {Ft(alt)}" + (withApproach ? readback ? " until established" : " until established on the localizer" : "");
 
-        return words;
-    }
+    /// <summary>
+    /// 回到程序時要給高度：ICAO 的「descend via STAR to (level)」「climb via SID to (level)」，沒有高度的「descend via」是不完整的許可。
+    /// 高度是程序上最後一個高度限制（到場機最後會下到那裡，離場機爬到那裡）。
+    /// </summary>
+    private static string ViaProcedure(Aircraft aircraft) => aircraft.LastRouteAltitude() is { } alt
+        ? aircraft.IsDeparture ? $", climb via SID to {Ft(alt)}" : $", descend via STAR to {Ft(alt)}"
+        : "";
 
-    private const string UntilEstablished = " until established on the localizer";
-
-    private static string Ft(double ft) => ft.ToString("0", CultureInfo.InvariantCulture);
+    /// <summary>
+    /// 高度一律以呎講，帶「feet」（ICAO 的 (number) FEET）。這個虛構空域的轉換高度高於面板最高的 16000 呎，所以不會出現 flight level。
+    /// </summary>
+    private static string Ft(double ft) => ft.ToString("0", CultureInfo.InvariantCulture) + " feet";
 }

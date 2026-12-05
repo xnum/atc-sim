@@ -186,7 +186,7 @@ public class TipTests
             Tip.WeatherGoAround => "Going around",
             Tip.SayAgain => "Say again",
             Tip.Number => "number 2",
-            Tip.ReadbackError => "Maintain",
+            Tip.ReadbackError => "Climb to",
             _ => null,
         };
         if (heard is not null)

@@ -55,8 +55,8 @@ public class ConditionalLineUpTests
     public void The_departure_waits_at_the_holding_point_and_lines_up_as_soon_as_the_arrival_touches_down()
     {
         var (world, arrival, departure) = Waiting();
-        Assert.Contains(world.Radio, m => m is { Speaker: Speaker.Controller, Text: "DEP1, behind landing KTR1, line up and wait runway 05 behind" });
-        Assert.Contains(world.Radio, m => m is { Speaker: Speaker.Pilot, Text: "Behind landing KTR1, line up and wait runway 05 behind, DEP1" });
+        Assert.Contains(world.Radio, m => m is { Speaker: Speaker.Controller, Text: "DEP1, behind landing KTR1, line up runway 05 behind" });
+        Assert.Contains(world.Radio, m => m is { Speaker: Speaker.Pilot, Text: "Behind landing KTR1, lining up runway 05 behind, DEP1" });
 
         // 條件式進跑道不擋前面這架的落地許可。
         Assert.Null(SpecialCommands.LandingBlocker(world, arrival));

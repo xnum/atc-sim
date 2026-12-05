@@ -49,7 +49,7 @@ public sealed record HoldAt(string Callsign, string Fix) : Command(Callsign);
 public sealed record LineUpAndWait(string Callsign) : Command(Callsign);
 
 /// <summary>
-/// 條件式進跑道：「behind landing Dynasty 101, line up and wait runway 05 behind」（蘇黎世：「behind Lufthansa line up runway 28 behind」）。
+/// 條件式進跑道：「behind landing Dynasty 101, line up runway 05 behind」（蘇黎世：「behind Lufthansa line up runway 28 behind」）。
 /// 等 Traffic（五邊上最前面那架到場機）落地從前面過去，飛行員自己進跑道等待，管制員不用再講一次。
 /// </summary>
 public sealed record LineUpBehind(string Callsign, string Traffic) : Command(Callsign);

@@ -26,6 +26,15 @@
 ## 真實性
 
 - **輔助只給看的，不替你決定**：不做切入 ILS 提示、自動落地許可、空檔夠不夠的紅綠判定、自動排序建議。
+- **無線電用語照 ICAO**（2026-12-05，使用者問「亞洲區是不是比較偏 ICAO」後決定「改成 ICAO」：台灣、香港、新加坡、中國都照 ICAO）。依據 ICAO PANS-ATM（Doc 4444）第 12 章的格式，查的是英國 CAA 公開的 SERA 用語附錄和 ICAO 的 SID/STAR 用語 FAQ：
+  - 改高度「descend to 3000 feet」「climb to 11000 feet」，高度帶 feet；高度不變才說「maintain」（ICAO 規定 maintain 不能代替 climb / descend）。複誦照同樣的字念回來。
+  - 速度「reduce speed to 180 knots」「increase speed to」，複誦「speed 180 knots」。
+  - 等待「hold at SENDA, inbound track 240 degrees, right hand pattern」。
+  - 回到程序要帶高度：「resume own navigation direct SENDA, descend via STAR to 6000 feet」，離場機「climb via SID to 7000 feet」；高度是程序最後的限制。ICAO FAQ 說重新加入程序時要講程序名稱，這裡沒講，一句已經夠長。
+  - 取消起飛「hold position, cancel take-off, I say again, cancel take-off」，複誦「holding」。條件式進跑道說 line up，不說 line up and wait。
+  - 飛行員報「established on the glide path」（ICAO 說 glide path，不說 glideslope）。
+  - 轉換高度：這個虛構空域設在面板最高的 16000 呎以上，所以全部講呎、不出現 flight level。真實機場的轉換高度多半低得多，以後要更真實再加。
+  - 沿用的：radar contact（ICAO 也有，和 identified 並列）、until established on the localizer、4 miles final、wind 放在落地許可後面（羽田的順序）、number 2。
   - 例外「落地許可的跑道淨空」（2026-12-02，使用者決定照 ICAO）：選單在跑道沒淨空時停用「許可落地」並寫出原因。這是規則（真實管制員不能這樣給），不是建議；見「落地許可」。到場進度條距離變黃、變紅是提醒落地許可的期限，不判斷空檔夠不夠。
   - 例外「高度輔助」：延長線 5 / 10 / 15 海浬刻度旁標出下滑道高度（「10nm 033」），右下角有下滑道剖面（側面看延長線 5 海浬內的到場機，空心 = 還沒截獲 localizer，實心 = 已截獲；只畫位置，不判斷太高太低）。
   - 例外「高度圈」（2026-12-02，使用者提議）：依離機場的直線距離把地圖塗成五圈，越裡面越深，並在西邊、北邊標出大約該在的高度：35 海浬外 080–110、25–35 海浬 060–080、15–25 海浬 040–060、10–15 海浬 030、10 海浬內 ILS。數字照到場程序的高度一路往下（約 40 海浬 11000、25 海浬 8000、15 海浬 6000）。真實雷達幕上有類似的 MVA 圖（最低引導高度，依地形定），這裡是依距離的建議，不是限制。直線距離不等於還要飛的距離（在跑道旁往外飛的飛機不必更低），所以飛機高度不符時不變色、不扣分。預設開啟，上方「高度圈」可關掉，教學時一律顯示。
@@ -56,8 +65,8 @@
 - 選定但未送出的值以空心游標（bug）標示；航向預覽同時畫在地圖上，從飛機拉出。
 - 轉向預設走最短方向；游標沿羅盤掃過的方向可指定反向大轉。規則：游標先經過機頭方向（±15°），再沿圓環掃超過 180° 才點，就是反向大轉；沒經過機頭、或中途離開圓環，一律走最短方向。這樣游標從任意位置移進羅盤時不會誤觸大轉。（暫定，待試玩）
 - **點中心飛機 = 送出**，所有修改合併成一句通話；**點面板外 = 取消**（還沒開口）。
-- 標題列中間「許可 ILS 05」（2026-12-05，查真實逐字稿後使用者選先做這個，見 [transcript-research.md](transcript-research.md)）：可以跟航向、高度、速度一起送出，講成一句「turn right heading 020, descend and maintain 3000 until established on the localizer, cleared ILS approach runway 05, reduce speed 180 knots」，複誦「…maintain 3000 until established, cleared ILS approach runway 05, speed 180…」。真實管制員給切入航向時幾乎都這樣一句講完；拆成兩句就多排一次頻率。順序照真實的：航向、高度（加 until established on the localizer）、進場許可、速度。只按這個鈕也能單獨送出。說不出口的時候（和右鍵選單同一條件）灰掉。右鍵選單的「許可 ILS 進場」照舊。
-- 速度帶下面「到 4nm」（2026-12-05，查真實逐字稿後使用者選做）：選了速度才能按，講成「reduce speed 160 knots until 4 miles final」，複誦「speed 160 until 4 miles」，飛行員守這個速度到五邊 4 海浬才自己減到進場速度、放落地外形。沒按就是平常的 5 海浬，不講出來。標籤、進度條寫「S160/4」。布拉格「160 knots till four DME」、伯恩「until four miles」都這樣講。「到 4 海浬」跟著那個速度走：之後再給沒有 until 的速度、恢復程序、重飛，都回到 5 海浬。在 5 到 4 海浬之間才說，飛行員會回到 160（照字面）。
+- 標題列中間「許可 ILS 05」（2026-12-05，查真實逐字稿後使用者選先做這個，見 [transcript-research.md](transcript-research.md)）：可以跟航向、高度、速度一起送出，講成一句「turn right heading 020, descend to 3000 feet, cleared ILS approach runway 05, reduce speed to 180 knots」，複誦「…descend to 3000 feet, cleared ILS approach runway 05, speed 180 knots…」；高度不變時講「maintain 3000 feet until established on the localizer」。真實管制員給切入航向時幾乎都這樣一句講完；拆成兩句就多排一次頻率。順序照真實的：航向、高度、進場許可、速度。只按這個鈕也能單獨送出。說不出口的時候（和右鍵選單同一條件）灰掉。右鍵選單的「許可 ILS 進場」照舊。
+- 速度帶下面「到 4nm」（2026-12-05，查真實逐字稿後使用者選做）：選了速度才能按，講成「reduce speed to 160 knots until 4 miles final」，複誦「speed 160 knots until 4 miles」，飛行員守這個速度到五邊 4 海浬才自己減到進場速度、放落地外形。沒按就是平常的 5 海浬，不講出來。標籤、進度條寫「S160/4」。布拉格「160 knots till four DME」、伯恩「until four miles」都這樣講。「到 4 海浬」跟著那個速度走：之後再給沒有 until 的速度、恢復程序、重飛，都回到 5 海浬。在 5 到 4 海浬之間才說，飛行員會回到 160（照字面）。
 - **面板開著時時間繼續走。** 滾輪仍可縮放地圖。
 - 再點一次已選的值可取消該項；什麼都沒選就點中心，等於放開通話鍵，不送出。
 - 游標顏色：青色空心 = 準備中還沒說；洋紅空心 = 說了等複誦；洋紅實心 = 飛行員複誦的值。
@@ -82,7 +91,7 @@
 
 目前的飛行員模型（`data/pilot.json`，數值待試玩調整）：
 
-- 講話佔頻率：每秒 3 個字＝每分鐘 180 字（數字一位一個字，整千的高度兩個字）。一句「turn left heading 230, descend and maintain 3000」約 5 秒。依據：真實逐字稿（ATCO2，438 句 IFR 塔台與進近）量到中位數每秒 3.1 字，2026-12-05 使用者選照真實（見 transcript-research.md）。ICAO Annex 10 Vol II 要求不超過每分鐘 100 字；研究實測語速提高到每分鐘 210 字時，複誦錯誤和要求重複從 5% 增加到 12%。
+- 講話佔頻率：每秒 3 個字＝每分鐘 180 字（數字一位一個字，高度的整千、整百各多一個字）。一句「turn left heading 230, descend to 3000 feet」約 5 秒。依據：真實逐字稿（ATCO2，438 句 IFR 塔台與進近）量到中位數每秒 3.1 字，2026-12-05 使用者選照真實（見 transcript-research.md）。ICAO Annex 10 Vol II 要求不超過每分鐘 100 字；研究實測語速提高到每分鐘 210 字時，複誦錯誤和要求重複從 5% 增加到 12%。
 - 管制員講完 1–2 秒後複誦，開始複誦後 0.5–2 秒操作（邊複誦邊動手）。頻率空著時，從送出到開始動作約 6–9 秒，接近真實。
 - 複誦錯誤：同一句裡挑一個數值欄位偏一格（航向 10°、高度 1000 呎、速度 10 節）。錯的值一定在面板格子上（速度是沒灰掉的格子），而且不等於你說的、也不等於飛機現況，否則看不出錯。
   - **講越長越容易錯**（2026-12-02 使用者提議）：每一項（航向、高度、速度、進場、落地、跑道許可）3%，一句講三項就是 9%。把幾個指令併成一句省頻率，代價是比較常要糾正。錯誤只落在數值欄位上，只有進場或落地許可的句子不會錯。真實的複誦錯誤率約百分之一上下，遊戲刻意偏高。
@@ -110,7 +119,7 @@
 - 真實情況：同一個頻率同時只能有一個人發射，兩人同時按鍵會互相蓋掉。飛行員先聽、等空檔才開口；被叫到的飛機在管制員講完後馬上複誦。交通一多頻率被講滿，是進場管制真正的壓力；管制員會把幾個指令併成一句。
 - 每句話依字數佔頻率一段時間（見上方飛行員模型）。
 - 管制員按送出時頻率忙，指令排隊：標籤、進度條上是框起來的藍字，上方資訊列「頻率」顯示誰在講、排隊幾架。不讓玩家蓋台：那只是懲罰手慢，不是管制技巧。
-- 同一架排隊中的指令合成一句講，後來的同一欄位取代先前的。例如排隊時先按航向再按高度，講出去是「turn right heading 180, descend and maintain 7000」。
+- 同一架排隊中的指令合成一句講，後來的同一欄位取代先前的。例如排隊時先按航向再按高度，講出去是「turn right heading 180, descend to 7000 feet」。
 - 管制員講完，頻率留給被叫的飛機複誦；複誦完別人才能講（管制員自己排隊的下一句也等）。
 - 頻率空出來時的順序：欠著的複誦 → 飛行員的通報（重飛、Unable traffic lined up）→ 管制員排隊的指令（先送出的先講）→ 飛行員主動發話（request lower 之類）。
 - 飛行員自己的動作不等頻率：該重飛就在那一刻重飛，只有「Going around」那句話等頻率空出來。主動發話遇到頻率忙不會被吞掉，空出來再講。
@@ -148,7 +157,7 @@
 
 系統語音（Godot 的 `DisplayServer` TTS，macOS 走系統語音）：
 
-- 念法照 ICAO：數字一位一位念（heading two three zero、Dynasty one zero one、9 念 niner），整千的高度念 three thousand、one one thousand。全大寫的航點、通話代號（PELAN、EVA）當成一個字念，不逐字母拼；ILS 照拼。改寫規則和算頻率占用的字數規則一致，有測試確保念的字數等於占頻率的字數。
+- 念法照 ICAO：數字一位一位念（heading two three zero、Dynasty one zero one、9 念 niner），後面接 feet 的高度把整千整百念出來（three thousand、one one thousand、three thousand five hundred、one zero thousand niner hundred，ICAO Annex 10），QNH 1000 這種不是高度的照樣一位一位念。全大寫的航點、通話代號（PELAN、EVA）當成一個字念，不逐字母拼；ILS 照拼。改寫規則和算頻率占用的字數規則一致，占頻率的字數直接數念出來的字。
 - 系統語音的聲音：只用系統的一般語音，不用 Bubbles、Zarvox 一類的特效聲和 Grandma 一類的 Eloquence 聲。依品質排序（Premium > Enhanced > 精簡 > 超精簡），只用最好的幾個（至少三個，同品質整組一起用）。管制員固定用排第一的；飛行員依呼號穩定挑一個聲音，再依呼號微調音高（±10%），不同飛機聽起來不同，同一架每次都一樣。
 - 精簡語音很機械（試聽回報），所以改用神經網路語音。想要系統語音自然一點，到「系統設定 → 輔助使用 → 朗讀內容 → 系統語音 → 管理語音…」下載英文 Premium / Enhanced 語音（Apple 免費提供），遊戲下次開局會優先用（依語音 id 裡的 premium / enhanced 判斷；這兩種的 id 寫法還沒在實機上確認過）。
 - 系統語音的語速：目標時間 = 這句占頻率的時間 ÷ 模擬倍速。Godot 的 rate 參數和實際語速不成比例，用實測曲線換算（各語音曲線形狀相同，只差一個倍數）；每句念完用實際時間修正那個語音的估計。每句另有和字數無關的固定約 0.6 秒（開口前延遲、逗號停頓），分開算（攤進每個字的話，長句只用掉目標的八成）。實測（精簡語音、1×、16 句）念完約是目標的 0.9–0.97 倍，約每分鐘 158 字；偏早念完，不會拖到下一句。
@@ -197,9 +206,9 @@
 
 - 真實情況：每一份逐字稿裡，飛機一換到新頻率就先報到（「New York approach, Avensa 520, with Yankee at niner thousand」），管制員要回（radar contact / identified，常順便給指令）。
 - 誰報到：從交通產生器、情境進來的到場機（`Aircraft.ChecksIn`）。測試直接放進世界的飛機本來就在頻道上，不報到；教學只有第一課的 CAL101 報到（教玩家聽懂報到），其他課的飛機不報到；離場機不報（玩家兼塔台和離場，沒有換頻率）。
-- 說什麼：「Kestrel Approach, Dynasty 101, maintaining 11000, SENDA 1 Alpha arrival」；正在下降就說「passing 9800, descending 6000」（6000 是程序最後的高度），最後帶 ATIS 代號「information Bravo」（見下一節「風、QNH、ATIS」）。
+- 說什麼：「Kestrel Approach, Dynasty 101, maintaining 11000 feet, SENDA 1 Alpha arrival」；正在下降就說「passing 9800 feet, descending to 6000 feet」（6000 是程序最後的高度），最後帶 ATIS 代號「information Bravo」（見下一節「風、QNH、ATIS」）。
 - 什麼時候：不急的主動發話，等頻率安靜 3 秒、五邊沒有飛機在等落地許可才講（同上面「不急的話」）。報到前不提其他要求。
-- 怎麼回：對它講的第一句前面加「Kestrel Approach, radar contact」，那句就是回應，例如「Dynasty 101, Kestrel Approach, radar contact, descend and maintain 7000」。不想給指令時，開面板什麼都不選、直接點中心飛機，就只講「Dynasty 101, Kestrel Approach, radar contact」，飛行員回呼號「Dynasty 101」。還沒報到就先對它講話也算聯絡上，之後不會再報到。
+- 怎麼回：對它講的第一句前面加「Kestrel Approach, radar contact」，那句就是回應，例如「Dynasty 101, Kestrel Approach, radar contact, descend to 7000 feet」。不想給指令時，開面板什麼都不選、直接點中心飛機，就只講「Dynasty 101, Kestrel Approach, radar contact」，飛行員回呼號「Dynasty 101」。還沒報到就先對它講話也算聯絡上，之後不會再報到。
 - 飛行員複誦了才算聯絡上：沒聽到（沒反應）、要你再說一次的，在它那邊還是沒人回。
 - 沒人回：60 秒後再叫一次，之後每 60 秒一次，又占頻率。不扣分，代價就是頻率。
 - 畫面：到場進度條第二行黃字「報到待回」；指令面板什麼都沒選時，底下提示「它報到了：點中心飛機回 radar contact，或直接給指令」。雷達標籤不加東西，報到那句話會出現在飛機旁的對話框。
@@ -290,7 +299,7 @@
   - 進跑道等待：約 20 秒滑進跑道，對正後停住。跑道頭一次只能站一架，別人在進跑道或對正等待時選單停用。可以不照排隊順序叫（例如先放 Heavy），等待點只是一個集合。
   - 許可起飛：還在等待點就直接滑進跑道起飛。對正後如果跑道上還有飛機（前機滑跑、落地滑跑），飛行員不會開始滑跑，等跑道淨空自己走。
   - 取消起飛許可：滑跑中 80 節以下會中止並停在跑道上；80 節以上飛行員回「Unable to stop」繼續起飛。
-  - 等落地機過後進跑道（2026-12-05，查真實逐字稿後使用者選做）：條件式進跑道，講成「DEP1, behind landing Dynasty 101, line up and wait runway 05 behind」，複誦要連條件一起（照蘇黎世「behind Lufthansa line up runway 28 behind」）。
+  - 等落地機過後進跑道（2026-12-05，查真實逐字稿後使用者選做）：條件式進跑道，講成「DEP1, behind landing Dynasty 101, line up runway 05 behind」，複誦「behind landing Dynasty 101, lining up runway 05 behind」，要連條件一起（ICAO 的條件式許可說 line up、不說 line up and wait；蘇黎世「behind Lufthansa line up runway 28 behind」）。
     - 等誰：這條跑道五邊上最前面、已對準 localizer 的到場機，選單後面寫出呼號。沒有這樣的到場機時停用（四邊上許可了還沒對準的不算：等待點上的飛行員認不出它，它也還不一定會落地）。
     - 飛行員在等待點等它開始落地滑跑（或已離開跑道），就自己進跑道等待，不用再講一次。起飛許可還是要另外給。
     - 那架不落地了（重飛、被叫去別的航向、交接走了）：條件不成立，飛行員留在等待點說「Holding position, Dynasty 101 is not landing」，指令作廢，要重新給。
@@ -398,7 +407,7 @@
 
 - 起因：試玩時看文字說明不懂「什麼時候下到幾呎、落地程序怎麼走」。改成邊做邊學的互動課程，開始畫面「第一次玩？從教學開始」。
 - 四課：直進落地（SENDA 直進）、引導進五邊（MIRRA 繞 U 字）、起飛與落地（先放離場再收到場）、在航點等待（2026-12-04 使用者說從沒用過等待）。
-- 無線電上的話在第一課教（2026-12-05，使用者問 information Lima 是什麼，並說規則字太多，應該靠教學自然學會）：CAL101 一開始報到，教學框逐段解釋「Kestrel Approach, Dynasty 101, maintaining 6000, SENDA 1 Alpha arrival, information Lima」；第一個指令前面自動加 radar contact 就是回應；複誦後解釋句尾的 QNH；等落地時解釋許可落地帶的風。引用的字句和 QNH 是種子 1 的實際值，測試逐字比對，改了報到說法或天氣就會失敗。第二課開頭說明紫色截獲區與藍色高度圈。
+- 無線電上的話在第一課教（2026-12-05，使用者問 information Lima 是什麼，並說規則字太多，應該靠教學自然學會）：CAL101 一開始報到，教學框逐段解釋「Kestrel Approach, Dynasty 101, maintaining 6000 feet, SENDA 1 Alpha arrival, information Lima」；第一個指令前面自動加 radar contact 就是回應；複誦後解釋句尾的 QNH；等落地時解釋許可落地帶的風。引用的字句和 QNH 是種子 1 的實際值，測試逐字比對，改了報到說法或天氣就會失敗。第二課開頭說明紫色截獲區與藍色高度圈。
 - 第四課：兩架 B738 一前一後從 SENDA 直進，只差 4 海浬、後機高 1000 呎。前機減速後後機會追近（實測最近 2.6 海浬，靠高度差沒失隔）。叫後機在 SENDA 等待，等前機落地才恢復照程序飛，後機約繞 7 分鐘、一圈多（不到 8 分鐘，飛行員不會問還要等多久）。課中說明：同一點再等一架要差 1000 呎以上。
 - 每一步是三種之一：說明（暫停，按「下一步」）、要你下指令（暫停，要點的飛機、羅盤刻度、高度速度格、選單項目都用黃色標出；做對自動繼續，做錯給紅字提示，有「幫我做」）、等待（時間照跑）。
 - 教學的飛行員不會複誦錯或要你再說一次；延遲照舊。

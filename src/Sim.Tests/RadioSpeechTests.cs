@@ -11,13 +11,18 @@ public class RadioSpeechTests
     private static readonly DataCatalog Catalog = DataCatalog.LoadEmbedded();
 
     [Fact]
-    public void Numbers_are_read_digit_by_digit_and_whole_thousands_as_thousand()
+    public void Numbers_are_read_digit_by_digit_and_altitudes_in_thousands_and_hundreds()
     {
-        Assert.Equal("Dynasty one zero one, turn left heading two three zero, descend and maintain three thousand",
-            RadioSpeech.Spoken("Dynasty 101, turn left heading 230, descend and maintain 3000"));
-        Assert.Equal("climb and maintain one one thousand, reduce speed one niner zero knots",
-            RadioSpeech.Spoken("climb and maintain 11000, reduce speed 190 knots"));
-        Assert.Equal("maintain three five zero zero", RadioSpeech.Spoken("maintain 3500"));
+        Assert.Equal("Dynasty one zero one, turn left heading two three zero, descend to three thousand feet",
+            RadioSpeech.Spoken("Dynasty 101, turn left heading 230, descend to 3000 feet"));
+        Assert.Equal("climb to one one thousand feet, reduce speed to one niner zero knots",
+            RadioSpeech.Spoken("climb to 11000 feet, reduce speed to 190 knots"));
+        // ICAO：高度的整千整百念 thousand / hundred，報到時的「passing 10900」也是。
+        Assert.Equal("maintain three thousand five hundred feet", RadioSpeech.Spoken("maintain 3500 feet"));
+        Assert.Equal("passing one zero thousand niner hundred feet, descending to six thousand feet",
+            RadioSpeech.Spoken("passing 10900 feet, descending to 6000 feet"));
+        // 不是高度的四位數照樣一位一位念：QNH 1000 不能念成「one thousand」。
+        Assert.Equal("QNH one zero zero zero", RadioSpeech.Spoken("QNH 1000"));
     }
 
     [Fact]

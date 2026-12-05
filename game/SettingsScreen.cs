@@ -251,7 +251,7 @@ public partial class SettingsScreen : Node2D
     }
 
     private void PreviewController(NeuralVoice neural) =>
-        Speak(neural, "Dynasty 123, descend and maintain 3000, reduce speed 180 knots", VoiceSettings.ControllerSpeaker);
+        Speak(neural, "Dynasty 123, descend to 3000 feet, reduce speed to 180 knots", VoiceSettings.ControllerSpeaker);
 
     private void PreviewPilot(NeuralVoice neural)
     {
@@ -260,7 +260,7 @@ public partial class SettingsScreen : Node2D
         int speaker = VoiceSettings.PilotSpeaker($"{airline.Icao}{number}");
         string callsign = $"{airline.Telephony} {number}";
         _lastPilot = ($"{airline.Icao}{number} {callsign}", speaker);
-        Speak(neural, $"Descend and maintain 3000, reduce speed 180 knots, {callsign}", speaker);
+        Speak(neural, $"Descend to 3000 feet, speed 180 knots, {callsign}", speaker);
     }
 
     /// <summary>用自然語速念一句（遊戲裡會再對上占用時間，差不到兩成）。連按時只念最後一次：舊的合成完沒人接。</summary>

@@ -208,7 +208,7 @@ public class FrequencyTests
 
         world.Advance(30);
         var toB = Assert.Single(world.Radio, m => m.Callsign == "KTR2" && m.Speaker == Speaker.Controller);
-        Assert.Equal("KTR2, turn right heading 180, descend and maintain 7000, reduce speed 230 knots", toB.Text);
+        Assert.Equal("KTR2, turn right heading 180, descend to 7000 feet, reduce speed to 230 knots", toB.Text);
         Assert.Single(world.Radio, m => m.Callsign == "KTR2" && m.Speaker == Speaker.Pilot);
         Assert.Equal(ClearancePhase.Executing, b.Pilot.Speed!.Phase);
         Assert.Equal(230, b.AssignedSpeedKt);

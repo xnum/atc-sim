@@ -59,8 +59,8 @@ public class WeatherTests
         world.Issue(new ClearedForTakeoff("KTR1"));
         world.Advance(10);
 
-        Assert.Matches($"^KTR1, runway 05, cleared for takeoff, {WindPattern}$", world.Radio[0].Text);
-        Assert.Equal("Cleared for takeoff runway 05, KTR1", world.Radio[1].Text);
+        Assert.Matches($"^KTR1, runway 05, cleared for take-off, {WindPattern}$", world.Radio[0].Text);
+        Assert.Equal("Cleared for take-off runway 05, KTR1", world.Radio[1].Text);
     }
 
     [Fact]

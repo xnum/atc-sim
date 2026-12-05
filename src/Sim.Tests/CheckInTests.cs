@@ -29,7 +29,7 @@ public class CheckInTests
         var call = Assert.Single(Calls(world, "CAL101", Speaker.Pilot));
         // 在程序入口 PELAN 平飛 11000，到 LUMEN 前才開始下降。
         // ATIS 代號是報到當時生效的那份。
-        Assert.Equal($"Kestrel Approach, Dynasty 101, maintaining 11000, SENDA 1 Alpha arrival, information {Weather.LetterName(Atis(world).Letter)}", call.Text);
+        Assert.Equal($"Kestrel Approach, Dynasty 101, maintaining 11000 feet, SENDA 1 Alpha arrival, information {Weather.LetterName(Atis(world).Letter)}", call.Text);
         Assert.True(Cal101(world).Pilot.CheckInUnanswered);
 
         // 沒人回：一分鐘後再叫一次。
@@ -71,7 +71,7 @@ public class CheckInTests
         }
 
         Assert.True(a.VerticalSpeedFpm < -300, $"not descending at {world.TimeSeconds}s");
-        Assert.Matches(@"^Kestrel Approach, Dynasty 101, passing \d{4,5}, descending 6000, SENDA 1 Alpha arrival, information [A-Z][a-z-]+$",
+        Assert.Matches(@"^Kestrel Approach, Dynasty 101, passing \d{4,5} feet, descending to 6000 feet, SENDA 1 Alpha arrival, information [A-Z][a-z-]+$",
             Calls(world, "CAL101", Speaker.Pilot).Last().Text);
     }
 
@@ -87,8 +87,8 @@ public class CheckInTests
         world.Advance(15);
 
         var said = Calls(world, "CAL101", Speaker.Controller).Select(m => m.Text).ToList();
-        Assert.Equal(new[] { $"Dynasty 101, Kestrel Approach, radar contact, descend and maintain 7000, QNH {Atis(world).Qnh}", "Dynasty 101, reduce speed 220 knots" }, said);
-        Assert.Contains(Calls(world, "CAL101", Speaker.Pilot), m => m.Text == $"Maintain 7000, QNH {Atis(world).Qnh}, Dynasty 101");
+        Assert.Equal(new[] { $"Dynasty 101, Kestrel Approach, radar contact, descend to 7000 feet, QNH {Atis(world).Qnh}", "Dynasty 101, reduce speed to 220 knots" }, said);
+        Assert.Contains(Calls(world, "CAL101", Speaker.Pilot), m => m.Text == $"Descend to 7000 feet, QNH {Atis(world).Qnh}, Dynasty 101");
         Assert.False(Cal101(world).Pilot.CheckInUnanswered);
         world.Advance(2 * Pilot.CheckInRecallSec);
         Assert.Single(Calls(world, "CAL101", Speaker.Pilot), m => m.Text.StartsWith("Kestrel Approach"));

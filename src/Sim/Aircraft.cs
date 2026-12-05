@@ -947,5 +947,5 @@ public sealed class Aircraft
         return null;
     }
 
-    private double? LastRouteAltitude() => _route.LastOrDefault(p => p.AltFt is not null)?.AltFt;
+    internal double? LastRouteAltitude() => _route.LastOrDefault(p => p.AltFt is not null)?.AltFt;
 }

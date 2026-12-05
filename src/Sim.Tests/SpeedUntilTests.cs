@@ -3,7 +3,7 @@ using AtcSim.Sim.Data;
 namespace AtcSim.Sim.Tests;
 
 /// <summary>
-/// 「reduce speed 160 knots until 4 miles final」（布拉格、伯恩的錄音都這樣講，見 docs/transcript-research.md）：
+/// 「reduce speed to 160 knots until 4 miles final」（布拉格、伯恩的錄音都這樣講，見 docs/transcript-research.md）：
 /// 管制員講明速度守到哪裡，飛行員到那裡才自己減到進場速度。沒講就是平常的 5 海浬。
 /// 晚 1 海浬減速，前後兩架在五邊上被壓縮的距離就少一點，這是玩家排緊間隔的工具。
 /// </summary>
@@ -50,7 +50,7 @@ public class SpeedUntilTests
         Assert.Contains(world.Events, e => e is { Kind: SimEventKind.Landed, Callsign: "KTR1" });
         Assert.DoesNotContain(world.Events, e => e.Kind == SimEventKind.GoAround);
         Assert.Contains(world.Radio, m => m is { Speaker: Speaker.Controller } && m.Text.Contains("160 knots until 4 miles final"));
-        Assert.Contains(world.Radio, m => m is { Speaker: Speaker.Pilot } && m.Text.Contains("speed 160 until 4 miles"));
+        Assert.Contains(world.Radio, m => m is { Speaker: Speaker.Pilot } && m.Text.Contains("speed 160 knots until 4 miles"));
     }
 
     [Fact]

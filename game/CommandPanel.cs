@@ -64,13 +64,13 @@ public partial class CommandPanel : Node2D
 
     /// <summary>
     /// 這句話要不要帶 ILS 進場許可。真實管制員把切入航向、高度和進場許可併成一句講
-    /// （「turn left heading 020, maintain 3000 until established on the localizer, cleared ILS approach runway 05」），
+    /// （「turn left heading 020, maintain 3000 feet until established on the localizer, cleared ILS approach runway 05」），
     /// 少講一句就少排一次頻率。右鍵選單的「許可 ILS 進場」照舊能單獨講。
     /// </summary>
     public bool DraftApproach { get; private set; }
 
     /// <summary>
-    /// 選的速度守到 4 海浬（「reduce speed 160 knots until 4 miles final」），沒選是平常的 5 海浬、不講出來。
+    /// 選的速度守到 4 海浬（「reduce speed to 160 knots until 4 miles final」），沒選是平常的 5 海浬、不講出來。
     /// 真實管制員用這句讓五邊上的飛機晚一點減速；要先在速度帶選了速度才能按，離場機不能按。
     /// </summary>
     public bool DraftUntil4 { get; private set; }

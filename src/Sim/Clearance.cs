@@ -71,7 +71,7 @@ public sealed record Clearance<T>(T Commanded, T ReadBack, ClearancePhase Phase,
 public sealed record LandingClearance(string Runway, bool Cleared);
 
 /// <summary>
-/// 指定速度。UntilNm 是要守到五邊離跑道頭幾海浬（「reduce speed 160 knots until 4 miles final」）；
+/// 指定速度。UntilNm 是要守到五邊離跑道頭幾海浬（「reduce speed to 160 knots until 4 miles final」）；
 /// null 是平常的做法：守到 5 海浬（<see cref="Ils.SpeedReductionNm"/>），這句不講出來。
 /// </summary>
 public sealed record SpeedClearance(double Kt, double? UntilNm = null);

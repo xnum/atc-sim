@@ -294,8 +294,8 @@ public static class Tutorials
             {
                 new InfoStep("這一課讓 CAL101 從西南方直接飛進來，降落在 05 跑道。閃爍的圓圈就是它。", cs),
                 new WaitStep("它剛從區管轉到你的頻率，第一件事是報到。聽它說什麼。", cs, w => Find(w, cs)?.Pilot.CheckInUnanswered == true),
-                new InfoStep("它說「Kestrel Approach, Dynasty 101, maintaining 6000, SENDA 1 Alpha arrival, information Lima」。" +
-                    "Kestrel Approach 是在叫你；Dynasty 101 是 CAL101 在無線電上的念法；maintaining 6000 是它保持在 6000 呎；" +
+                new InfoStep("它說「Kestrel Approach, Dynasty 101, maintaining 6000 feet, SENDA 1 Alpha arrival, information Lima」。" +
+                    "Kestrel Approach 是在叫你；Dynasty 101 是 CAL101 在無線電上的念法；maintaining 6000 feet 是它保持在 6000 呎；" +
                     "SENDA 1 Alpha arrival 是它走的到場程序。", cs),
                 new InfoStep("最後的 information Lima 是說它聽過機場的天氣廣播（ATIS）第 L 版，知道現在的風和氣壓。" +
                     "廣播每 30 分鐘換一版、換下一個字母，右上角的「ATIS L」就是現在這版。左側進度條上它寫著黃字「報到待回」，等你回應。", cs),
@@ -304,7 +304,7 @@ public static class Tutorials
                     "「10nm 033」= 10 海浬處約 3300 呎。記法：高度約等於海浬 × 300 呎。", TutorialStep.Centerline),
                 new ActionStep("它現在 6000 呎，比下滑道高。回應它，同時叫它下降到 3000 呎、減速到 180 節：" +
                     "左鍵點 CAL101 打開面板，右邊高度點 030，左邊速度點 180，再點中間的飛機送出。" +
-                    "給它的第一句前面會自動加上「radar contact」（雷達上看到你了），這就是回應報到。",
+                    "給它的第一句前面會自動加上「radar contact」（雷達上看到你了），這就是回應報到。下降講成「descend to 3000 feet」。",
                     new Expect(cs, AltitudeFt: 3000, SpeedKt: 180)),
                 new WaitStep("看標籤：剛說的 030 是空心的，表示你說了、飛行員還沒複誦；變成實心就是複誦了，飛機會開始下降。",
                     cs, w => Find(w, cs)?.Pilot.Altitude?.Phase is ClearancePhase.ReadBack or ClearancePhase.Executing),

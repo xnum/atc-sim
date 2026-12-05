@@ -278,7 +278,7 @@ public class ApproachTests
         world.Issue(new Transmit(aircraft.Callsign, AltitudeFt: 2000));
         world.Advance(1);
 
-        Assert.Equal("Unable 2000, established on the glideslope, KTR1", world.Radio[^1].Text);
+        Assert.Equal("Unable 2000 feet, established on the glide path, KTR1", world.Radio[^1].Text);
         Assert.Equal(ClearancePhase.Unable, aircraft.Pilot.Altitude!.Phase);
         Fly(world, aircraft, 600);
         Assert.Contains(world.Events, e => e is { Kind: SimEventKind.Landed, Callsign: "KTR1" });
@@ -408,9 +408,25 @@ public class ApproachTests
     }
 
     [Fact]
+    public void Keeping_the_altitude_with_the_approach_clearance_is_maintain_until_established_and_changing_it_is_descend_to()
+    {
+        // ICAO：maintain 不能拿來代替 climb / descend。高度不變時才說「maintain 3000 feet until established on the localizer」，
+        // 要下降就是「descend to」；複誦照同樣的字念回來。
+        var (world, aircraft) = Setup(OnApproach(16, rightNm: 4), 0, 3000, 210);
+        world.Issue(new Transmit(aircraft.Callsign, HeadingDeg: 20, AltitudeFt: 3000));
+        world.Issue(new ClearedApproach(aircraft.Callsign, "05"));
+        world.Advance(10);
+
+        Assert.Contains(world.Radio, m => m.Speaker == Speaker.Controller
+            && m.Text == "KTR1, turn right heading 020, maintain 3000 feet until established on the localizer, cleared ILS approach runway 05");
+        Assert.Contains(world.Radio, m => m.Speaker == Speaker.Pilot
+            && m.Text == "Right heading 020, maintain 3000 feet until established, cleared ILS approach runway 05, KTR1");
+    }
+
+    [Fact]
     public void The_intercept_vector_and_the_approach_clearance_go_out_as_one_call_like_a_real_controller_says_it()
     {
-        // 真實管制員一句講完：「turn left heading 020, maintain 3000 until established on the localizer, cleared ILS approach」
+        // 真實管制員一句講完：「turn left heading 020, descend to 3000 feet, cleared ILS approach」
         // （紐約、Buffalo、布拉格的逐字稿都是這樣，見 docs/transcript-research.md）。面板同時送出航向、高度、速度和進場許可，
         // 要只占一次頻率；而且同一句裡的航向是切入用的，不能把剛給的進場許可當成被中斷。
         var (world, aircraft) = Setup(OnApproach(16, rightNm: 4), 0, 5000, 210);
@@ -422,11 +438,11 @@ public class ApproachTests
 
         var calls = world.Radio.Where(m => m.Speaker == Speaker.Controller).ToList();
         Assert.Matches(
-            "^KTR1, turn right heading 020, descend and maintain 3000 until established on the localizer, cleared ILS approach runway 05, "
-            + $"reduce speed 180 knots, runway 05, cleared to land, {WeatherTests.WindPattern}$",
+            "^KTR1, turn right heading 020, descend to 3000 feet, cleared ILS approach runway 05, "
+            + $"reduce speed to 180 knots, runway 05, cleared to land, {WeatherTests.WindPattern}$",
             Assert.Single(calls).Text);
         Assert.Contains(world.Radio, m => m.Speaker == Speaker.Pilot && m.Text
-            == "Right heading 020, maintain 3000 until established, cleared ILS approach runway 05, speed 180, cleared to land runway 05, KTR1");
+            == "Right heading 020, descend to 3000 feet, cleared ILS approach runway 05, speed 180 knots, cleared to land runway 05, KTR1");
 
         Fly(world, aircraft, 900);
         Assert.Contains(world.Events, e => e is { Kind: SimEventKind.Landed, Callsign: "KTR1" });

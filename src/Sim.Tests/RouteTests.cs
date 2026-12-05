@@ -164,6 +164,10 @@ public class RouteTests
         world.Advance(400);
         Assert.True(aircraft.AltitudeFt < altitudeWhenResumed - 1000,
             $"still at {aircraft.AltitudeFt:F0}ft, resumed at {altitudeWhenResumed:F0}ft");
+
+        // ICAO：回到程序要給高度（「descend via STAR」沒帶高度是不完整的許可），高度是程序最後的限制 C 6000。
+        Assert.Contains(world.Radio, m => m.Text == "TST1, resume own navigation direct B, descend via STAR to 6000 feet");
+        Assert.Contains(world.Radio, m => m.Text == "Own navigation direct B, descend via STAR to 6000 feet, TST1");
     }
 
     [Fact]
@@ -186,7 +190,7 @@ public class RouteTests
         world.Advance(5); // 已經飛過起點 A，往 B 飛
         world.Issue(new HoldAt(aircraft.Callsign, "B"));
         world.Advance(1);
-        Assert.Contains(world.Radio, m => m.Text.StartsWith("Hold at B, inbound 360, right turns"));
+        Assert.Contains(world.Radio, m => m.Text.StartsWith("Hold at B, inbound 360, right hand pattern"));
 
         int passes = 0;
         bool near = false;
