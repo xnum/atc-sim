@@ -184,6 +184,19 @@ public class TipTests
                 return (world, 60, null, "CHT1");
             }
 
+            case Tip.DirectRequest:
+            {
+                // HOLMA1A 剛過 GENTA、在三邊上：有機會就要直飛四邊的 BALDA。
+                var world = new World(Airport, Pilot, seed: 1);
+                var star = Airport.Stars.Single(s => s.Name == "HOLMA1A");
+                var route = star.Fixes.Select(f => new RoutePoint(f.Fix, Airport.Fixes.Single(x => x.Name == f.Fix).Pos, f.AltFt, f.SpeedKt)).ToList();
+                var holma = route[^1].Pos;
+                double inbound = route[^2].Pos.BearingTo(holma);
+                world.Add(new Aircraft("DCT1", B738, holma.Move(inbound + 180, 7), inbound, 5000, 210, route.TakeLast(1).ToList()) { Procedure = star.Name });
+                world.PlanDirectRequest("DCT1");
+                return (world, 30, null, "DCT1");
+            }
+
             default:
                 throw new ArgumentOutOfRangeException(nameof(tip));
         }
@@ -220,6 +233,7 @@ public class TipTests
             Tip.ReadbackError => "Climb to",
             Tip.ApproachRoute => "Cleared ILS approach",
             Tip.ChartDescent => "established localizer",
+            Tip.DirectRequest => "request direct BALDA",
             _ => null,
         };
         if (heard is not null)

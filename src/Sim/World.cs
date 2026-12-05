@@ -355,6 +355,15 @@ public sealed class World
         }
     }
 
+    /// <summary>讓這架有機會時要求直飛四邊點。交通產生器自己會排；這是給測試用的入口。</summary>
+    public void PlanDirectRequest(string callsign)
+    {
+        if (_aircraft.Find(a => a.Callsign == callsign) is { } aircraft)
+        {
+            aircraft.PlannedDirectRequest = true;
+        }
+    }
+
     /// <summary>
     /// 設定這架的油量預算（模擬秒數）：到 <paramref name="minimumFuelAtSec"/> 喊 MINIMUM FUEL，到 <paramref name="maydayAtSec"/> 喊 MAYDAY FUEL。
     /// 交通產生器自己會給；這是給測試和除錯參數用的入口。

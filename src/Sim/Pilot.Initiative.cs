@@ -27,6 +27,9 @@ public sealed partial class Pilot
     private const double TooHighAboveGlidepathFt = 1500;
     private const double TooHighMaxNm = 20;
 
+    /// <summary>直飛四邊點至少要少飛這麼多才開口要（暫定）。ZKES 只有 HOLMA1A 的三邊夠長（約 3.5 海浬），MIRRA1A、TALON1A 不到 2。</summary>
+    public const double ShortcutMinSavingNm = 3;
+
     /// <summary>
     /// 條件式進跑道：複誦後在等待點看著那架到場機。它落地（開始落地滑跑）或已經離開跑道，就自己進跑道等待；
     /// 它不再是五邊上要落地的飛機（重飛、被叫去別的航向、交接走了），條件不會成立，就留在等待點並說出來，
@@ -164,6 +167,19 @@ public sealed partial class Pilot
         _holdingSinceTick = null;
         _requested.Remove(PilotRequest.HoldTooLong);
 
+        // 管制員給過任何橫向指令（航向、直飛、等待、轉圈、恢復程序），就是管制員在安排它的路線，不再自己要。
+        if (Lateral is not null)
+        {
+            a.PlannedDirectRequest = false;
+        }
+
+        if (a.PlannedDirectRequest && CheckIn == CheckInState.InContact && env.RoutineCallAllowed(tick) && Shortcut(env) is { } shortcut)
+        {
+            a.PlannedDirectRequest = false;
+            Say(env, tick, Phraseology.RequestDirect(a, shortcut));
+            return;
+        }
+
         // 程序快飛完了，還沒有下一步指令。
         if (a.ApproachRunway is null && a.NextFix is { } next && a.Route.Count > 0 && next == a.Route[^1]
             && Vec2.Distance(a.Position, next.Pos) <= FurtherInstructionsNm && Once(PilotRequest.FurtherInstructions))
@@ -244,6 +260,46 @@ public sealed partial class Pilot
 
     /// <summary>這種狀況還沒講過就記下來並回 true。</summary>
     private bool Once(PilotRequest request) => _requested.Add(request);
+
+    /// <summary>
+    /// 照程序飛到最後一段（或已經接上進場路線）時，直飛進場路線的四邊點能少飛 <see cref="ShortcutMinSavingNm"/> 以上，就回傳那一點。
+    /// 只看現在還沒飛的路線，不事先決定：中途被引導、許可進場都會改變剩下的路。
+    /// </summary>
+    private string? Shortcut(PilotEnvironment env)
+    {
+        var a = _aircraft;
+        if (a.Procedure is not { } procedure || env.ApproachRoute?.Invoke(procedure) is not var (from, points) || points.Count < 2
+            || a.NextFix is not { } next || a.IsOrbiting || a.LocalizerCaptured)
+        {
+            return null;
+        }
+
+        var target = points[^2];
+        var ahead = a.Route.SkipWhile(p => p != next).ToList();
+        if (ahead[^1].Name == from)
+        {
+            ahead.AddRange(points); // 還沒許可進場：照程序飛完會接上的那段
+        }
+        else if (!ahead.Any(p => p.Name == from || points.Any(q => q.Name == p.Name)))
+        {
+            return null;
+        }
+
+        int at = ahead.FindIndex(p => p.Name == target.Name);
+        bool lastLeg = next.Name == from || points.Any(p => p.Name == next.Name);
+        if (at <= 0 || !lastLeg)
+        {
+            return null; // 已經直飛它了；或還在程序前段，太高太遠，直飛下去會降不下來
+        }
+
+        double along = Vec2.Distance(a.Position, ahead[0].Pos);
+        for (int i = 0; i < at; i++)
+        {
+            along += Vec2.Distance(ahead[i].Pos, ahead[i + 1].Pos);
+        }
+
+        return along - Vec2.Distance(a.Position, target.Pos) >= ShortcutMinSavingNm ? target.Name : null;
+    }
 
     /// <summary>重飛或重新許可進場後，進場相關的提醒可以再講一次。</summary>
     private void ResetApproachRequests()

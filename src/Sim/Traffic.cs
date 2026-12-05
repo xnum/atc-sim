@@ -34,6 +34,12 @@ public sealed record TrafficSettings(double ArrivalIntervalSec, double Departure
     public const double TightFuelMaxMin = 45;
     public const double MinimumFuelLeadMin = 15;
 
+    /// <summary>
+    /// 有機會就要求直飛四邊點、少飛一段的機率（暫定）。每架都抽，但只有直飛真的能少飛不少的程序才會開口，
+    /// 見 <see cref="Pilot.ShortcutMinSavingNm"/>（ZKES 目前只有 HOLMA1A）。
+    /// </summary>
+    public const double DirectRequestChance = 0.5;
+
     public static TrafficSettings For(TrafficLevel level) => level switch
     {
         TrafficLevel.Light => new(240, 300),
@@ -62,12 +68,13 @@ internal sealed class TrafficGenerator
     private readonly Random _emergencyRng;
     private readonly Random _fuelRng;
     private readonly Random _goAroundRng;
+    private readonly Random _directRng;
     private readonly DataCatalog _catalog;
     private readonly AirportData _airport;
     private readonly TrafficSettings _settings;
     private readonly TrafficMix _mix;
     private readonly HashSet<string> _callsigns = new();
-    private readonly List<(ExpectedArrival Flight, IReadOnlyList<RoutePoint> Route, (double DelaySec, EmergencyReason Reason)? Emergency, double FuelMin, RandomGoAroundReason? GoAround)> _planned = new();
+    private readonly List<(ExpectedArrival Flight, IReadOnlyList<RoutePoint> Route, (double DelaySec, EmergencyReason Reason)? Emergency, double FuelMin, RandomGoAroundReason? GoAround, bool RequestsDirect)> _planned = new();
     private readonly List<(ExpectedDeparture Flight, IReadOnlyList<RoutePoint> Route)> _taxiing = new();
     private double _nextArrivalSec;
     private double _nextDepartureSec;
@@ -83,6 +90,7 @@ internal sealed class TrafficGenerator
         _emergencyRng = new Random(unchecked(seed * 15485863 + 43));
         _fuelRng = new Random(unchecked(seed * 32452843 + 59));
         _goAroundRng = new Random(unchecked(seed * 49979687 + 71));
+        _directRng = new Random(unchecked(seed * 67867967 + 83)); // 新的一條：加了它，其他幾條抽到的和以前一樣
         _nextArrivalSec = 5;
         _nextDepartureSec = 60;
     }
@@ -110,7 +118,7 @@ internal sealed class TrafficGenerator
             yield break;
         }
 
-        var (flight, route, emergency, fuelMin, goAround) = _planned[due];
+        var (flight, route, emergency, fuelMin, goAround, requestsDirect) = _planned[due];
         _planned.RemoveAt(due);
         var arrival = World.CreateArrival(flight.Callsign, _catalog.SpokenCallsign(flight.Callsign), flight.Type, route, flight.Star);
         if (emergency is var (delaySec, reason))
@@ -122,6 +130,7 @@ internal sealed class TrafficGenerator
         long Tick(double min) => (long)Math.Round((timeSec + min * 60) / World.TickSeconds);
         arrival.Fuel = (Tick(fuelMin - TrafficSettings.MinimumFuelLeadMin), Tick(fuelMin));
         arrival.PlannedGoAround = goAround;
+        arrival.PlannedDirectRequest = requestsDirect;
 
         yield return arrival;
     }
@@ -133,7 +142,8 @@ internal sealed class TrafficGenerator
             var star = _airport.Stars[_arrivalRng.Next(_airport.Stars.Count)];
             var route = World.RouteOf(_airport, star);
             var (callsign, type) = NewFlight(_arrivalRng);
-            _planned.Add((new ExpectedArrival(callsign, type, star.Name, route[0].Name, _nextArrivalSec), route, PlanEmergency(), PlanFuel(), PlanGoAround()));
+            _planned.Add((new ExpectedArrival(callsign, type, star.Name, route[0].Name, _nextArrivalSec), route, PlanEmergency(), PlanFuel(), PlanGoAround(),
+                _directRng.NextDouble() < TrafficSettings.DirectRequestChance));
             _nextArrivalSec += _settings.ArrivalIntervalSec * (0.6 + 0.8 * _arrivalRng.NextDouble());
         }
     }

@@ -20,6 +20,7 @@ public enum Tip
     Orbit,
     ApproachRoute,
     ChartDescent,
+    DirectRequest,
 }
 
 public sealed record TipText(Tip Tip, string Callsign, string Title, string Text);
@@ -31,6 +32,7 @@ public sealed record TipText(Tip Tip, string Callsign, string Title, string Text
 public sealed class TipWatcher(IEnumerable<Tip> seen)
 {
     private static readonly Regex NumberPhrase = new(@", number (\d+),", RegexOptions.Compiled);
+    private static readonly Regex DirectPhrase = new(@", request direct (\w+)$", RegexOptions.Compiled);
 
     private readonly HashSet<Tip> _seen = new(seen);
     private int _events;
@@ -103,6 +105,11 @@ public sealed class TipWatcher(IEnumerable<Tip> seen)
                 && world.Aircraft.FirstOrDefault(a => a.Callsign == m.Callsign) is { DescendingOnChart: true } descending)
             {
                 return ChartDescent(m.Callsign, descending.ClearedAltitudeFt);
+            }
+
+            if (m.Speaker == Speaker.Pilot && Due(Tip.DirectRequest) && DirectPhrase.Match(m.Text) is { Success: true } direct)
+            {
+                return DirectRequest(m.Callsign, direct.Groups[1].Value);
             }
 
             if (m.Speaker == Speaker.Pilot && Due(Tip.SayAgain) && m.Text.StartsWith("Say again,", StringComparison.Ordinal))
@@ -179,6 +186,10 @@ public sealed class TipWatcher(IEnumerable<Tip> seen)
     private static TipText ChartDescent(string cs, double toFt) => new(Tip.ChartDescent, cs, "照進場圖下降",
         $"{cs} 對準 localizer 時還在下滑道上方，照進場圖自己降到 {toFt:F0} 呎、從上方接下滑道；你先前給的高度不再適用。" +
         "太高還是接不到，所以遠一點就要先叫它下降。在下滑道下方的則維持高度，等下滑道下來。");
+
+    private static TipText DirectRequest(string cs, string fix) => new(Tip.DirectRequest, cs, $"要求直飛 {fix}",
+        $"{cs} 在三邊上，想直飛四邊的 {fix}、少飛一段。不擠就批准：右鍵點它，選「直飛航點」再選 {fix}，接著許可 ILS 進場，它從 {fix} 照路線下降、對準跑道，約早兩分鐘落地。" +
+        "後面有飛機擋著就不用理它，它繼續照程序飛，不會再問。");
 
     private static TipText WeatherGoAround(string cs, string detail) => new(Tip.WeatherGoAround, cs, "天氣重飛",
         $"{cs} {(detail == "windshear" ? "在短五邊遇到風切" : "到決斷高度還看不到跑道")}，重飛了。這是天氣，不是你的錯，不扣分。" +
