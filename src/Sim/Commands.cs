@@ -11,13 +11,15 @@ public enum TurnDirection { Left, Right }
 /// <summary>
 /// 一次通話裡的航向、高度、速度指令，沒給的欄位為 null。
 /// 指定轉向（Turn）只在要飛機反向大轉時使用；null 表示走最短方向。
+/// SpeedUntilNm：速度守到五邊離跑道頭幾海浬（「160 knots until 4 miles final」）；null 是平常的 5 海浬，不講出來。
 /// </summary>
 public sealed record Transmit(
     string Callsign,
     double? HeadingDeg = null,
     TurnDirection? Turn = null,
     double? AltitudeFt = null,
-    double? SpeedKt = null) : Command(Callsign);
+    double? SpeedKt = null,
+    double? SpeedUntilNm = null) : Command(Callsign);
 
 /// <summary>直飛航點。航點在程序上就接回程序，不在程序上就飛到該點後維持航向。</summary>
 public sealed record ProceedDirect(string Callsign, string Fix) : Command(Callsign);

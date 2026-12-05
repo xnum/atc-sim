@@ -338,7 +338,7 @@ public partial class ArrivalBay : Node2D
         }
 
         Field(pilot.Lateral, RadarScope.LateralText);
-        Field(pilot.Speed, v => $"S{v:0}");
+        Field(pilot.Speed, ClearanceText.Speed);
         if (pilot.Approach is { } app && ClearanceText.DrawApproach(this, _mono, 13, World.TimeSeconds, new Vector2(fx, line2), app, a, Text) is var aw and > 0)
         {
             fx += aw + 8;

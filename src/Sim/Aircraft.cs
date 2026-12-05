@@ -168,6 +168,17 @@ public sealed class Aircraft
     /// <summary>管制員指定的速度；null 表示照程序上的速度限制。</summary>
     public double? AssignedSpeedKt { get; private set; }
 
+    private double? _speedUntilNm;
+
+    /// <summary>
+    /// 指定速度要守到五邊離跑道頭幾海浬（「160 knots until 4 miles final」）；null 是平常的 5 海浬。
+    /// 跟著指定速度走：速度取消了（恢復程序、落地、到了這個距離）它也跟著沒了，之後的速度指令重新決定。
+    /// </summary>
+    public double? SpeedUntilNm => AssignedSpeedKt is null ? null : _speedUntilNm;
+
+    /// <summary>飛行員在五邊這個距離放掉指定速度、改成落地外形自己減到進場速度。</summary>
+    private double SpeedReleaseNm => SpeedUntilNm ?? Ils.SpeedReductionNm;
+
     public IReadOnlyList<RoutePoint> Route => _route;
 
     public FlightPhase Phase { get; private set; } = FlightPhase.Airborne;
@@ -356,7 +367,11 @@ public sealed class Aircraft
 
     internal void AssignAltitude(double altitudeFt) => AssignedAltitudeFt = altitudeFt;
 
-    internal void AssignSpeed(double speedKt) => AssignedSpeedKt = speedKt;
+    internal void AssignSpeed(double speedKt, double? untilNm = null)
+    {
+        AssignedSpeedKt = speedKt;
+        _speedUntilNm = untilNm;
+    }
 
     /// <summary>許可 ILS 進場：LOC 預位，飛機繼續照目前的航向或程序飛，直到進入 localizer 訊號範圍。</summary>
     internal void ClearForApproach(Runway runway)
@@ -400,7 +415,7 @@ public sealed class Aircraft
         CancelApproach();
         AssignedHeadingDeg = runway.CourseDeg;
         AssignedAltitudeFt = Math.Max(runway.MissedApproachAltFt, Math.Ceiling(AltitudeFt / ClearanceGrid.AltitudeStepFt) * ClearanceGrid.AltitudeStepFt);
-        AssignedSpeedKt = GoAroundSpeedKt;
+        AssignSpeed(GoAroundSpeedKt);
         _forcedTurn = null;
         _nextIndex = _route.Count;
         ResetProcedureLatches();
@@ -766,8 +781,8 @@ public sealed class Aircraft
 
     private void StepSpeed(double dt)
     {
-        // 五海浬內飛行員自己減到進場速度，管制員指定的速度到此為止。
-        bool shortFinal = LocalizerCaptured && ApproachRunway is { } rwy && Ils.AlongTrackNm(rwy, Position) <= Ils.SpeedReductionNm;
+        // 五海浬內（管制員說了 until 4 miles 就是四海浬）飛行員自己減到進場速度，管制員指定的速度到此為止。
+        bool shortFinal = LocalizerCaptured && ApproachRunway is { } rwy && Ils.AlongTrackNm(rwy, Position) <= SpeedReleaseNm;
         if (shortFinal)
         {
             AssignedSpeedKt = null;
@@ -802,7 +817,7 @@ public sealed class Aircraft
 
     /// <summary>現在的外形能消耗多少能量（換算成平飛減速率）。</summary>
     private double EnergyBudgetKtPerSec =>
-        EnergyBudget(LocalizerCaptured, LocalizerCaptured && ApproachRunway is { } rwy && Ils.AlongTrackNm(rwy, Position) <= Ils.SpeedReductionNm);
+        EnergyBudget(LocalizerCaptured, LocalizerCaptured && ApproachRunway is { } rwy && Ils.AlongTrackNm(rwy, Position) <= SpeedReleaseNm);
 
     private double EnergyBudget(bool localizerCaptured, bool shortFinal) =>
         shortFinal ? LandingConfigBudgetKtPerSec
@@ -818,7 +833,7 @@ public sealed class Aircraft
 
     /// <summary>
     /// 飛行員心算（已對準 localizer 時）：從現在起全力下降追下滑道、追上後照常減速，到穩定檢查點（3 海浬）時
-    /// 會是 "too high"、"too fast"，還是來得及（null）。指定速度照樣守到 5 海浬。
+    /// 會是 "too high"、"too fast"，還是來得及（null）。指定速度照樣守到 5 海浬（說了 until 4 miles 就是 4）。
     /// 下滑道上方的飛機最低只降到 <paramref name="floorFt"/>：許可高度（現在的許可夠不夠），或管制員能給的最低高度（怎樣都辦不到嗎）。
     /// 用和實際飛行同一套能量公式，每步 0.05 海浬；判斷留一點餘裕，寧可晚講也不要講錯。
     /// </summary>
@@ -833,9 +848,10 @@ public sealed class Aircraft
         double along = Ils.AlongTrackNm(rwy, Position);
         double alt = AltitudeFt, ias = IasKt;
         bool onGlideslope = GlideslopeCaptured;
+        double releaseNm = SpeedReleaseNm;
         for (double x = along; x > Ils.StabilizationGateNm; x -= stepNm)
         {
-            bool shortFinal = x <= Ils.SpeedReductionNm;
+            bool shortFinal = x <= releaseNm;
             double tas = ias * (1 + 0.02 * alt / 1000.0);
             double dt = stepNm / tas * 3600.0;
             double budget = EnergyBudget(true, shortFinal);

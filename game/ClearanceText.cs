@@ -24,6 +24,9 @@ public static class ClearanceText
 
     private static readonly Color ChipText = new(0.04f, 0.08f, 0.12f);
 
+    /// <summary>標籤、進度條上的速度：「S160」；說了守到 4 海浬就是「S160/4」。</summary>
+    public static string Speed(SpeedClearance s) => s.UntilNm is { } n ? $"S{s.Kt:0}/{n:0}" : $"S{s.Kt:0}";
+
     public static float Draw(CanvasItem canvas, Font font, int fontSize, Vector2 at, string text, Color color, bool pending = false)
     {
         if (pending)

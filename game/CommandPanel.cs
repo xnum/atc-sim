@@ -26,6 +26,7 @@ public partial class CommandPanel : Node2D
     private const double ClosingSeconds = 0.35;
     private const double ArmWindowDeg = 15;
     private const float ApproachButtonWidth = 132f;
+    private const float UntilButtonHeight = 28f;
 
     private static readonly Color Back = new(0.03f, 0.06f, 0.1f, 0.86f);
     private static readonly Color Frame = new("3a536e");
@@ -68,6 +69,12 @@ public partial class CommandPanel : Node2D
     /// </summary>
     public bool DraftApproach { get; private set; }
 
+    /// <summary>
+    /// 選的速度守到 4 海浬（「reduce speed 160 knots until 4 miles final」），沒選是平常的 5 海浬、不講出來。
+    /// 真實管制員用這句讓五邊上的飛機晚一點減速；要先在速度帶選了速度才能按。
+    /// </summary>
+    public bool DraftUntil4 { get; private set; }
+
     public bool IsOpen => Target is not null && _closingSince is null;
 
     private Vector2 C => GetViewportRect().Size / 2;
@@ -82,6 +89,7 @@ public partial class CommandPanel : Node2D
         DraftAltitude = null;
         DraftSpeed = null;
         DraftApproach = false;
+        DraftUntil4 = false;
         _unwrappedCursor = null;
         _closingSince = null;
     }
@@ -136,6 +144,13 @@ public partial class CommandPanel : Node2D
                 DraftApproach = !DraftApproach;
             }
         }
+        else if (UntilButton.HasPoint(p))
+        {
+            if (DraftSpeed is not null)
+            {
+                DraftUntil4 = !DraftUntil4;
+            }
+        }
         else if (v.Length() <= SendRadius)
         {
             Send();
@@ -183,7 +198,8 @@ public partial class CommandPanel : Node2D
         // 同一格模擬時間送進去的指令在同一句講出去（World 先收齊再開口）。
         if (DraftHeading is not null || DraftAltitude is not null || DraftSpeed is not null)
         {
-            World.Issue(new Transmit(Target!.Callsign, DraftHeading, DraftTurn, DraftAltitude, DraftSpeed));
+            World.Issue(new Transmit(Target!.Callsign, DraftHeading, DraftTurn, DraftAltitude, DraftSpeed,
+                DraftSpeed is not null && DraftUntil4 ? UntilNm : null));
         }
 
         if (approach)
@@ -270,7 +286,8 @@ public partial class CommandPanel : Node2D
         }
 
         DrawApproachButton();
-        DrawTape(a, -1, SpeedValues, a.IasKt, DraftSpeed, a.Pilot.Speed, "KT", v => $"{v:0}", expect?.SpeedKt, a.Type.AcceptsSpeed);
+        DrawTape(a, -1, SpeedValues, a.IasKt, DraftSpeed, Kts(a.Pilot.Speed), "KT", v => $"{v:0}", expect?.SpeedKt, a.Type.AcceptsSpeed);
+        DrawUntilButton();
         DrawTape(a, 1, AltitudeValues, a.AltitudeFt, DraftAltitude, a.Pilot.Altitude, "FT", v => $"{v / 100:000}", expect?.AltitudeFt);
 
         if (_closingSince is { } s)
@@ -356,6 +373,35 @@ public partial class CommandPanel : Node2D
         DrawRect(r, DraftApproach ? Draft : ScaleColor, filled: false, width: DraftApproach ? 2f : 1f);
         DrawCentered(label, r.GetCenter(), 14, DraftApproach ? Draft : ScaleColor);
     }
+
+    private const double UntilNm = 4;
+
+    /// <summary>速度帶下面的「到 4nm」開關：選了是青色實框，還沒選速度時灰掉。</summary>
+    private Rect2 UntilButton => new(C + new Vector2(-TapeOffset - TapeWidth / 2, TapeHalfHeight + 12), new Vector2(TapeWidth, UntilButtonHeight));
+
+    private void DrawUntilButton()
+    {
+        Rect2 r = UntilButton;
+        string label = $"到 {UntilNm:0}nm";
+        if (DraftSpeed is null)
+        {
+            DrawRect(r, Dim with { A = 0.6f }, filled: false, width: 1f);
+            DrawCentered(label, r.GetCenter(), 14, Dim with { A = 0.6f });
+            return;
+        }
+
+        if (r.HasPoint(_mouse))
+        {
+            DrawRect(r, ScaleColor with { A = 0.12f });
+        }
+
+        DrawRect(r, DraftUntil4 ? Draft : ScaleColor, filled: false, width: DraftUntil4 ? 2f : 1f);
+        DrawCentered(label, r.GetCenter(), 14, DraftUntil4 ? Draft : ScaleColor);
+    }
+
+    /// <summary>速度帶只畫節數。</summary>
+    private static Clearance<double>? Kts(Clearance<SpeedClearance>? c) =>
+        c is null ? null : new(c.Commanded.Kt, c.ReadBack.Kt, c.Phase, c.PhaseTick, Kts(c.Previous));
 
     private void DrawHeadingClearance(Clearance<LateralClearance> c)
     {

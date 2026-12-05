@@ -72,6 +72,12 @@ public sealed record Clearance<T>(T Commanded, T ReadBack, ClearancePhase Phase,
 /// </summary>
 public sealed record LandingClearance(string Runway, bool Cleared);
 
+/// <summary>
+/// 指定速度。UntilNm 是要守到五邊離跑道頭幾海浬（「reduce speed 160 knots until 4 miles final」）；
+/// null 是平常的做法：守到 5 海浬（<see cref="Ils.SpeedReductionNm"/>），這句不講出來。
+/// </summary>
+public sealed record SpeedClearance(double Kt, double? UntilNm = null);
+
 /// <summary>塔台給離場飛機的跑道許可。</summary>
 public enum GroundClearance { LineUpAndWait, Takeoff, CancelTakeoff }
 
@@ -149,7 +155,7 @@ public sealed class Pilot
 
     public Clearance<LateralClearance>? Lateral { get; private set; }
     public Clearance<double>? Altitude { get; private set; }
-    public Clearance<double>? Speed { get; private set; }
+    public Clearance<SpeedClearance>? Speed { get; private set; }
 
     /// <summary>許可進場的跑道。</summary>
     public Clearance<string>? Approach { get; private set; }
@@ -199,7 +205,7 @@ public sealed class Pilot
 
                 if (c.SpeedKt is { } spd)
                 {
-                    Speed = Supersede(Speed, spd, tick);
+                    Speed = Supersede(Speed, new SpeedClearance(spd, c.SpeedUntilNm), tick);
                 }
 
                 break;
@@ -316,10 +322,11 @@ public sealed class Pilot
         if (Speed is { Phase: ClearancePhase.Queued } spd)
         {
             Speed = Speak(spd, tick, id);
-            t.Speed = spd.Commanded;
+            t.Speed = spd.Commanded.Kt;
+            t.SpeedUntilNm = spd.Commanded.UntilNm;
             double lowestAltitude = Math.Min(_aircraft.AltitudeFt, t.Altitude ?? _aircraft.AltitudeFt);
-            t.SpeedUnable = !_aircraft.Type.AcceptsSpeed(spd.Commanded)
-                || (spd.Commanded > Aircraft.SpeedLimitBelow10000Kt && lowestAltitude < 10000);
+            t.SpeedUnable = !_aircraft.Type.AcceptsSpeed(t.Speed.Value)
+                || (t.Speed > Aircraft.SpeedLimitBelow10000Kt && lowestAltitude < 10000);
         }
 
         if (Approach is { Phase: ClearancePhase.Queued } app)
@@ -349,7 +356,7 @@ public sealed class Pilot
         t.Qnh = t.Contact ? env.Weather?.Atis(now).Qnh : null;
         string text = Phraseology.Instruction(_aircraft,
             new(t.Lateral, t.Altitude, t.Speed, t.Approach, t.Landing, t.Ground, RadarContact: t.Contact ? env.Facility : null,
-                Wind: wind, Number: number, Qnh: t.Qnh));
+                Wind: wind, Number: number, Qnh: t.Qnh, SpeedUntilNm: t.SpeedUntilNm));
         var message = new RadioMessage(tick, _aircraft.Callsign, Speaker.Controller, text, model.SpeechTicks(text));
         env.Radio(message);
         t.ReadbackTick = message.EndTick + t.ReadbackDelayTicks;
@@ -704,7 +711,7 @@ public sealed class Pilot
         // 排隊中的進場、落地許可作廢：這次進場已經結束，重飛後才聽到「cleared to land」是錯的。
         Lateral = KeepQueued(Lateral, Confirmed<LateralClearance>(new HeadingClearance(rwy.CourseDeg, null), tick, id));
         Altitude = KeepQueued(Altitude, Confirmed(_aircraft.AssignedAltitudeFt!.Value, tick, id));
-        Speed = KeepQueued(Speed, Confirmed(_aircraft.AssignedSpeedKt!.Value, tick, id));
+        Speed = KeepQueued(Speed, Confirmed(new SpeedClearance(_aircraft.AssignedSpeedKt!.Value), tick, id));
         Approach = null;
         Landing = null;
     }
@@ -764,7 +771,7 @@ public sealed class Pilot
         {
             Speed = t.SpeedUnable
                 ? Speed! with { Phase = ClearancePhase.Unable, PhaseTick = tick }
-                : Speed! with { ReadBack = speed!.Value, Phase = ClearancePhase.ReadBack, PhaseTick = tick };
+                : Speed! with { ReadBack = new SpeedClearance(speed!.Value, t.SpeedUntilNm), Phase = ClearancePhase.ReadBack, PhaseTick = tick };
         }
 
         if (ownsApproach) Approach = Approach! with { Phase = ClearancePhase.ReadBack, PhaseTick = tick };
@@ -782,7 +789,7 @@ public sealed class Pilot
             ? $"Unable to stop, continuing takeoff, {_aircraft.SpokenCallsign}"
             : Phraseology.Readback(_aircraft,
                 new(lateral, altitude, speed, ownsApproach ? t.Approach : null, ownsLanding ? t.Landing : null, ownsGround ? t.Ground : null,
-                    Qnh: t.Contact ? t.Qnh : null),
+                    Qnh: t.Contact ? t.Qnh : null, SpeedUntilNm: speed is not null ? t.SpeedUntilNm : null),
                 unableSpeed, unableAltitude));
     }
 
@@ -893,7 +900,7 @@ public sealed class Pilot
 
         if (Speed is { TransmissionId: var sid, Phase: ClearancePhase.ReadBack } s && sid == t.Id)
         {
-            _aircraft.AssignSpeed(s.ReadBack);
+            _aircraft.AssignSpeed(s.ReadBack.Kt, s.ReadBack.UntilNm);
             Speed = s with { Phase = ClearancePhase.Executing, PhaseTick = tick };
         }
     }
@@ -1000,6 +1007,7 @@ public sealed class Pilot
         public LateralClearance? Lateral { get; set; }
         public double? Altitude { get; set; }
         public double? Speed { get; set; }
+        public double? SpeedUntilNm { get; set; }
         public bool SpeedUnable { get; set; }
 
         /// <summary>收到時已在下滑道上：高度回 Unable。</summary>

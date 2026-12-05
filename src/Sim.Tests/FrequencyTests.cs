@@ -204,7 +204,7 @@ public class FrequencyTests
         world.Issue(new Transmit("KTR2", AltitudeFt: 7000, SpeedKt: 230));
         world.Advance(1);
         Assert.Equal(ClearancePhase.Queued, b.Pilot.Speed!.Phase);
-        Assert.Equal(230, b.Pilot.Speed.Commanded);
+        Assert.Equal(230, b.Pilot.Speed.Commanded.Kt);
 
         world.Advance(30);
         var toB = Assert.Single(world.Radio, m => m.Callsign == "KTR2" && m.Speaker == Speaker.Controller);

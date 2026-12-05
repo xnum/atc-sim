@@ -12,14 +12,15 @@ internal static class Phraseology
     /// <summary>
     /// RadarContact 是進近的名字（Kestrel）：這句是對報到的回應，呼號後面加「Kestrel Approach, radar contact」，最後給 Qnh。
     /// Wind 是塔台當下的風，落地、起飛許可和 continue approach 時講；Number 是落地順序，continue approach 時第 2 架以後講。
+    /// SpeedUntilNm 是速度要守到五邊幾海浬（「160 knots until 4 miles final」），平常的 5 海浬不講。
     /// </summary>
     public sealed record Content(
         LateralClearance? Lateral, double? AltitudeFt, double? SpeedKt, string? Approach, LandingClearance? Landing, GroundClearance? Ground = null,
-        string? RadarContact = null, string? Wind = null, int? Number = null, int? Qnh = null);
+        string? RadarContact = null, string? Wind = null, int? Number = null, int? Qnh = null, double? SpeedUntilNm = null);
 
     public static string Instruction(Aircraft aircraft, Content content)
     {
-        var (lateral, altitudeFt, speedKt, approach, landing, ground, radarContact, wind, number, qnh) = content;
+        var (lateral, altitudeFt, speedKt, approach, landing, ground, radarContact, wind, number, qnh, speedUntilNm) = content;
         var parts = new List<string> { aircraft.SpokenCallsign };
         if (radarContact is not null)
         {
@@ -85,6 +86,11 @@ internal static class Phraseology
                 : spd > aircraft.IasKt + 2 ? $"increase speed {spd:0} knots"
                 : $"maintain {spd:0} knots"
             : null;
+        if (speed is not null && speedUntilNm is { } untilNm)
+        {
+            speed += $" until {untilNm:0} miles final";
+        }
+
         if (speed is not null && approach is null)
         {
             parts.Add(speed);
@@ -123,7 +129,8 @@ internal static class Phraseology
 
     public static string Readback(Aircraft aircraft, Content content, double? unableSpeedKt, double? unableAltitudeFt = null)
     {
-        var (lateral, altitudeFt, speedKt, approach, landing, ground, _, _, _, qnh) = content;
+        var (lateral, altitudeFt, speedKt, approach, landing, ground, _, _, _, qnh, speedUntilNm) = content;
+        string until = speedUntilNm is { } u ? $" until {u:0} miles" : "";
         var parts = new List<string>();
         string rwy = aircraft.DepartureRunway?.Id ?? "";
         switch (ground)
@@ -170,7 +177,7 @@ internal static class Phraseology
 
         if (speedKt is { } spd && approach is null)
         {
-            parts.Add($"speed {spd:0}");
+            parts.Add($"speed {spd:0}{until}");
         }
 
         if (approach is not null)
@@ -178,7 +185,7 @@ internal static class Phraseology
             parts.Add($"cleared ILS approach runway {approach}");
             if (speedKt is { } s)
             {
-                parts.Add($"speed {s:0}");
+                parts.Add($"speed {s:0}{until}");
             }
         }
 

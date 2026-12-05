@@ -591,7 +591,7 @@ public partial class RadarScope : Node2D
         }
 
         Field(pilot?.Lateral, LateralText);
-        Field(pilot?.Speed, v => $"S{v:0}");
+        Field(pilot?.Speed, ClearanceText.Speed);
         if (pilot?.Approach is { } app && ClearanceText.DrawApproach(this, _font, FontSize, World.TimeSeconds, line4, app, aircraft!, _labelColor) is var aw and > 0)
         {
             line4.X += aw + 8;
