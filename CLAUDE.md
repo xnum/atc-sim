@@ -6,6 +6,7 @@
 
 - `docs/design.md` 約 3.4 萬字，幾乎每個 commit 都會改它，不要整份讀。先 `grep -n '^##' docs/design.md` 找小節，再用 Read 的 offset/limit 只讀那一段。
 - 找某件事寫在哪，先看下面的分層，再 grep，不要逐檔讀。
+- 改 design.md 時只寫現在的做法、理由、日期和使用者原話；被取代的舊做法不留（git log 有）。
 
 ## 分層
 
