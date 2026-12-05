@@ -181,6 +181,9 @@ public sealed class Pilot
     public bool CheckInUnanswered => CheckIn == CheckInState.Unanswered;
 
     /// <summary>有指令排在頻率上，還沒講出去。</summary>
+    /// <summary>飛行員有話要講（MAYDAY、MINIMUM FUEL 這類主動通報），等頻率一空就講。</summary>
+    internal bool HasAnnouncements => _announcements.Count > 0;
+
     public bool HasQueued => _ackQueued ||
         Lateral?.Phase == ClearancePhase.Queued || Altitude?.Phase == ClearancePhase.Queued || Speed?.Phase == ClearancePhase.Queued
         || Approach?.Phase == ClearancePhase.Queued || Landing?.Phase == ClearancePhase.Queued || Ground?.Phase == ClearancePhase.Queued;

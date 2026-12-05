@@ -26,20 +26,26 @@ public class TipTests
     private static List<TipText> Watch(World world, TipWatcher watcher, double seconds, Action<double>? each = null) =>
         WatchWhen(world, watcher, seconds, each).Select(t => t.Tip).ToList();
 
-    /// <summary>同 <see cref="Watch"/>，加上每則講出來的那一步。</summary>
+    /// <summary>同 <see cref="Watch"/>，加上每則講出來的那一步。和遊戲一樣以每秒 60 幀推進、每幀問一次：一步模擬裡飛行員還沒開口的那一幀也會被問到。</summary>
     private static List<(TipText Tip, long Tick)> WatchWhen(World world, TipWatcher watcher, double seconds, Action<double>? each = null)
     {
         var tips = new List<(TipText, long)>();
         double end = world.TimeSeconds + seconds;
+        long lastTick = -1;
         while (world.TimeSeconds < end)
         {
-            each?.Invoke(world.TimeSeconds);
+            if (world.Tick != lastTick)
+            {
+                lastTick = world.Tick;
+                each?.Invoke(world.TimeSeconds);
+            }
+
             if (watcher.Next(world) is { } tip)
             {
                 tips.Add((tip, world.Tick));
             }
 
-            world.Advance(World.TickSeconds);
+            world.Advance(1.0 / 60);
         }
 
         return tips;
@@ -113,16 +119,22 @@ public class TipTests
             case Tip.Emergency:
             {
                 var world = new World(Airport, Pilot, seed: 1);
-                world.Add(new Aircraft("EMG1", B738, Rwy.Threshold.Move(Rwy.CourseDeg + 90, 20), Rwy.CourseDeg + 90, 8000, 250));
-                world.DeclareEmergency("EMG1", EmergencyReason.SmokeInCabin);
-                return (world, 30, null, "EMG1");
+                // 和遊戲裡的交通一樣先報到：剛報到完的那句不能被當成 MAYDAY。
+                world.Add(new Aircraft("EMG1", B738, Rwy.Threshold.Move(Rwy.CourseDeg + 90, 20), Rwy.CourseDeg + 90, 8000, 250) { ChecksIn = true });
+                return (world, 30, (w, t) =>
+                {
+                    if (t == 1)
+                    {
+                        w.DeclareEmergency("EMG1", EmergencyReason.SmokeInCabin); // 報到（約 2.75 秒）講到一半
+                    }
+                }, "EMG1");
             }
 
             case Tip.MinimumFuel:
             {
                 var world = new World(Airport, Pilot, seed: 1);
-                world.Add(new Aircraft("FUL1", B738, new Vec2(-20, 20), 90, 9000, 250));
-                world.SetFuel("FUL1", minimumFuelAtSec: 10, maydayAtSec: 3600);
+                world.Add(new Aircraft("FUL1", B738, new Vec2(-20, 20), 90, 9000, 250) { ChecksIn = true });
+                world.SetFuel("FUL1", minimumFuelAtSec: 1, maydayAtSec: 3600); // 報到講到一半
                 return (world, 30, null, "FUL1");
             }
 
@@ -166,9 +178,20 @@ public class TipTests
             Assert.DoesNotContain(world.Radio, m => m.Tick <= at && m.EndTick > at);
         }
 
-        if (tip is not (Tip.Queued or Tip.Heavy))
+        // 而且講完的是它說的那件事本身，不是它之前別的話（例如報到）。
+        string? heard = tip switch
         {
-            Assert.Contains(world.Radio, m => m.Callsign == callsign && m.EndTick <= at);
+            Tip.Emergency => "MAYDAY",
+            Tip.MinimumFuel => "MINIMUM FUEL",
+            Tip.WeatherGoAround => "Going around",
+            Tip.SayAgain => "Say again",
+            Tip.Number => "number 2",
+            Tip.ReadbackError => "Maintain",
+            _ => null,
+        };
+        if (heard is not null)
+        {
+            Assert.Contains(world.Radio, m => m.Callsign == callsign && m.Text.Contains(heard) && m.EndTick <= at);
         }
     }
 
