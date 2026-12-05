@@ -84,24 +84,45 @@ public static class AssistSettings
         }
     }
 
-    /// <summary>正式遊戲裡講過的第一次提示（[tips]），下一局不再講。</summary>
-    public static IEnumerable<Tip> SeenTips
+    /// <summary>正式遊戲裡講過的第一次提示（[tips]），下一局不再講。設定頁每一幀都問，所以記在記憶體裡。</summary>
+    public static IReadOnlyCollection<Tip> SeenTips
     {
         get
         {
-            var config = new ConfigFile();
-            config.Load(Path);
-            return Enum.GetValues<Tip>().Where(t => config.GetValue("tips", t.ToString(), false).AsBool()).ToList();
+            if (_seenTips is null)
+            {
+                var config = new ConfigFile();
+                config.Load(Path);
+                _seenTips = Enum.GetValues<Tip>().Where(t => config.GetValue("tips", t.ToString(), false).AsBool()).ToHashSet();
+            }
+
+            return _seenTips;
         }
     }
 
     public static void MarkTipSeen(Tip tip)
     {
+        _seenTips = null;
         var config = new ConfigFile();
         config.Load(Path);
         config.SetValue("tips", tip.ToString(), true);
         config.Save(Path);
     }
+
+    /// <summary>設定頁的「重看提示」：忘了某則在講什麼，清掉之後下一局再碰到時會重新講。</summary>
+    public static void ForgetSeenTips()
+    {
+        _seenTips = null;
+        var config = new ConfigFile();
+        config.Load(Path);
+        if (config.HasSection("tips"))
+        {
+            config.EraseSection("tips");
+            config.Save(Path);
+        }
+    }
+
+    private static HashSet<Tip>? _seenTips;
 
     private static int? _pilotMistakes;
 

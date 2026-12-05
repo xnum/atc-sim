@@ -89,7 +89,7 @@ public partial class SettingsScreen : Node2D
     {
         Vector2 size = GetViewportRect().Size;
         float left = Math.Max(40, size.X / 2 - 460);
-        float y = Math.Max(60, size.Y / 2 - 320);
+        float y = Math.Max(40, size.Y / 2 - 360); // 1280×800 要放得下最下面試聽的狀態列
         _buttons.Clear();
         if (Overlay)
         {
@@ -118,6 +118,23 @@ public partial class SettingsScreen : Node2D
         }
 
         DrawString(_font, new Vector2(x + 12, y + 25), "複誦錯誤（講越長越容易錯）、Say again、沒反應；下一局生效，教學一律不會", fontSize: 14, modulate: Dim);
+        y += 70;
+
+        // 正式遊戲第一次碰到 MAYDAY、複誦錯……時的說明只講一次；忘了講什麼，在這裡清掉重看。都沒看過時只寫一行字，和面板位置還原一樣。
+        Heading(ref y, left, "第一次碰到的說明");
+        int seen = AssistSettings.SeenTips.Count;
+        if (seen > 0)
+        {
+            Button(new Rect2(left, y, 110, 36), "重看提示", false, AssistSettings.ForgetSeenTips);
+            DrawString(_font, new Vector2(left + 126, y + 25), $"已看過 {seen} 則，共 {Enum.GetValues<Tip>().Length} 則", fontSize: 15, modulate: Text);
+            DrawString(_font, new Vector2(left + 276, y + 25), "按了之後，下一局再碰到時會重新暫停說明", fontSize: 14, modulate: Dim);
+        }
+        else
+        {
+            DrawString(_font, new Vector2(left, y + 25), "都還沒看過", fontSize: 15, modulate: Text);
+            DrawString(_font, new Vector2(left + 126, y + 25), "正式遊戲第一次碰到 MAYDAY、複誦錯、重型機等狀況時，會暫停用兩三句說明，每種只講一次", fontSize: 14, modulate: Dim);
+        }
+
         y += 70;
 
         Heading(ref y, left, "介面大小");
