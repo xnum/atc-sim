@@ -21,6 +21,7 @@ public static class HelpText
     public static readonly string[] Legend =
     {
         "標籤：藍框 = 排隊等頻率；淡色框 = 說了還沒回；白色 = 剛複誦；紅色抖動 = Unable；淡出 = Say again；閃紅 = STCA",
+        "標籤第二行：現在高度、↓↑ 下降或爬升、你給的高度。第四行：H230 航向、>SENDA 飛向航點、HLD 等待、GA 重飛、S180 速度（S160/4 守到 4 海浬）、CONT 繼續進場、LAND 許可落地",
         "標籤 ILS 欄：淡色 ILS05 = 等截獲；金色 LOC05 = 對準延長線；綠底 ILS05 = 上了下滑道",
         "紅底 7700 = 緊急，讓它先落地；紅框 FUEL = 油快不夠，別再讓它等",
         "左側進度條：黃字「報到待回」= 等你回應；還沒落地許可時，距離 2 海浬內變黃、1 海浬內變紅",

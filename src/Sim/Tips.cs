@@ -137,7 +137,7 @@ public sealed class TipWatcher(IEnumerable<Tip> seen)
 
     private static TipText Number(string cs, string n) => new(Tip.Number, cs, $"Number {n}",
         $"你剛才跟 {cs} 講的「number {n}」是它的落地順序：前面還有飛機要先落地，順序照左側到場進度條。" +
-        "continue approach 不是落地許可，跑道淨空後還要再許可落地。");
+        "標籤上寫 CONT（繼續進場）：continue approach 不是落地許可，跑道淨空後還要再許可落地，那時會變成 LAND。");
 
     private static TipText Emergency(string cs) => new(Tip.Emergency, cs, "MAYDAY",
         $"{cs} 宣告緊急，標籤和進度條出現紅底 7700。讓它優先落地：宣告後每有一架別的到場機比它先落地就 −20；宣告時已經對準 localizer 的不算。");

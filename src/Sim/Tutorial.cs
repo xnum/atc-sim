@@ -308,17 +308,20 @@ public static class Tutorials
                     "左鍵點 CAL101 打開面板，右邊高度點 030，左邊速度點 180，再點中間的飛機送出。" +
                     "給它的第一句前面會自動加上「radar contact」（雷達上看到你了），這就是回應報到。下降講成「descend to 3000 feet」。",
                     new Expect(cs, AltitudeFt: 3000, SpeedKt: 180)),
-                new WaitStep("看標籤：剛說的 030 是空心的，表示你說了、飛行員還沒複誦；變成實心就是複誦了，飛機會開始下降。",
+                new WaitStep("看標籤：剛說的 030 和最下面一行的 S180 外面有框、字是淡的，表示你說了、飛行員還沒複誦；框不見、字變實心就是複誦了，飛機會開始下降。",
                     cs, w => Find(w, cs)?.Pilot.Altitude?.Phase is ClearancePhase.ReadBack or ClearancePhase.Executing),
+                new InfoStep("標籤第二行現在是「060 030」：前面是現在的高度，後面是你給的高度；下降時中間會有 ↓，爬升是 ↑。" +
+                    "第四行放你給的其他指令：S180 = 速度 180 節。", cs),
                 new InfoStep("你那句最後帶了「QNH 1020」：機場現在的氣壓，單位百帕。飛行員把高度表調到這個值，報的高度才準，" +
                     "所以它也複誦了一次。右上角的 QNH 就是它。", cs),
                 new ActionStep("許可 ILS 進場：右鍵點 CAL101，選「許可 ILS 進場」。它會自己對準延長線，等碰到下滑道就沿著下降。",
                     new Expect(cs, Approach: true)),
-                new WaitStep("等它碰到下滑道、開始下降。可以按上方的 4× 加速。", cs, w => Find(w, cs)?.GlideslopeCaptured == true),
+                new WaitStep("等它碰到下滑道、開始下降。可以按上方的 4× 加速。看第四行多出來的進場許可：淡色 ILS05 是還沒對準；" +
+                    "金色 LOC05 是對準延長線了；綠底 ILS05 是上了下滑道，這時第二行你給的 030 會不見，它改沿下滑道下降。", cs, w => Find(w, cs)?.GlideslopeCaptured == true),
                 new ActionStep("它開始沿下滑道下降了。許可落地：右鍵點 CAL101，選「許可落地」。沒給的話，飛行員到跑道前會自己重飛。",
                     new Expect(cs, Landing: true)),
                 new WaitStep("等它落地。許可落地那句最後的 wind 是跑道上的風：「wind 040 degrees 8 knots」= 從 040 度方向吹來、8 節；幾乎沒風時說 wind calm。" +
-                    "飛行員落地前要知道風，起飛許可也會帶。右上角也有。", cs, w => Landed(w, cs)),
+                    "飛行員落地前要知道風，起飛許可也會帶。右上角也有。標籤第四行的 LAND 是已許可落地；離跑道 5 海浬時 S180 會不見，飛行員自己減到進場速度。", cs, w => Landed(w, cs)),
             },
             airport => new[] { Fix(airport, "SENDA").Move(Fix(airport, "SENDA").BearingTo(Fix(airport, "LUMEN")), 6), Fix(airport, "SENDA"), airport.Runways[0].Threshold });
     }
@@ -344,13 +347,13 @@ public static class Tutorials
                 new WaitStep("等它飛到 MIRRA。", cs, w => Find(w, cs) is { } a && Vec2.Distance(a.Position, Fix(w.Airport!, "MIRRA")) < 1.5),
                 new ActionStep("先往外飛：航向 230、高度 030、速度 180，一次送出。航向在羅盤左下方點 230。",
                     new Expect(cs, HeadingDeg: 230, AltitudeFt: 3000, SpeedKt: 180)),
-                new WaitStep("它現在背著跑道飛。等它飛到延長線 13 海浬刻度的旁邊，太早轉會來不及下降。", cs,
+                new WaitStep("標籤第四行的 H230 是你給的航向。它現在背著跑道飛。等它飛到延長線 13 海浬刻度的旁邊，太早轉會來不及下降。", cs,
                     w => Find(w, cs) is { } a && Ils.AlongTrackNm(w.ActiveRunway!, a.Position) >= 13),
                 new ActionStep("轉向延長線：航向 140。", new Expect(cs, HeadingDeg: 140)),
                 new WaitStep("等它離虛線大約 3 海浬。", cs, w => Find(w, cs) is { } a && Math.Abs(Ils.CrossTrackNm(w.ActiveRunway!, a.Position)) <= 3),
                 new ActionStep("斜切進去：航向 080、速度 160，送出後再右鍵「許可 ILS 進場」。和延長線差 30°，飛機不會衝過頭。",
                     new Expect(cs, HeadingDeg: 80, SpeedKt: 160, Approach: true)),
-                new WaitStep("等它對準延長線、碰到下滑道開始下降。對準之後就不要再給航向，那會取消進場。可以按 4× 加速。",
+                new WaitStep("等它對準延長線、碰到下滑道開始下降。對準之後標籤上的 H080 會不見，也不要再給航向，那會取消進場。可以按 4× 加速。",
                     cs, w => Find(w, cs)?.GlideslopeCaptured == true),
                 new ActionStep("許可落地：右鍵點 ANA202，選「許可落地」。", new Expect(cs, Landing: true)),
                 new WaitStep("等它落地。", cs, w => Landed(w, cs)),
@@ -432,7 +435,7 @@ public static class Tutorials
                 new WaitStep("UIA502 會一直繞圈，等 EVA501 落地。", lead, w => Landed(w, lead)),
                 new InfoStep("跑道空出來了。要讓 UIA502 離開等待，給它新的路就好：航向、直飛、恢復照程序飛都會結束等待。", follower),
                 new ActionStep("右鍵點 UIA502，選「恢復照程序飛」。它會飛回 SENDA，從那裡直進。", new Expect(follower, Resume: true)),
-                new ActionStep("UIA502 下降到 030、速度 180。", new Expect(follower, AltitudeFt: 3000, SpeedKt: 180)),
+                new ActionStep("標籤第四行的 >SENDA 是它正飛向 SENDA，直飛航點也這樣標。現在叫 UIA502 下降到 030、速度 180。", new Expect(follower, AltitudeFt: 3000, SpeedKt: 180)),
                 new ActionStep("許可 UIA502 ILS 進場。", new Expect(follower, Approach: true)),
                 new WaitStep("等它碰到下滑道、開始下降。", follower, w => Find(w, follower)?.GlideslopeCaptured == true),
                 new ActionStep("許可 UIA502 落地。", new Expect(follower, Landing: true)),

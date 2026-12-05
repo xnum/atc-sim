@@ -10,13 +10,14 @@ public class TutorialTests
     /// 照教學做的玩家：說明就按下一步，要下指令就照答案說（在模擬暫停時說，和遊戲裡一樣），其餘時間讓模擬跑。
     /// skip 為真的指令步驟不做，玩家自己按繼續讓時間走。
     /// </summary>
-    private static TutorialRun Play(TutorialLesson lesson, Func<TutorialRun, bool>? skip = null, double maxSeconds = 1800)
+    private static TutorialRun Play(TutorialLesson lesson, Func<TutorialRun, bool>? skip = null, double maxSeconds = 1800, Action<TutorialRun>? each = null)
     {
         var run = new TutorialRun(lesson, Catalog);
         int acted = -1;
         for (double t = 0; t < maxSeconds && run.State == TutorialState.Running;)
         {
             run.Update();
+            each?.Invoke(run);
             if (run.Current is InfoStep)
             {
                 run.Next();
@@ -96,6 +97,54 @@ public class TutorialTests
         Assert.NotSame(expect, run.Expecting);
         Assert.Null(run.Hint);
         Assert.Equal(tick, run.World.Tick);
+    }
+
+    /// <summary>
+    /// 標籤上會出現的指令記號，和畫面（game/RadarScope.LateralText、game/ClearanceText）寫法一致：
+    /// 什麼狀態下會出現、教學文字裡要怎麼提到它。
+    /// </summary>
+    private static readonly (string Name, Func<Aircraft, bool> Shown, string Mentioned)[] LabelMarks =
+    {
+        ("speed", a => a.Pilot.Speed is not null, @"\bS\d{3}\b"),
+        ("heading", a => a.Pilot.Lateral?.Commanded is HeadingClearance, @"\bH\d{3}\b"),
+        ("direct", a => a.Pilot.Lateral?.Commanded is DirectClearance or OwnNavigationClearance, @">[A-Z]{5}\b"),
+        ("hold", a => a.Pilot.Lateral?.Commanded is HoldClearance, @"\bHLD [A-Z]{5}\b"),
+        ("approach", a => a.Pilot.Approach is not null, @"\bILS\d{2}\b"),
+        ("localizer", a => a.Pilot.Approach is not null && a.LocalizerCaptured, @"\bLOC\d{2}\b"),
+        ("landing", a => a.Pilot.Landing?.Commanded.Cleared == true, @"\bLAND\b"),
+        ("descending", a => a.VerticalSpeedFpm < -300, "↓"),
+    };
+
+    [Fact]
+    public void Every_label_mark_the_lessons_put_up_is_explained_by_the_next_step_at_the_latest()
+    {
+        // 標籤上冒出來的字（S180、LOC05、LAND……）沒人講，玩家只能猜（2026-12-05 使用者：第一課玩到一半寫 S180，不知道是什麼）。
+        // 照順序上課：前面的課講過的不用再講；這一課第一次出現的，最晚在出現的下一步要講到。
+        var taught = new List<string>();
+        foreach (var lesson in Tutorials.All)
+        {
+            var firstShown = new Dictionary<string, int>();
+            Play(lesson, each: run =>
+            {
+                foreach (var a in run.World.Aircraft)
+                {
+                    foreach (var mark in LabelMarks.Where(m => !firstShown.ContainsKey(m.Name) && m.Shown(a)))
+                    {
+                        firstShown[mark.Name] = run.StepIndex;
+                    }
+                }
+            });
+
+            foreach (var (name, step) in firstShown)
+            {
+                string pattern = LabelMarks.First(m => m.Name == name).Mentioned;
+                string known = string.Join("\n", taught.Concat(lesson.Steps.Take(step + 2).Select(s => s.Text)));
+                Assert.True(System.Text.RegularExpressions.Regex.IsMatch(known, pattern),
+                    $"{lesson.Title}: the {name} mark first shows at step {step + 1} but is not explained by step {step + 2}");
+            }
+
+            taught.AddRange(lesson.Steps.Select(s => s.Text));
+        }
     }
 
     [Fact]
