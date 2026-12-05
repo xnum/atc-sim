@@ -101,7 +101,8 @@ internal sealed record PilotEnvironment(
     Action<SimEvent> Event,
     Func<long, bool> FrequencyQuiet,
     Func<long, bool> FrequencyFree,
-    Func<long, bool> RoutineCallAllowed);
+    Func<long, bool> RoutineCallAllowed,
+    string Facility = "");
 
 /// <summary>
 /// 一架飛機的飛行員：收到通話，延遲後複誦，再延遲後操作自動駕駛。
@@ -119,11 +120,19 @@ public sealed class Pilot
     private Vec2? _queuedFixPos;
     private long? _holdingSinceTick;
     private long? _waitingSinceTick;
+    private CheckInState? _checkIn;
+    private long _checkInTick;
+    private bool _ackQueued;
+
+    /// <summary>到場機和進近的聯絡：還沒報到 → 報到了等回應 → 聯絡上了。</summary>
+    private enum CheckInState { Due, Unanswered, InContact }
 
     /// <summary>飛行員主動發話的狀況。每種狀況講過一次就不再講，直到狀況重來（重飛、新的進場許可、離開等待航線）。</summary>
     private enum PilotRequest { ReadyForDeparture, StillWaiting, FurtherInstructions, Lower, ThroughLocalizer, Established, LandingClearance, HoldTooLong, UnableApproach }
 
     // 主動發話的門檻（暫定）。
+    /// <summary>報到後這麼久沒人回，再叫一次（真實的飛行員大約等半分鐘到一分鐘）。</summary>
+    public const double CheckInRecallSec = 60;
     private const double StillWaitingSec = 240;
     private const double HoldTooLongSec = 480;
     private const double FurtherInstructionsNm = 3;
@@ -152,8 +161,13 @@ public sealed class Pilot
     /// <summary>飛行員最近一次開口的時間（步數），畫面用來做飛機脈衝。</summary>
     public long? LastTransmissionTick { get; private set; }
 
+    private CheckInState CheckIn => _checkIn ??= _aircraft.ChecksIn ? CheckInState.Due : CheckInState.InContact;
+
+    /// <summary>報到了，管制員還沒回（radar contact 或任何指令）。進度條上標出來。</summary>
+    public bool CheckInUnanswered => CheckIn == CheckInState.Unanswered;
+
     /// <summary>有指令排在頻率上，還沒講出去。</summary>
-    public bool HasQueued =>
+    public bool HasQueued => _ackQueued ||
         Lateral?.Phase == ClearancePhase.Queued || Altitude?.Phase == ClearancePhase.Queued || Speed?.Phase == ClearancePhase.Queued
         || Approach?.Phase == ClearancePhase.Queued || Landing?.Phase == ClearancePhase.Queued || Ground?.Phase == ClearancePhase.Queued;
 
@@ -221,6 +235,9 @@ public sealed class Pilot
             case CancelTakeoff:
                 Ground = Supersede(Ground, GroundClearance.CancelTakeoff, tick);
                 break;
+            case AcknowledgeCheckIn:
+                _ackQueued = true;
+                break;
         }
     }
 
@@ -233,6 +250,7 @@ public sealed class Pilot
         Approach = Unqueue(Approach);
         Landing = Unqueue(Landing);
         Ground = Unqueue(Ground);
+        _ackQueued = false;
     }
 
     private static Clearance<T>? Unqueue<T>(Clearance<T>? c)
@@ -320,7 +338,11 @@ public sealed class Pilot
             t.Ground = gnd.Commanded;
         }
 
-        string text = Phraseology.Instruction(_aircraft, new(t.Lateral, t.Altitude, t.Speed, t.Approach, t.Landing, t.Ground));
+        // 對還沒聯絡上的到場機講的第一句，前面加「Kestrel Approach, radar contact」，這句就是對報到的回應。
+        t.Contact = CheckIn != CheckInState.InContact;
+        _ackQueued = false;
+        string text = Phraseology.Instruction(_aircraft,
+            new(t.Lateral, t.Altitude, t.Speed, t.Approach, t.Landing, t.Ground, RadarContact: t.Contact ? env.Facility : null));
         var message = new RadioMessage(tick, _aircraft.Callsign, Speaker.Controller, text, model.SpeechTicks(text));
         env.Radio(message);
         t.ReadbackTick = message.EndTick + t.ReadbackDelayTicks;
@@ -465,6 +487,23 @@ public sealed class Pilot
         if (a.Phase != FlightPhase.Airborne)
         {
             return;
+        }
+
+        // 從區管交過來，先報到；報了沒人回，過一陣子再叫。不急，等頻率安靜。還沒報到前不提別的要求。
+        if (CheckIn == CheckInState.Due || (CheckIn == CheckInState.Unanswered && (tick - _checkInTick) * World.TickSeconds >= CheckInRecallSec))
+        {
+            if (env.RoutineCallAllowed(tick))
+            {
+                Say(env, tick, Phraseology.CheckIn(a, env.Facility));
+                _checkIn = CheckInState.Unanswered;
+                _checkInTick = tick;
+                return;
+            }
+
+            if (CheckIn == CheckInState.Due)
+            {
+                return;
+            }
         }
 
         if (a.IsHolding)
@@ -679,7 +718,7 @@ public sealed class Pilot
         bool ownsApproach = Approach?.TransmissionId == t.Id;
         bool ownsLanding = Landing?.TransmissionId == t.Id;
         bool ownsGround = Ground?.TransmissionId == t.Id;
-        if (!ownsLateral && !ownsAltitude && !ownsSpeed && !ownsApproach && !ownsLanding && !ownsGround)
+        if (!ownsLateral && !ownsAltitude && !ownsSpeed && !ownsApproach && !ownsLanding && !ownsGround && !t.Contact)
         {
             return; // 整句都被後來的通話取代，飛行員只回最新的那句。
         }
@@ -694,6 +733,11 @@ public sealed class Pilot
             if (ownsGround) Ground = Ground! with { Phase = ClearancePhase.SayAgain, PhaseTick = tick };
             Say(env, tick, Phraseology.SayAgain(_aircraft));
             return;
+        }
+
+        if (t.Contact)
+        {
+            _checkIn = CheckInState.InContact; // 聽到了才算：沒聽到、要你再說一次的，等一下還會再叫
         }
 
         LateralClearance? lateral = ownsLateral ? t.LateralReadBack ?? t.Lateral : null;
@@ -935,6 +979,9 @@ public sealed class Pilot
         /// <summary>真的開口複誦之後再過反應時間（邊複誦邊動手）。</summary>
         public long ExecuteTick { get; set; }
         public bool ReadBackDone { get; set; }
+
+        /// <summary>這句是對報到的回應（前面有 radar contact）。</summary>
+        public bool Contact { get; set; }
         public bool SayAgain { get; set; }
 
         /// <summary>飛行員沒聽到：不複誦、不執行，等一下頻率就不再留給它。</summary>

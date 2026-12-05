@@ -322,6 +322,12 @@ public partial class ArrivalBay : Node2D
             ? close < 1 ? LateAlert : close < 2 ? LateWarning : status
             : status;
         float fx = x + DrawStringWidth(new Vector2(x, line2), where, _sans, whereColor) + 12;
+        if (pilot.CheckInUnanswered)
+        {
+            // 報到了還沒回：飛行員過一陣子會再叫，又占一次頻率。點進度條、點中心飛機就是回 radar contact。
+            fx += DrawStringWidth(new Vector2(fx, line2), "報到待回", _sans, LateWarning) + 12;
+        }
+
         void Field<T>(Clearance<T>? c, Func<T, string> format)
             where T : notnull
         {

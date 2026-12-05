@@ -9,13 +9,20 @@ namespace AtcSim.Sim;
 internal static class Phraseology
 {
     /// <summary>一句通話的內容，沒說的欄位為 null。</summary>
+    /// <summary>RadarContact 是進近的名字（Kestrel）：這句是對報到的回應，呼號後面加「Kestrel Approach, radar contact」。</summary>
     public sealed record Content(
-        LateralClearance? Lateral, double? AltitudeFt, double? SpeedKt, string? Approach, LandingClearance? Landing, GroundClearance? Ground = null);
+        LateralClearance? Lateral, double? AltitudeFt, double? SpeedKt, string? Approach, LandingClearance? Landing, GroundClearance? Ground = null,
+        string? RadarContact = null);
 
     public static string Instruction(Aircraft aircraft, Content content)
     {
-        var (lateral, altitudeFt, speedKt, approach, landing, ground) = content;
+        var (lateral, altitudeFt, speedKt, approach, landing, ground, radarContact) = content;
         var parts = new List<string> { aircraft.SpokenCallsign };
+        if (radarContact is not null)
+        {
+            parts.Add($"{radarContact} Approach, radar contact");
+        }
+
         string rwy = aircraft.DepartureRunway?.Id ?? "";
         switch (ground)
         {
@@ -93,7 +100,7 @@ internal static class Phraseology
 
     public static string Readback(Aircraft aircraft, Content content, double? unableSpeedKt, double? unableAltitudeFt = null)
     {
-        var (lateral, altitudeFt, speedKt, approach, landing, ground) = content;
+        var (lateral, altitudeFt, speedKt, approach, landing, ground, _) = content;
         var parts = new List<string>();
         string rwy = aircraft.DepartureRunway?.Id ?? "";
         switch (ground)
@@ -171,6 +178,39 @@ internal static class Phraseology
         string text = string.Join(", ", parts);
         return char.ToUpperInvariant(text[0]) + text[1..];
     }
+
+    /// <summary>
+    /// 到場機進頻率報到：叫誰、我是誰、高度、程序。正在下降時報「passing 10900, descending 6000」
+    /// （布拉格語料的「passing 2500 climbing 5000」那種說法），平飛報「maintaining 11000」。
+    /// </summary>
+    public static string CheckIn(Aircraft aircraft, string facility)
+    {
+        double now = Math.Round(aircraft.AltitudeFt / 100) * 100;
+        double cleared = aircraft.ClearedAltitudeFt;
+        string altitude = aircraft.VerticalSpeedFpm < -300 && aircraft.AltitudeFt > cleared + 100
+            ? $"passing {Ft(now)}, descending {Ft(cleared)}"
+            : $"maintaining {Ft(now)}";
+        string arrival = aircraft.Procedure is { } star ? $", {Star(star)} arrival" : "";
+        return $"{facility} Approach, {aircraft.SpokenCallsign}, {altitude}{arrival}";
+    }
+
+    /// <summary>程序名照念法拆開：SENDA1A → SENDA 1 Alpha。</summary>
+    private static string Star(string name)
+    {
+        int digit = name.IndexOfAny("0123456789".ToCharArray());
+        if (digit <= 0 || digit != name.Length - 2 || !char.IsAsciiLetterUpper(name[^1]))
+        {
+            return name;
+        }
+
+        return $"{name[..digit]} {name[digit]} {Phonetic[name[^1] - 'A']}";
+    }
+
+    private static readonly string[] Phonetic =
+    {
+        "Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel", "India", "Juliett", "Kilo", "Lima", "Mike",
+        "November", "Oscar", "Papa", "Quebec", "Romeo", "Sierra", "Tango", "Uniform", "Victor", "Whiskey", "X-ray", "Yankee", "Zulu",
+    };
 
     public static string SayAgain(Aircraft aircraft) => $"Say again, {aircraft.SpokenCallsign}";
 

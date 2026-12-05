@@ -69,7 +69,7 @@ public sealed class World
         _rng = new Random(seed);
         _spawns = new Queue<ScheduledSpawn>(spawns.OrderBy(s => s.Tick));
         _pilotEnv = new PilotEnvironment(pilot, _rng, FixPosition, FindRunway, IsRunwayOccupied, IsThresholdOccupied, OnRadio, _events.Add,
-            tick => tick >= _frequencyBusyUntil, FrequencyFree, RoutineCallAllowed);
+            tick => tick >= _frequencyBusyUntil, FrequencyFree, RoutineCallAllowed, airport?.Name ?? "");
     }
 
     public AirportData? Airport { get; }
@@ -256,6 +256,7 @@ public sealed class World
         return new Aircraft(callsign, type, entry.Pos, entry.Pos.BearingTo(route[1].Pos), entry.AltFt!.Value, speedKt, route, spokenCallsign)
         {
             Procedure = star,
+            ChecksIn = true,
         };
     }
 
@@ -458,7 +459,7 @@ public sealed class World
 
         switch (command)
         {
-            case Transmit or ProceedDirect or HoldAt or ResumeOwnNavigation or ClearedApproach or ClearedToLand or ContinueApproach or GoAround
+            case Transmit or ProceedDirect or HoldAt or ResumeOwnNavigation or ClearedApproach or ClearedToLand or ContinueApproach or GoAround or AcknowledgeCheckIn
                 or LineUpAndWait or ClearedForTakeoff or CancelTakeoff:
                 aircraft.Pilot.Queue(command, Tick, _pilotEnv);
                 if (!_waitingToTransmit.Contains(aircraft.Callsign))

@@ -34,6 +34,9 @@ public sealed record ClearedToLand(string Callsign, string Runway) : Command(Cal
 /// <summary>繼續進場：跑道還沒淨空，落地許可晚點給。飛行員不會再主動要落地許可，但到決斷點還沒拿到一樣重飛。</summary>
 public sealed record ContinueApproach(string Callsign, string Runway) : Command(Callsign);
 
+/// <summary>只回應到場機的報到：「Dynasty 101, Kestrel Approach, radar contact」，沒有其他指令。</summary>
+public sealed record AcknowledgeCheckIn(string Callsign) : Command(Callsign);
+
 /// <summary>重飛：沿跑道航向爬升到重飛高度。</summary>
 public sealed record GoAround(string Callsign) : Command(Callsign);
 

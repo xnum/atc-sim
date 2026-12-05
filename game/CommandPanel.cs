@@ -168,6 +168,14 @@ public partial class CommandPanel : Node2D
         bool approach = DraftApproach && ApproachAvailable;
         if (DraftHeading is null && DraftAltitude is null && DraftSpeed is null && !approach)
         {
+            if (Target!.Pilot.CheckInUnanswered)
+            {
+                // 報到了還沒回：什麼都沒選就送出 = 只回「radar contact」。
+                World.Issue(new AcknowledgeCheckIn(Target.Callsign));
+                _closingSince = Now;
+                return;
+            }
+
             Target = null; // 沒有要改的，等於放開通話鍵
             return;
         }
@@ -319,7 +327,9 @@ public partial class CommandPanel : Node2D
         DrawAircraftSymbol(a.HeadingDeg);
         DrawArc(C, SendRadius, 0, Mathf.Tau, 48, Current with { A = 0.5f }, 1f, true);
         bool hasDraft = DraftHeading is not null || DraftAltitude is not null || DraftSpeed is not null || (DraftApproach && ApproachAvailable);
-        DrawCentered(hasDraft ? "點中心飛機送出" : "", C + new Vector2(0, CompassRadius + 44), 13, Draft);
+        string hint = hasDraft ? "點中心飛機送出"
+            : a.Pilot.CheckInUnanswered ? "它報到了：點中心飛機回 radar contact，或直接給指令" : "";
+        DrawCentered(hint, C + new Vector2(0, CompassRadius + 44), 13, Draft);
     }
 
     /// <summary>標題列中間的「許可 ILS」開關：選了是青色實框（跟其他準備中的值一樣），說不出口時灰掉。</summary>

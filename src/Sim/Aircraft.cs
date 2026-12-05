@@ -223,6 +223,12 @@ public sealed class Aircraft
     /// <summary>下一次進場會因為這個原因自己重飛（不是管制員造成的）；觸發後清掉，之後的進場不會再有。</summary>
     internal RandomGoAroundReason? PlannedGoAround { get; set; }
 
+    /// <summary>
+    /// 從區管交過來的到場機：進頻率先報到，等管制員回應（radar contact）。
+    /// 測試、教學直接放進世界的飛機本來就在頻道上，不報到。
+    /// </summary>
+    public bool ChecksIn { get; init; }
+
     /// <summary>已經喊過 MINIMUM FUEL：再等下去就會宣告緊急。不是緊急，不必優先。</summary>
     public bool MinimumFuel { get; internal set; }
 
