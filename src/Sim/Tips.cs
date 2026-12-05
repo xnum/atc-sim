@@ -1,0 +1,144 @@
+using System.Text.RegularExpressions;
+using AtcSim.Sim.Data;
+
+namespace AtcSim.Sim;
+
+/// <summary>
+/// 正式遊戲裡第一次碰到才講的事。教學教的是每架都會遇到的流程；這些是偶爾才發生、或要先遇到才有感覺的，
+/// 寫在說明視窗裡沒人會讀，所以等它真的發生時暫停一下，用兩三句講清楚，之後就不再講。
+/// </summary>
+public enum Tip
+{
+    Heavy,
+    Queued,
+    ReadbackError,
+    SayAgain,
+    Number,
+    Emergency,
+    MinimumFuel,
+    WeatherGoAround,
+}
+
+public sealed record TipText(Tip Tip, string Callsign, string Title, string Text);
+
+/// <summary>
+/// 看模擬裡發生了什麼，挑出還沒講過的那一則。只讀世界、不抽亂數、不改狀態：開著提示的一局和關著的交通完全一樣。
+/// 事件與無線電用游標往下看，提示框開著時不呼叫 <see cref="Next"/>，之後也不會漏掉。
+/// </summary>
+public sealed class TipWatcher(IEnumerable<Tip> seen)
+{
+    private static readonly Regex NumberPhrase = new(@", number (\d+),", RegexOptions.Compiled);
+
+    private readonly HashSet<Tip> _seen = new(seen);
+    private int _events;
+    private int _radio;
+
+    public IReadOnlyCollection<Tip> Seen => _seen;
+
+    /// <summary>下一則該講的提示；回傳的就算講過了。</summary>
+    public TipText? Next(World world)
+    {
+        var tip = FromEvents(world) ?? FromRadio(world) ?? FromState(world);
+        if (tip is not null)
+        {
+            _seen.Add(tip.Tip);
+        }
+
+        return tip;
+    }
+
+    private bool Due(Tip tip) => !_seen.Contains(tip);
+
+    private TipText? FromEvents(World world)
+    {
+        while (_events < world.Events.Count)
+        {
+            var e = world.Events[_events++];
+            TipText? tip = e.Kind switch
+            {
+                SimEventKind.Emergency when Due(Tip.Emergency) => Emergency(e.Callsign),
+                SimEventKind.MinimumFuel when Due(Tip.MinimumFuel) => MinimumFuel(e.Callsign),
+                SimEventKind.GoAround when RandomGoAround.IsRandom(e.Detail) && Due(Tip.WeatherGoAround) => WeatherGoAround(e.Callsign, e.Detail!),
+                _ => null,
+            };
+            if (tip is not null)
+            {
+                return tip;
+            }
+        }
+
+        return null;
+    }
+
+    private TipText? FromRadio(World world)
+    {
+        while (_radio < world.Radio.Count)
+        {
+            var m = world.Radio[_radio++];
+            if (m.Speaker == Speaker.Controller && Due(Tip.Number) && NumberPhrase.Match(m.Text) is { Success: true } number)
+            {
+                return Number(m.Callsign, number.Groups[1].Value);
+            }
+
+            if (m.Speaker == Speaker.Pilot && Due(Tip.SayAgain) && m.Text.StartsWith("Say again,", StringComparison.Ordinal))
+            {
+                return SayAgain(m.Callsign);
+            }
+        }
+
+        return null;
+    }
+
+    private TipText? FromState(World world)
+    {
+        foreach (var a in world.Aircraft)
+        {
+            if (Due(Tip.Queued) && a.Pilot.HasQueued)
+            {
+                return Queued(a.Callsign);
+            }
+
+            if (Due(Tip.ReadbackError) && (Wrong(a.Pilot.Lateral) || Wrong(a.Pilot.Altitude) || Wrong(a.Pilot.Speed)))
+            {
+                return ReadbackError(a.Callsign);
+            }
+
+            if (Due(Tip.Heavy) && a.Type.Wake == WakeCategory.Heavy)
+            {
+                return Heavy(a.Callsign);
+            }
+        }
+
+        return null;
+    }
+
+    private static bool Wrong<T>(Clearance<T>? c) where T : notnull =>
+        c is { Phase: ClearancePhase.ReadBack or ClearancePhase.Executing } && !EqualityComparer<T>.Default.Equals(c.Commanded, c.ReadBack);
+
+    private static TipText Heavy(string cs) => new(Tip.Heavy, cs, "重型機",
+        $"{cs} 是重型機，標籤上寫 H。它的翼尖會拖出很強的旋渦（尾流），後面的飛機要離遠一點：" +
+        "五邊上 Medium 跟在 Heavy 後面要 5 海浬（前機後方的橘色橫線就是後機最近能到的地方），Heavy 起飛後 Medium 要等 2 分鐘才能起飛。");
+
+    private static TipText Queued(string cs) => new(Tip.Queued, cs, "指令在排隊",
+        $"頻率一次只能一個人講。現在有人在講，你給 {cs} 的指令先排隊，標籤上是藍框，等頻率空了才講出去。同一架排隊的指令會合成一句。");
+
+    private static TipText ReadbackError(string cs) => new(Tip.ReadbackError, cs, "複誦錯了",
+        $"{cs} 念回來的和你說的不一樣。標籤和面板上實心的值是它念回來的，它會照錯的飛。再點它、給一次正確的值，新的會取代錯的。");
+
+    private static TipText SayAgain(string cs) => new(Tip.SayAgain, cs, "Say again",
+        $"{cs} 說「say again」：它沒聽清楚，剛才那句不算數，標籤上的值會淡掉。點它再講一次。");
+
+    private static TipText Number(string cs, string n) => new(Tip.Number, cs, $"Number {n}",
+        $"你剛才跟 {cs} 講的「number {n}」是它的落地順序：前面還有飛機要先落地，順序照左側到場進度條。" +
+        "continue approach 不是落地許可，跑道淨空後還要再許可落地。");
+
+    private static TipText Emergency(string cs) => new(Tip.Emergency, cs, "MAYDAY",
+        $"{cs} 宣告緊急，標籤和進度條出現紅底 7700。讓它優先落地：宣告後每有一架別的到場機比它先落地就 −20；宣告時已經對準 localizer 的不算。");
+
+    private static TipText MinimumFuel(string cs) => new(Tip.MinimumFuel, cs, "MINIMUM FUEL",
+        $"{cs} 等太久，油快不夠了，標籤上出現紅框 FUEL。現在只是告訴你、不扣分；再讓它等下去，它會喊 MAYDAY FUEL，變成緊急機並 −30。");
+
+    private static TipText WeatherGoAround(string cs, string detail) => new(Tip.WeatherGoAround, cs, "天氣重飛",
+        $"{cs} {(detail == "windshear" ? "在短五邊遇到風切" : "到決斷高度還看不到跑道")}，重飛了。這是天氣，不是你的錯，不扣分。" +
+        "它會爬升重來，再把它引導回五邊排進去。");
+}

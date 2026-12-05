@@ -1,0 +1,205 @@
+using AtcSim.Sim.Data;
+
+namespace AtcSim.Sim.Tests;
+
+/// <summary>
+/// 第一次碰到才講的提示（說明視窗不再列規則，見 docs/design.md「第一次碰到的提示」）：
+/// 每一則在它說的那件事真的發生時講一次，講的是出事的那架；講過的（存在設定檔裡）不再講；平常的一局不會冒出來打斷。
+/// </summary>
+public class TipTests
+{
+    private static readonly DataCatalog Catalog = DataCatalog.LoadEmbedded();
+    private static readonly AirportData Airport = Catalog.Airports["ZKES"];
+    private static readonly Runway Rwy = Airport.Runways[0];
+    private static readonly AircraftType B738 = Catalog.AircraftTypes["B738"];
+    private static readonly PilotModel Pilot = Catalog.Pilot.WithMistakes(0);
+
+    private static Aircraft Arrival(World world, string callsign, double alongNm, string type = "B738")
+    {
+        var a = new Aircraft(callsign, Catalog.AircraftTypes[type], Rwy.Threshold.Move(Rwy.CourseDeg + 180, alongNm), Rwy.CourseDeg,
+            Math.Min(3000, Ils.GlidepathFt(Rwy, alongNm) - 150), 160);
+        world.Add(a);
+        return a;
+    }
+
+    /// <summary>和遊戲一樣每一步問一次（提示框開著時遊戲暫停、不問，這裡講完就當玩家按了知道了）。</summary>
+    private static List<TipText> Watch(World world, TipWatcher watcher, double seconds, Action<double>? each = null)
+    {
+        var tips = new List<TipText>();
+        double end = world.TimeSeconds + seconds;
+        while (world.TimeSeconds < end)
+        {
+            each?.Invoke(world.TimeSeconds);
+            if (watcher.Next(world) is { } tip)
+            {
+                tips.Add(tip);
+            }
+
+            world.Advance(World.TickSeconds);
+        }
+
+        return tips;
+    }
+
+    /// <summary>每一種提示的情境：發生那件事的世界、在那段時間裡要做的事、該講的那架。</summary>
+    private static (World World, double Seconds, Action<World, double>? Each, string Callsign) Scenario(Tip tip)
+    {
+        switch (tip)
+        {
+            case Tip.Heavy:
+            {
+                var world = new World(Airport, Pilot, seed: 1);
+                Arrival(world, "MED1", 12);
+                Arrival(world, "HVY1", 20, "A333");
+                return (world, 5, null, "HVY1");
+            }
+
+            case Tip.Queued:
+            {
+                // 同一刻給兩架：第二句要等第一句（和複誦）講完。
+                var world = new World(Airport, Pilot, seed: 1);
+                Arrival(world, "KTR1", 12);
+                Arrival(world, "KTR2", 18);
+                world.Issue(new Transmit("KTR1", AltitudeFt: 3000));
+                world.Issue(new Transmit("KTR2", AltitudeFt: 4000));
+                return (world, 30, null, "KTR2");
+            }
+
+            case Tip.ReadbackError:
+            {
+                var world = new World(Airport, Pilot with { ReadbackErrorChancePerItem = 1 }, seed: 1);
+                Arrival(world, "KTR1", 12);
+                world.Issue(new Transmit("KTR1", AltitudeFt: 4000));
+                return (world, 30, null, "KTR1");
+            }
+
+            case Tip.SayAgain:
+            {
+                var world = new World(Airport, Pilot with { SayAgainChance = 1 }, seed: 1);
+                Arrival(world, "KTR1", 12);
+                world.Issue(new Transmit("KTR1", AltitudeFt: 4000));
+                return (world, 30, null, "KTR1");
+            }
+
+            case Tip.Number:
+            {
+                var world = new World(Airport, Pilot, seed: 1);
+                Arrival(world, "KTR1", 6);
+                Arrival(world, "KTR2", 11);
+                world.Issue(new ClearedApproach("KTR1", Rwy.Id));
+                return (world, 60, (w, t) =>
+                {
+                    if (t == 20)
+                    {
+                        w.Issue(new ClearedApproach("KTR2", Rwy.Id)); // 等頻率空了再講，不讓排隊提示混進來
+                    }
+
+                    if (t == 40)
+                    {
+                        w.Issue(new ContinueApproach("KTR1", Rwy.Id)); // 第一架：不報號碼
+                    }
+
+                    if (t == 50)
+                    {
+                        w.Issue(new ContinueApproach("KTR2", Rwy.Id));
+                    }
+                }, "KTR2");
+            }
+
+            case Tip.Emergency:
+            {
+                var world = new World(Airport, Pilot, seed: 1);
+                world.Add(new Aircraft("EMG1", B738, Rwy.Threshold.Move(Rwy.CourseDeg + 90, 20), Rwy.CourseDeg + 90, 8000, 250));
+                world.DeclareEmergency("EMG1", EmergencyReason.SmokeInCabin);
+                return (world, 30, null, "EMG1");
+            }
+
+            case Tip.MinimumFuel:
+            {
+                var world = new World(Airport, Pilot, seed: 1);
+                world.Add(new Aircraft("FUL1", B738, new Vec2(-20, 20), 90, 9000, 250));
+                world.SetFuel("FUL1", minimumFuelAtSec: 10, maydayAtSec: 3600);
+                return (world, 30, null, "FUL1");
+            }
+
+            case Tip.WeatherGoAround:
+            {
+                var world = new World(Airport, Pilot, seed: 1);
+                Arrival(world, "WX1", 8);
+                world.PlanGoAround("WX1", RandomGoAroundReason.Windshear);
+                world.Issue(new ClearedApproach("WX1", Rwy.Id));
+                return (world, 300, (w, t) =>
+                {
+                    if (t == 30)
+                    {
+                        w.Issue(new ClearedToLand("WX1", Rwy.Id));
+                    }
+                }, "WX1");
+            }
+
+            default:
+                throw new ArgumentOutOfRangeException(nameof(tip));
+        }
+    }
+
+    public static TheoryData<Tip> AllTips => new(Enum.GetValues<Tip>());
+
+    [Theory]
+    [MemberData(nameof(AllTips))]
+    public void Each_tip_is_told_once_about_the_aircraft_it_happened_to_and_nothing_else_interrupts(Tip tip)
+    {
+        var (world, seconds, each, callsign) = Scenario(tip);
+        var told = Watch(world, new TipWatcher(Array.Empty<Tip>()), seconds, each is null ? null : t => each(world, t));
+
+        // 只講這一則、只講一次：狀態一直成立的（例如 Heavy 一直在畫面上）也不會每一步再跳出來。
+        var only = Assert.Single(told);
+        Assert.Equal((tip, callsign), (only.Tip, only.Callsign));
+        Assert.Contains(callsign, only.Text);
+    }
+
+    [Theory]
+    [MemberData(nameof(AllTips))]
+    public void A_tip_already_seen_in_an_earlier_game_is_not_told_again(Tip tip)
+    {
+        var (world, seconds, each, _) = Scenario(tip);
+        var told = Watch(world, new TipWatcher(new[] { tip }), seconds, each is null ? null : t => each(world, t));
+        Assert.DoesNotContain(told, t => t.Tip == tip);
+    }
+
+    [Fact]
+    public void An_ordinary_approach_without_mistakes_or_heavies_says_nothing()
+    {
+        // 提示是例外時才講：照規矩引導一架 Medium 進場落地，一路上不能被打斷。
+        var world = new World(Airport, Pilot, seed: 1);
+        Arrival(world, "KTR1", 12);
+        world.Issue(new Transmit("KTR1", AltitudeFt: 3000, SpeedKt: 160));
+        var told = Watch(world, new TipWatcher(Array.Empty<Tip>()), 400, t =>
+        {
+            if (t == 30)
+            {
+                world.Issue(new ClearedApproach("KTR1", Rwy.Id));
+            }
+
+            if (t == 60)
+            {
+                world.Issue(new ClearedToLand("KTR1", Rwy.Id));
+            }
+        });
+
+        Assert.Contains(world.Events, e => e is { Kind: SimEventKind.Landed, Callsign: "KTR1" });
+        Assert.Empty(told);
+    }
+
+    [Fact]
+    public void A_go_around_the_controller_caused_is_not_explained_as_weather()
+    {
+        // 沒給落地許可的重飛要扣分，是玩家的錯；說成「天氣、不扣分」就教錯了。
+        var world = new World(Airport, Pilot, seed: 1);
+        Arrival(world, "KTR1", 6);
+        world.Issue(new ClearedApproach("KTR1", Rwy.Id));
+        var told = Watch(world, new TipWatcher(Array.Empty<Tip>()), 300);
+
+        Assert.Contains(world.Events, e => e is { Kind: SimEventKind.GoAround, Detail: "no landing clearance" });
+        Assert.Empty(told);
+    }
+}

@@ -30,10 +30,11 @@ namespace AtcSim.Game;
 ///   --emergency=120:CAL101        在模擬第 120 秒讓 CAL101 宣告緊急（客艙冒煙）。條件和遊戲裡一樣：還沒對準、沒有別架在緊急
 ///   --go-around=CAL101            CAL101 出現後，第一次進場在短五邊遇到風切重飛（不扣分）
 ///   --fuel=60,120:CAL101          CAL101 出現後，油量改成模擬第 60 秒喊 MINIMUM FUEL、第 120 秒喊 MAYDAY FUEL
+///   --tips=on                     第一次碰到的提示：on 每則都講（不讀也不寫設定檔），off 不講。不給時，自動化執行不講，平常照設定檔
 ///   --clicks=240:CAL101;242:~0,-150;243:~0,0;250:CAL101:right
 ///                                 在模擬秒數注入滑鼠事件。目標是呼號（飛機顯示位置）、
 ///                                 @x,y（畫面座標）、~dx,dy（相對畫面中心）或 呼號+dx,dy（相對飛機，點選單用）；
-///                                 tut = 教學提示框的第一個按鈕。可加 :right、:move，或 :down / :up（只按下 / 只放開左鍵，中間用 :move 拖曳）。選單項目在右鍵點擊處 +36, 36+20×順序（0 = 許可 ILS 進場）。
+///                                 tut = 教學提示框的第一個按鈕，tip = 第一次提示的「知道了」。可加 :right、:move，或 :down / :up（只按下 / 只放開左鍵，中間用 :move 拖曳）。選單項目在右鍵點擊處 +36, 36+20×順序（0 = 許可 ILS 進場）。
 ///   截圖與點擊的時間前面加 r（例如 r12）表示開局後的真實秒數：教學會暫停模擬，用模擬時間就永遠等不到。
 /// </summary>
 public partial class Main : Node2D
@@ -55,6 +56,7 @@ public partial class Main : Node2D
     private string _screenshotDir = "";
     private RadarScope _radar = null!;
     private TutorialOverlay? _overlay;
+    private TipOverlay? _tips;
     private int _startScreenFrames;
 
     public override void _Ready()
@@ -183,6 +185,20 @@ public partial class Main : Node2D
             ? World.WithTraffic(_catalog, "ZKES", l, seed, pilot)
             : World.FromScenario(_catalog, Arg("--scenario=") ?? "demo", seed, pilot);
         BuildGame(world, null);
+
+        // 第一次碰到的提示。自動化執行預設不開（會暫停模擬，用模擬時間的觸發就等不到）；--tips=on 時每則都講、不寫回設定檔。
+        bool? tips = Arg("--tips=") is { } t ? t == "on" : null;
+        if (tips ?? !automated)
+        {
+            _tips = new TipOverlay
+            {
+                World = world,
+                Clock = _clock,
+                Watcher = new TipWatcher(tips is null ? AssistSettings.SeenTips : Array.Empty<Tip>()),
+                OnSeen = tips is null ? AssistSettings.MarkTipSeen : null,
+            };
+            _game!.AddChild(_tips); // 最後加入：按鈕最先收到點擊
+        }
     }
 
     private void StartTutorial(int index)
@@ -208,6 +224,7 @@ public partial class Main : Node2D
         _start = null;
         _game?.QueueFree();
         _overlay = null;
+        _tips = null;
         _world = world;
         _clock.Scale = Number("--sim-speed=") ?? 1;
         _startedAt = Time.GetTicksMsec() / 1000.0;
@@ -335,6 +352,7 @@ public partial class Main : Node2D
             '@' => Point(target[1..]),
             '~' => center + Point(target[1..]),
             _ when target == "tut" => _overlay?.FirstButtonCenter,
+            _ when target == "tip" => _tips?.ButtonCenter,
             _ when target.IndexOf('+') is var plus and > 0 => _radar.ScreenPositionOf(target[..plus]) + Point(target[(plus + 1)..]),
             _ => _radar.ScreenPositionOf(target),
         };

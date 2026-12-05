@@ -1,4 +1,7 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
+using AtcSim.Sim;
 using Godot;
 
 namespace AtcSim.Game;
@@ -79,6 +82,25 @@ public static class AssistSettings
             config.SetValue("game", "pilot_mistakes", value);
             config.Save(Path);
         }
+    }
+
+    /// <summary>正式遊戲裡講過的第一次提示（[tips]），下一局不再講。</summary>
+    public static IEnumerable<Tip> SeenTips
+    {
+        get
+        {
+            var config = new ConfigFile();
+            config.Load(Path);
+            return Enum.GetValues<Tip>().Where(t => config.GetValue("tips", t.ToString(), false).AsBool()).ToList();
+        }
+    }
+
+    public static void MarkTipSeen(Tip tip)
+    {
+        var config = new ConfigFile();
+        config.Load(Path);
+        config.SetValue("tips", tip.ToString(), true);
+        config.Save(Path);
     }
 
     private static int? _pilotMistakes;
