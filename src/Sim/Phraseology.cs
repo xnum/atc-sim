@@ -285,7 +285,7 @@ internal static class Phraseology
     public static string FinalReport(Aircraft aircraft, double finalNm, string runway) =>
         $"{aircraft.SpokenCallsign}, {finalNm.ToString("0", CultureInfo.InvariantCulture)} miles final runway {runway}";
 
-    /// <summary>照 ICAO「XYZ REQUEST DESCENT」的句型（UAE GCAA AMC-69 2.15），手冊沒有直飛的原句。</summary>
+    /// <summary>照 ICAO「XYZ REQUEST DESCENT」的句型（UAE GCAA AMC-69 2.17.5），手冊沒有直飛的原句。</summary>
     public static string RequestDirect(Aircraft aircraft, string fix) => $"{aircraft.SpokenCallsign}, request direct {fix}";
 
     public static string HowLongToHold(Aircraft aircraft) => $"{aircraft.SpokenCallsign}, how much longer do you expect us to hold?";
