@@ -196,7 +196,7 @@
 
 - 真實情況：每一份逐字稿裡，飛機一換到新頻率就先報到（「New York approach, Avensa 520, with Yankee at niner thousand」），管制員要回（radar contact / identified，常順便給指令）。原本遊戲的到場機默默出現，頻率上少了這一來一回。
 - 誰報到：從交通產生器、情境進來的到場機（`Aircraft.ChecksIn`）。教學、測試直接放進世界的飛機本來就在頻道上，不報到；離場機不報（玩家兼塔台和離場，沒有換頻率）。
-- 說什麼：「Kestrel Approach, Dynasty 101, maintaining 11000, SENDA 1 Alpha arrival」；正在下降就說「passing 9800, descending 6000」（6000 是程序最後的高度）。沒有 ATIS，所以不報資訊代號。
+- 說什麼：「Kestrel Approach, Dynasty 101, maintaining 11000, SENDA 1 Alpha arrival」；正在下降就說「passing 9800, descending 6000」（6000 是程序最後的高度），最後帶 ATIS 代號「information Bravo」（見下一節「風、QNH、ATIS」）。
 - 什麼時候：不急的主動發話，等頻率安靜 3 秒、五邊沒有飛機在等落地許可才講（同上面「不急的話」）。報到前不提其他要求。
 - 怎麼回：對它講的第一句前面加「Kestrel Approach, radar contact」，那句就是回應，例如「Dynasty 101, Kestrel Approach, radar contact, descend and maintain 7000」。不想給指令時，開面板什麼都不選、直接點中心飛機，就只講「Dynasty 101, Kestrel Approach, radar contact」，飛行員回呼號「Dynasty 101」。還沒報到就先對它講話也算聯絡上，之後不會再報到。
 - 飛行員複誦了才算聯絡上：沒聽到（沒反應）、要你再說一次的，在它那邊還是沒人回。
@@ -211,6 +211,20 @@
 - 五邊 6 海浬內有已對準、還沒拿到落地許可的飛機時，不急的話先不講，等管制員給完落地許可（或那架重飛）。前機還沒淨空、暫時給不出許可時也一樣擋：那正是玩家等跑道一空就要開口的時候。
   - 代價（笨管制員玩一小時量的）：中交通量約兩成時間擋著，離場機喊 ready 平均晚約 9 秒（10 → 19 秒）；重交通量的等待主要是頻率被講滿，有沒有這條差不多。
 - 急的照舊，頻率一空就講：要落地許可、穿過 localizer、報告截獲、程序快飛完要指示、五邊上算出來會太高的 request lower 和 unable to continue the approach，以及重飛通報。五邊上那兩句晚幾秒就可能救不回來，所以算急的。
+
+### 風、QNH、ATIS、次序號碼（2026-12-05，使用者：「先做，有沉浸感」）
+
+- 真實情況：落地、起飛許可多半帶風（蘇黎世 14 句落地許可 10 句帶風），報到帶 ATIS 代號，管制員第一次回話給 QNH；羽田塔台 continue approach 前面講「No.2」。見 [transcript-research.md](transcript-research.md)。
+- 只用在講法和畫面上，**不影響飛行**：沒有偏流、地速不變、不換跑道、不出現順風。「風向改變換跑道」仍在「之後的方向」。
+- 天氣由種子和時間決定（`Weather`），和飛行員的亂數分開：同一個種子，玩家怎麼下指令都是同一份天氣，飛行員失誤的亂數也不受影響。
+- ATIS 每 30 分鐘一份，代號往下一個字母（Z 之後回 A）。第一份：風向在跑道方向 ±50°、2–14 節、QNH 1005–1022、代號隨機。之後每份風向 ±20°、風速 ±3 節（2–18）、QNH ±1。風向一律拉回跑道方向 ±60° 內。風速 10 節以上三成機會有陣風（多 8–12 節）。
+- 塔台報的風每 10 秒擺一次：ATIS 的風向 ±10°、風速 ±2 節。3 節以下說「wind calm」。
+- 誰說什麼：
+  - 落地許可、continue approach、起飛許可最後帶風：「runway 05, cleared to land, wind 040 degrees 8 knots」。飛行員不複誦風（真實也不用）。
+  - continue approach 時，前面還有到場機就先講次序：「number 2, runway 05, continue approach, wind …」。號碼是到場進度條上的落地順序。第一架不講。落地許可不帶號碼（給得出許可就是第一架）。
+  - 報到最後帶 ATIS 代號；radar contact 那句最後帶「QNH 1016」，飛行員要複誦 QNH（「Maintain 7000, QNH 1016, Dynasty 101」）。
+- 畫面：上方第二列靠右「風 040° 8 kt　QNH 1016　ATIS B」，和無線電上講的是同一份。
+- 代價：每句許可多約 2 秒（每秒 3 字）。量過最緊的五邊間隔（10 海浬處相隔 3.5 海浬、前機淨空後玩家晚 10 秒才許可），後機帶著風的落地許可仍在決斷點前複誦完。
 
 ### 進場、落地、重飛（第三階段，數值皆暫定）
 

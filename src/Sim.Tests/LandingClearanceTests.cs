@@ -138,7 +138,9 @@ public class LandingClearanceTests(ITestOutputHelper output)
         world.Issue(new ContinueApproach("KTR1", Rwy.Id));
         world.Advance(300);
 
-        Assert.Contains(world.Radio, m => m is { Speaker: Speaker.Controller, Text: "KTR1, continue approach" });
+        // 照羽田塔台：跑道、continue approach，再報風。前面沒有別架，不報次序號碼。
+        Assert.Contains(world.Radio, m => m.Speaker == Speaker.Controller
+            && System.Text.RegularExpressions.Regex.IsMatch(m.Text, $@"^KTR1, runway 05, continue approach, {WeatherTests.WindPattern}$"));
         Assert.Contains(world.Radio, m => m is { Speaker: Speaker.Pilot, Text: "Continue approach, KTR1" });
         Assert.DoesNotContain(world.Radio, m => m.Text.Contains("miles final runway"));
         var ga = Assert.Single(world.Events, e => e.Kind == SimEventKind.GoAround);
@@ -190,6 +192,8 @@ public class LandingClearanceTests(ITestOutputHelper output)
         }
 
         Assert.DoesNotContain(world.Events, e => e.Kind == SimEventKind.LossOfSeparation); // 間隔本身合法
+        // 許可帶著風（多約 2 秒）也要來得及。
+        Assert.Contains(world.Radio, m => m is { Callsign: "KTR2", Speaker: Speaker.Controller } && m.Text.Contains("cleared to land, wind"));
         Assert.Equal(2, world.Events.Count(e => e.Kind == SimEventKind.Landed));
         Assert.DoesNotContain(world.Events, e => e.Kind == SimEventKind.GoAround);
     }

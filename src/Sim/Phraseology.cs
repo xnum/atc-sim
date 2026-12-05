@@ -9,14 +9,17 @@ namespace AtcSim.Sim;
 internal static class Phraseology
 {
     /// <summary>一句通話的內容，沒說的欄位為 null。</summary>
-    /// <summary>RadarContact 是進近的名字（Kestrel）：這句是對報到的回應，呼號後面加「Kestrel Approach, radar contact」。</summary>
+    /// <summary>
+    /// RadarContact 是進近的名字（Kestrel）：這句是對報到的回應，呼號後面加「Kestrel Approach, radar contact」，最後給 Qnh。
+    /// Wind 是塔台當下的風，落地、起飛許可和 continue approach 時講；Number 是落地順序，continue approach 時第 2 架以後講。
+    /// </summary>
     public sealed record Content(
         LateralClearance? Lateral, double? AltitudeFt, double? SpeedKt, string? Approach, LandingClearance? Landing, GroundClearance? Ground = null,
-        string? RadarContact = null);
+        string? RadarContact = null, string? Wind = null, int? Number = null, int? Qnh = null);
 
     public static string Instruction(Aircraft aircraft, Content content)
     {
-        var (lateral, altitudeFt, speedKt, approach, landing, ground, radarContact) = content;
+        var (lateral, altitudeFt, speedKt, approach, landing, ground, radarContact, wind, number, qnh) = content;
         var parts = new List<string> { aircraft.SpokenCallsign };
         if (radarContact is not null)
         {
@@ -30,7 +33,13 @@ internal static class Phraseology
                 parts.Add($"runway {rwy}, line up and wait");
                 break;
             case GroundClearance.Takeoff:
+                // 風放在許可後面，照羽田塔台的順序（「RUNWAY 34R cleared to land wind 310/8」）。
                 parts.Add($"runway {rwy}, cleared for takeoff");
+                if (wind is not null)
+                {
+                    parts.Add(wind);
+                }
+
                 break;
             case GroundClearance.CancelTakeoff:
                 parts.Add("hold position, cancel takeoff clearance");
@@ -92,7 +101,21 @@ internal static class Phraseology
 
         if (landing is not null)
         {
-            parts.Add(landing.Cleared ? $"runway {landing.Runway}, cleared to land" : "continue approach");
+            if (!landing.Cleared && number is >= 2)
+            {
+                parts.Add($"number {number}"); // 羽田：「JAL166 Tokyo TOWER, No.2, RUNWAY 34R continue approach」
+            }
+
+            parts.Add(landing.Cleared ? $"runway {landing.Runway}, cleared to land" : $"runway {landing.Runway}, continue approach");
+            if (wind is not null)
+            {
+                parts.Add(wind);
+            }
+        }
+
+        if (qnh is not null)
+        {
+            parts.Add($"QNH {qnh}");
         }
 
         return string.Join(", ", parts);
@@ -100,7 +123,7 @@ internal static class Phraseology
 
     public static string Readback(Aircraft aircraft, Content content, double? unableSpeedKt, double? unableAltitudeFt = null)
     {
-        var (lateral, altitudeFt, speedKt, approach, landing, ground, _) = content;
+        var (lateral, altitudeFt, speedKt, approach, landing, ground, _, _, _, qnh) = content;
         var parts = new List<string>();
         string rwy = aircraft.DepartureRunway?.Id ?? "";
         switch (ground)
@@ -164,6 +187,11 @@ internal static class Phraseology
             parts.Add(landing.Cleared ? $"cleared to land runway {landing.Runway}" : "continue approach");
         }
 
+        if (qnh is not null)
+        {
+            parts.Add($"QNH {qnh}"); // QNH 一定要複誦
+        }
+
         if (unableSpeedKt is { } unable)
         {
             parts.Add($"unable speed {unable:0}");
@@ -183,7 +211,7 @@ internal static class Phraseology
     /// 到場機進頻率報到：叫誰、我是誰、高度、程序。正在下降時報「passing 10900, descending 6000」
     /// （布拉格語料的「passing 2500 climbing 5000」那種說法），平飛報「maintaining 11000」。
     /// </summary>
-    public static string CheckIn(Aircraft aircraft, string facility)
+    public static string CheckIn(Aircraft aircraft, string facility, char? atis = null)
     {
         double now = Math.Round(aircraft.AltitudeFt / 100) * 100;
         double cleared = aircraft.ClearedAltitudeFt;
@@ -191,7 +219,8 @@ internal static class Phraseology
             ? $"passing {Ft(now)}, descending {Ft(cleared)}"
             : $"maintaining {Ft(now)}";
         string arrival = aircraft.Procedure is { } star ? $", {Star(star)} arrival" : "";
-        return $"{facility} Approach, {aircraft.SpokenCallsign}, {altitude}{arrival}";
+        string information = atis is { } letter ? $", information {Weather.LetterName(letter)}" : "";
+        return $"{facility} Approach, {aircraft.SpokenCallsign}, {altitude}{arrival}{information}";
     }
 
     /// <summary>程序名照念法拆開：SENDA1A → SENDA 1 Alpha。</summary>
@@ -203,14 +232,9 @@ internal static class Phraseology
             return name;
         }
 
-        return $"{name[..digit]} {name[digit]} {Phonetic[name[^1] - 'A']}";
+        return $"{name[..digit]} {name[digit]} {Sim.Phonetic.Of(name[^1])}";
     }
 
-    private static readonly string[] Phonetic =
-    {
-        "Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel", "India", "Juliett", "Kilo", "Lima", "Mike",
-        "November", "Oscar", "Papa", "Quebec", "Romeo", "Sierra", "Tango", "Uniform", "Victor", "Whiskey", "X-ray", "Yankee", "Zulu",
-    };
 
     public static string SayAgain(Aircraft aircraft) => $"Say again, {aircraft.SpokenCallsign}";
 

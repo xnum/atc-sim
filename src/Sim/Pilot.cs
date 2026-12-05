@@ -102,7 +102,9 @@ internal sealed record PilotEnvironment(
     Func<long, bool> FrequencyQuiet,
     Func<long, bool> FrequencyFree,
     Func<long, bool> RoutineCallAllowed,
-    string Facility = "");
+    string Facility = "",
+    Weather? Weather = null,
+    Func<Aircraft, int>? LandingNumber = null);
 
 /// <summary>
 /// 一架飛機的飛行員：收到通話，延遲後複誦，再延遲後操作自動駕駛。
@@ -341,8 +343,13 @@ public sealed class Pilot
         // 對還沒聯絡上的到場機講的第一句，前面加「Kestrel Approach, radar contact」，這句就是對報到的回應。
         t.Contact = CheckIn != CheckInState.InContact;
         _ackQueued = false;
+        double now = tick * World.TickSeconds;
+        string? wind = t.Landing is not null || t.Ground == GroundClearance.Takeoff ? env.Weather?.WindNow(now).Spoken : null;
+        int? number = t.Landing is { Cleared: false } ? env.LandingNumber?.Invoke(_aircraft) : null;
+        t.Qnh = t.Contact ? env.Weather?.Atis(now).Qnh : null;
         string text = Phraseology.Instruction(_aircraft,
-            new(t.Lateral, t.Altitude, t.Speed, t.Approach, t.Landing, t.Ground, RadarContact: t.Contact ? env.Facility : null));
+            new(t.Lateral, t.Altitude, t.Speed, t.Approach, t.Landing, t.Ground, RadarContact: t.Contact ? env.Facility : null,
+                Wind: wind, Number: number, Qnh: t.Qnh));
         var message = new RadioMessage(tick, _aircraft.Callsign, Speaker.Controller, text, model.SpeechTicks(text));
         env.Radio(message);
         t.ReadbackTick = message.EndTick + t.ReadbackDelayTicks;
@@ -494,7 +501,7 @@ public sealed class Pilot
         {
             if (env.RoutineCallAllowed(tick))
             {
-                Say(env, tick, Phraseology.CheckIn(a, env.Facility));
+                Say(env, tick, Phraseology.CheckIn(a, env.Facility, env.Weather?.Atis(tick * World.TickSeconds).Letter));
                 _checkIn = CheckInState.Unanswered;
                 _checkInTick = tick;
                 return;
@@ -774,7 +781,8 @@ public sealed class Pilot
         Say(env, tick, cannotStop
             ? $"Unable to stop, continuing takeoff, {_aircraft.SpokenCallsign}"
             : Phraseology.Readback(_aircraft,
-                new(lateral, altitude, speed, ownsApproach ? t.Approach : null, ownsLanding ? t.Landing : null, ownsGround ? t.Ground : null),
+                new(lateral, altitude, speed, ownsApproach ? t.Approach : null, ownsLanding ? t.Landing : null, ownsGround ? t.Ground : null,
+                    Qnh: t.Contact ? t.Qnh : null),
                 unableSpeed, unableAltitude));
     }
 
@@ -982,6 +990,9 @@ public sealed class Pilot
 
         /// <summary>這句是對報到的回應（前面有 radar contact）。</summary>
         public bool Contact { get; set; }
+
+        /// <summary>回應報到時給的 QNH，飛行員要複誦。</summary>
+        public int? Qnh { get; set; }
         public bool SayAgain { get; set; }
 
         /// <summary>飛行員沒聽到：不複誦、不執行，等一下頻率就不再留給它。</summary>

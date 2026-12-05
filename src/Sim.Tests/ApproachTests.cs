@@ -421,9 +421,9 @@ public class ApproachTests
         world.Advance(5);
 
         var calls = world.Radio.Where(m => m.Speaker == Speaker.Controller).ToList();
-        Assert.Equal(
-            "KTR1, turn right heading 020, descend and maintain 3000 until established on the localizer, cleared ILS approach runway 05, "
-            + "reduce speed 180 knots, runway 05, cleared to land",
+        Assert.Matches(
+            "^KTR1, turn right heading 020, descend and maintain 3000 until established on the localizer, cleared ILS approach runway 05, "
+            + $"reduce speed 180 knots, runway 05, cleared to land, {WeatherTests.WindPattern}$",
             Assert.Single(calls).Text);
         Assert.Contains(world.Radio, m => m.Speaker == Speaker.Pilot && m.Text
             == "Right heading 020, maintain 3000 until established, cleared ILS approach runway 05, speed 180, cleared to land runway 05, KTR1");

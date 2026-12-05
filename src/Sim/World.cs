@@ -66,13 +66,18 @@ public sealed class World
         Airport = airport;
         PilotModel = pilot;
         Seed = seed;
+        Weather = airport?.Runways.FirstOrDefault() is { } runway ? new Weather(seed, runway.CourseDeg) : null;
         _rng = new Random(seed);
         _spawns = new Queue<ScheduledSpawn>(spawns.OrderBy(s => s.Tick));
         _pilotEnv = new PilotEnvironment(pilot, _rng, FixPosition, FindRunway, IsRunwayOccupied, IsThresholdOccupied, OnRadio, _events.Add,
-            tick => tick >= _frequencyBusyUntil, FrequencyFree, RoutineCallAllowed, airport?.Name ?? "");
+            tick => tick >= _frequencyBusyUntil, FrequencyFree, RoutineCallAllowed, airport?.Name ?? "", Weather,
+            a => ArrivalOrder() is var order && order.Contains(a) ? order.ToList().IndexOf(a) + 1 : 1);
     }
 
     public AirportData? Airport { get; }
+
+    /// <summary>風、QNH、ATIS（只用在通話與畫面，不影響飛行）。沒有機場的測試世界沒有天氣。</summary>
+    public Weather? Weather { get; }
     public PilotModel PilotModel { get; }
     public int Seed { get; }
     public long Tick { get; private set; }

@@ -114,6 +114,7 @@ public partial class Hud : Node2D
         }
 
         DrawFrequency(16);
+        DrawWeather(size);
 
         DrawStats(size);
         DrawFeed(size);
@@ -148,6 +149,21 @@ public partial class Hud : Node2D
             DrawString(_mono, new Vector2(wx + _font.GetStringSize(count, HorizontalAlignment.Left, -1, 15).X + 10, InfoBaseline), string.Join(" ", waiting.Take(4)) + (waiting.Count > 4 ? " …" : ""),
                 fontSize: 15, modulate: ClearanceText.QueuedColor with { A = 0.75f });
         }
+    }
+
+    /// <summary>天氣：塔台現在報的風、ATIS 的 QNH 和代號，第二列靠右。和無線電上講的是同一份。</summary>
+    private void DrawWeather(Vector2 size)
+    {
+        if (World.Weather is not { } weather)
+        {
+            return;
+        }
+
+        var atis = weather.Atis(World.TimeSeconds);
+        var wind = weather.WindNow(World.TimeSeconds);
+        string text = $"{(wind.Calm ? wind.Display : $"風 {wind.Display}")}　QNH {atis.Qnh}　ATIS {atis.Letter}";
+        float w = _font.GetStringSize(text, HorizontalAlignment.Left, -1, 15).X;
+        DrawString(_font, new Vector2(size.X - 16 - w, InfoBaseline), text, fontSize: 15, modulate: Text);
     }
 
     private void Quit() => OnQuit?.Invoke();
