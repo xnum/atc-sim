@@ -10,7 +10,7 @@
 ## 分層
 
 - `src/Sim`：無頭模擬核心，所有規則都在這裡，有測試。`game/`：Godot 畫面，只讀 World、送 Command，不放規則。
-- `Pilot.cs`：無線電流程（排隊 → 講出去 → 複誦 → 執行）、飛行員主動發話、進場監控與自行重飛。
+- `Pilot.cs`：管制員指令的無線電流程（排隊 → 講出去 → 複誦 → 執行），含複誦錯誤。`Pilot.Initiative.cs`：飛行員自己的判斷與主動發話（報到、要求、緊急通報、進場監控與自行重飛、條件式進跑道）。`Clearance.cs`：指令欄位的型別與階段，畫面也用。
 - `Aircraft.cs`：飛行性能、自動駕駛、ILS 截獲、能量（下降與減速互搶）。
 - `World.cs`：每一步的順序、頻率占用、生成與移除飛機、事件。
 - `Phraseology.cs`：所有英文用語（指令與複誦）。`RadioSpeech.cs`：把字幕改寫成語音念法。
@@ -20,4 +20,4 @@
 
 ## 加一個無線電指令或欄位時要改的地方
 
-`Commands.cs` → `Pilot` 的 `Queue`／`Transmit`／`ReadBack`／`Execute`（和 `PendingTransmission`）→ `Phraseology.Instruction`／`Readback` → 念法特殊時改 `RadioSpeech` → 面板 `game/CommandPanel.cs` 或右鍵 `SpecialCommands` 加 `game/CommandMenu.cs` → 標籤與進度條 `game/ClearanceText.cs` → 測試 → `docs/design.md` 對應小節 → 在遊戲裡教（教學步驟或 Tip），不要加到 `game/HelpText.cs`。
+`Commands.cs` → `Clearance.cs` 加型別 → `Pilot` 的 `Queue`／`Transmit`／`ReadBack`／`Execute`→ `Phraseology.Instruction`／`Readback` → 念法特殊時改 `RadioSpeech` → 面板 `game/CommandPanel.cs` 或右鍵 `SpecialCommands` 加 `game/CommandMenu.cs` → 標籤與進度條 `game/ClearanceText.cs` → 測試 → `docs/design.md` 對應小節 → 在遊戲裡教（教學步驟或 Tip），不要加到 `game/HelpText.cs`。
