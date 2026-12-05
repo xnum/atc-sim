@@ -29,6 +29,7 @@ public sealed record SaveGame(
         TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { AddCommandTypes } },
     };
 
+    [JsonIgnore]
     public double TimeSeconds => Tick * World.TickSeconds;
 
     public string ToJson() => JsonSerializer.Serialize(this, Options);

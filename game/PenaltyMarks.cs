@@ -24,6 +24,9 @@ public partial class PenaltyMarks : Node2D
     public World World { get; init; } = null!;
     public RadarScope Radar { get; init; } = null!;
 
+    /// <summary>載入的存檔之前扣過的分不再標一次。</summary>
+    public override void _Ready() => _eventsSeen = World.Events.Count;
+
     public override void _Process(double delta)
     {
         // 新的扣分事件：記下第一次看到的真實時間。

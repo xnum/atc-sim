@@ -33,6 +33,13 @@ public sealed class TipWatcher(IEnumerable<Tip> seen)
     private int _events;
     private int _radio;
 
+    /// <summary>接著載入的存檔看：存檔之前發生的事不再拿出來講，只講載入之後的。</summary>
+    public TipWatcher(IEnumerable<Tip> seen, World resumed) : this(seen)
+    {
+        _events = resumed.Events.Count;
+        _radio = resumed.Radio.Count;
+    }
+
     public IReadOnlyCollection<Tip> Seen => _seen;
 
     private TipText? _pending;

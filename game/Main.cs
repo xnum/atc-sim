@@ -30,6 +30,8 @@ namespace AtcSim.Game;
 ///   --emergency=120:CAL101        在模擬第 120 秒讓 CAL101 宣告緊急（客艙冒煙）。條件和遊戲裡一樣：還沒對準、沒有別架在緊急
 ///   --go-around=CAL101            CAL101 出現後，第一次進場在短五邊遇到風切重飛（不扣分）
 ///   --fuel=60,120:CAL101          CAL101 出現後，油量改成模擬第 60 秒喊 MINIMUM FUEL、第 120 秒喊 MAYDAY FUEL
+///   --save-file=/some/save.json   存檔位置（預設 user://save.json）。自動化執行（--screenshots、--clicks）沒給這個就不能存檔，免得蓋掉玩家的存檔
+///   --load                        直接載入存檔（--save-file 或預設位置），跳過開始畫面
 ///   --tips=on                     第一次碰到的提示：on 每則都講（不讀也不寫設定檔），off 不講。不給時，自動化執行不講，平常照設定檔
 ///   --clicks=240:CAL101;242:~0,-150;243:~0,0;250:CAL101:right
 ///                                 在模擬秒數注入滑鼠事件。目標是呼號（飛機顯示位置）、
@@ -58,6 +60,8 @@ public partial class Main : Node2D
     private TutorialOverlay? _overlay;
     private TipOverlay? _tips;
     private int _startScreenFrames;
+    private string? _savePath;
+    private Hud? _hud;
 
     public override void _Ready()
     {
@@ -89,6 +93,7 @@ public partial class Main : Node2D
         }
         AssistSettings.RadioVoiceOverride = Arg("--voice=") is { } voice ? voice == "on"
             : _screenshots.Count > 0 || _clicks.Count > 0 ? false : null;
+        _savePath = Arg("--save-file=") ?? (_screenshots.Count > 0 || _clicks.Count > 0 ? null : "user://save.json");
 
         if (Arg("--start-screen") is not null)
         {
@@ -97,6 +102,10 @@ public partial class Main : Node2D
         else if (Arg("--settings") is not null)
         {
             ShowSettings();
+        }
+        else if (Arg("--load") is not null)
+        {
+            LoadGame();
         }
         else if (Arg("--tutorial=") is { } lesson)
         {
@@ -140,15 +149,29 @@ public partial class Main : Node2D
         _game!.AddChild(settings);
     }
 
-    private void ShowStartScreen()
+    private void ShowStartScreen() => ShowStartScreen(null);
+
+    private void ShowStartScreen(string? message)
     {
         _settings?.QueueFree();
         _settings = null;
         _game?.QueueFree();
         _game = null;
         _world = null;
-        _start = new StartScreen { AirportName = _catalog.Airports["ZKES"] is var a ? $"{a.Icao} {a.Name}" : "" };
+        SaveGame? saved = null;
+        try
+        {
+            saved = ReadSave();
+        }
+        catch (Exception e)
+        {
+            GD.PrintErr($"save {_savePath}: {e.Message}");
+            message ??= "存檔讀不了（檔案壞了或是舊版遊戲的格式），下次存檔會蓋掉它。";
+        }
+
+        _start = new StartScreen { AirportName = _catalog.Airports["ZKES"] is var a ? $"{a.Icao} {a.Name}" : "", Saved = saved, Message = message };
         _start.Chosen += level => StartGame(level);
+        _start.ContinueChosen += () => Callable.From(LoadGame).CallDeferred();
         _start.TutorialChosen += StartTutorial;
         _start.SettingsChosen += () => Callable.From(ShowSettings).CallDeferred();
         AddChild(_start);
@@ -184,22 +207,89 @@ public partial class Main : Node2D
         var world = level is { } l
             ? World.WithTraffic(_catalog, "ZKES", l, seed, pilot)
             : World.FromScenario(_catalog, Arg("--scenario=") ?? "demo", seed, pilot);
-        BuildGame(world, null);
+        // 除錯參數（緊急、油量、重飛）不是玩家的輸入，存檔重播不會重做，這種局不給存。
+        bool saveable = level is not null && Arg("--emergency=") is null && Arg("--fuel=") is null && Arg("--go-around=") is null;
+        BuildGame(world, null, saveable);
+        AddTips(world, null, automated);
+    }
 
-        // 第一次碰到的提示。自動化執行預設不開（會暫停模擬，用模擬時間的觸發就等不到）；--tips=on 時每則都講、不寫回設定檔。
+    /// <summary>
+    /// 第一次碰到的提示。自動化執行預設不開（會暫停模擬，用模擬時間的觸發就等不到）；--tips=on 時每則都講、不寫回設定檔。
+    /// 載入的存檔只講載入之後發生的事。
+    /// </summary>
+    private void AddTips(World world, World? resumed, bool automated)
+    {
         bool? tips = Arg("--tips=") is { } t ? t == "on" : null;
         if (tips ?? !automated)
         {
+            var seen = tips is null ? AssistSettings.SeenTips : Array.Empty<Tip>();
             _tips = new TipOverlay
             {
                 World = world,
                 Clock = _clock,
-                Watcher = new TipWatcher(tips is null ? AssistSettings.SeenTips : Array.Empty<Tip>()),
+                Watcher = resumed is null ? new TipWatcher(seen) : new TipWatcher(seen, resumed),
                 OnSeen = tips is null ? AssistSettings.MarkTipSeen : null,
             };
             _game!.AddChild(_tips); // 最後加入：按鈕最先收到點擊
         }
     }
+
+    private SaveGame? ReadSave() =>
+        _savePath is not null && FileAccess.FileExists(_savePath) ? SaveGame.FromJson(FileAccess.GetFileAsString(_savePath)) : null;
+
+    /// <summary>載入存檔：從頭重播到存檔那一步，先暫停讓玩家看清楚局面再繼續。</summary>
+    private void LoadGame()
+    {
+        LoadedGame loaded;
+        try
+        {
+            var save = ReadSave() ?? throw new System.IO.FileNotFoundException(_savePath ?? "no save path");
+            ulong started = Time.GetTicksMsec();
+            loaded = World.Load(_catalog, save);
+            GD.Print($"loaded {_savePath} in {Time.GetTicksMsec() - started} ms: {save.Commands.Count} commands, diverged {loaded.Diverged}, fingerprint {loaded.World.Fingerprint()}");
+        }
+        catch (Exception e)
+        {
+            GD.PrintErr($"load {_savePath}: {e}");
+            ShowStartScreen("存檔讀不了（檔案壞了或是舊版遊戲的格式）。");
+            return;
+        }
+
+        var world = loaded.World;
+        BuildGame(world, null, saveable: true);
+        _clock.Scale = 0;
+        _hud!.Notice(loaded.Diverged
+            ? "這個存檔是舊版遊戲存的：重播出來的局面和存檔時不完全一樣"
+            : $"已載入存檔（{Clock(world.TimeSeconds)}），按繼續開始", loaded.Diverged ? 20 : 8);
+        AddTips(world, world, _screenshots.Count > 0 || _clicks.Count > 0);
+    }
+
+    /// <summary>存這一局（只有一個存檔位置，會蓋掉上一個）。</summary>
+    private void SaveCurrentGame()
+    {
+        if (_world is null || _savePath is null)
+        {
+            return;
+        }
+
+        var save = _world.Save();
+        using (var file = FileAccess.Open(_savePath, FileAccess.ModeFlags.Write))
+        {
+            if (file is null)
+            {
+                GD.PrintErr($"save {_savePath}: {FileAccess.GetOpenError()}");
+                _hud?.Notice($"存檔失敗：{FileAccess.GetOpenError()}", 10);
+                return;
+            }
+
+            file.StoreString(save.ToJson());
+        }
+
+        GD.Print($"saved {_savePath}: {save.Commands.Count} commands, fingerprint {save.Fingerprint}");
+        _hud?.Notice($"已存檔（{Clock(save.TimeSeconds)}）");
+    }
+
+    private static string Clock(double seconds) => TimeSpan.FromSeconds(seconds) is var t ? $"{(int)t.TotalHours:0}:{t.Minutes:00}:{t.Seconds:00}" : "";
 
     private void StartTutorial(int index)
     {
@@ -218,7 +308,7 @@ public partial class Main : Node2D
         _game!.AddChild(_overlay); // 最後加入：按鈕最先收到點擊
     }
 
-    private void BuildGame(World world, TutorialRun? tutorial)
+    private void BuildGame(World world, TutorialRun? tutorial, bool saveable = false)
     {
         _start?.QueueFree();
         _start = null;
@@ -280,7 +370,15 @@ public partial class Main : Node2D
         _game.AddChild(new RadioPopups { World = world, Clock = _clock, Radar = _radar, Strips = strips }); // 面板之下：開面板時不擋羅盤
         _game.AddChild(new PenaltyMarks { World = world, Radar = _radar }); // 對話框之上：扣分不被蓋住
         _game.AddChild(panel); // 在雷達之後：先收到輸入，也畫在上層
-        _game.AddChild(new Hud { World = world, Clock = _clock, OnQuit = ShowStartScreen, OnSettings = () => Callable.From(ShowSettingsInGame).CallDeferred() }); // 再之後：面板開著時仍可按暫停
+        _hud = new Hud
+        {
+            World = world,
+            Clock = _clock,
+            OnQuit = ShowStartScreen,
+            OnSettings = () => Callable.From(ShowSettingsInGame).CallDeferred(),
+            OnSave = saveable && _savePath is not null ? SaveCurrentGame : null,
+        };
+        _game.AddChild(_hud); // 再之後：面板開著時仍可按暫停
         _game.AddChild(menu);
         AddChild(_game);
     }

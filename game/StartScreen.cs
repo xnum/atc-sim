@@ -32,6 +32,16 @@ public partial class StartScreen : Node2D
 
     public event Action? SettingsChosen;
 
+    /// <summary>存檔的那一局；沒有存檔為 null。</summary>
+    public SaveGame? Saved { get; init; }
+
+    /// <summary>上次載入失敗之類要告訴玩家的話。</summary>
+    public string? Message { get; init; }
+
+    public event Action? ContinueChosen;
+
+    private UiButton? _continue;
+
     private UiButton _settings;
 
     public override void _Process(double delta) => QueueRedraw();
@@ -42,6 +52,11 @@ public partial class StartScreen : Node2D
         {
             GetViewport().SetInputAsHandled();
             SettingsChosen?.Invoke();
+        }
+        else if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } k && _continue is { } cont && cont.Rect.HasPoint(k.Position))
+        {
+            GetViewport().SetInputAsHandled();
+            ContinueChosen?.Invoke();
         }
         else if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click
             && _buttons.FirstOrDefault(b => b.Button.Rect.HasPoint(click.Position)) is { Button.Label: not null } hit)
@@ -61,7 +76,8 @@ public partial class StartScreen : Node2D
     {
         Vector2 size = GetViewportRect().Size;
         float left = Math.Max(40, size.X / 2 - 460);
-        float y = Math.Max(60, size.Y / 2 - 300);
+        // 多出「繼續」那一列（和載入失敗的訊息）就整頁往上移，不把最下面的操作說明擠出畫面。
+        float y = Math.Max(40, size.Y / 2 - 300 - (Saved is null ? 0 : 52) - (Message is null ? 0 : 36));
 
         DrawString(_font, new Vector2(left, y), "ATC Sim", fontSize: 40, modulate: Colors.White);
         y += 36;
@@ -94,6 +110,24 @@ public partial class StartScreen : Node2D
             button.Draw(this, _font, 18);
             DrawString(_font, new Vector2(left + 90, y + 26), detail, fontSize: 15, modulate: Text);
             y += 52;
+        }
+
+        _continue = null;
+        if (Saved is { } saved)
+        {
+            _continue = new UiButton(new Rect2(left, y, 72, 40), "繼續");
+            _continue.Value.Draw(this, _font, 18);
+            var t = TimeSpan.FromSeconds(saved.TimeSeconds);
+            string level = Levels.First(l => l.Level == saved.Level).Label;
+            DrawString(_font, new Vector2(left + 90, y + 26), $"存檔的那一局：交通量{level}，{(int)t.TotalHours:0}:{t.Minutes:00}:{t.Seconds:00}，載入後先暫停",
+                fontSize: 15, modulate: Text);
+            y += 52;
+        }
+
+        if (Message is { } message)
+        {
+            DrawString(_font, new Vector2(left, y + 20), message, fontSize: 15, modulate: new Color("ff7a6b"));
+            y += 36;
         }
 
         y += 30;

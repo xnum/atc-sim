@@ -34,6 +34,9 @@ public partial class RadioPopups : Node2D
     /// <summary>一句話顯示多久（秒，不含暫停）：至少 3 秒，長句多一點。</summary>
     private static double ShowSeconds(string text) => 3 + text.Length / 15.0;
 
+    /// <summary>載入的存檔已經講過的話不再跳出來。</summary>
+    public override void _Ready() => _seenCount = World.Radio.Count;
+
     public override void _Process(double delta)
     {
         if (Clock.Scale > 0)

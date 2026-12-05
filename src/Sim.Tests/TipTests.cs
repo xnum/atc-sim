@@ -205,6 +205,21 @@ public class TipTests
     }
 
     [Fact]
+    public void After_loading_a_save_only_what_happens_next_is_explained()
+    {
+        // 存檔前那架已經喊過 MAYDAY：載入後不能再跳出來解釋一次（玩家早就處理過了）；載入後才發生的照講。
+        var (world, seconds, each, _) = Scenario(Tip.Emergency);
+        Watch(world, new TipWatcher(new[] { Tip.Emergency, Tip.MinimumFuel }), seconds, t => each!(world, t));
+        Assert.Contains(world.Events, e => e.Kind == SimEventKind.Emergency);
+
+        world.Add(new Aircraft("FUL1", B738, new Vec2(-20, 20), 90, 9000, 250) { ChecksIn = true });
+        world.SetFuel("FUL1", minimumFuelAtSec: world.TimeSeconds + 1, maydayAtSec: 3600);
+        var told = Watch(world, new TipWatcher(Array.Empty<Tip>(), world), 30);
+
+        Assert.Equal(new[] { (Tip.MinimumFuel, "FUL1") }, told.Select(t => (t.Tip, t.Callsign)));
+    }
+
+    [Fact]
     public void An_ordinary_approach_without_mistakes_or_heavies_says_nothing()
     {
         // 提示是例外時才講：照規矩引導一架 Medium 進場落地，一路上不能被打斷。

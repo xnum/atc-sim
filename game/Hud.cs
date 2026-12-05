@@ -40,6 +40,14 @@ public partial class Hud : Node2D
     /// <summary>打開設定頁（蓋在遊戲上，開著時暫停）。</summary>
     public Action? OnSettings { get; init; }
 
+    /// <summary>存檔；null 表示這一局不能存（教學、除錯參數開的局）。</summary>
+    public Action? OnSave { get; init; }
+
+    private (string Text, ulong ShownAtMs, ulong ForMs)? _notice;
+
+    /// <summary>在按鈕列旁邊顯示一句話一段時間（真實時間），例如「已存檔」。</summary>
+    public void Notice(string text, double seconds = 4) => _notice = (text, Time.GetTicksMsec(), (ulong)(seconds * 1000));
+
     public override void _Process(double delta) => QueueRedraw();
 
     public override void _UnhandledInput(InputEvent @event)
@@ -99,6 +107,11 @@ public partial class Hud : Node2D
             AddButton(ref x, "設定", false, settings, 64);
         }
 
+        if (OnSave is { } save)
+        {
+            AddButton(ref x, "存檔", false, save, 64);
+        }
+
         if (OnQuit is { } quit)
         {
             AddButton(ref x, "結束", false, () => CallDeferred(MethodName.Quit), 64);
@@ -111,6 +124,12 @@ public partial class Hud : Node2D
         if (Clock.Scale == 0 && !_help)
         {
             DrawString(_font, new Vector2(x + 16, 26), "暫停中", fontSize: 15, modulate: Bad);
+        }
+
+        // 第二列、按鈕底下：第一列右邊是計分，放不下。
+        if (_notice is var (notice, shownAt, forMs) && Time.GetTicksMsec() - shownAt < forMs)
+        {
+            DrawString(_font, new Vector2(300, InfoBaseline), notice, fontSize: 15, modulate: Colors.White);
         }
 
         DrawFrequency(16);
