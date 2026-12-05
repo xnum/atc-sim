@@ -103,4 +103,4 @@
 5. **次序號碼**。落地許可或 continue approach 時帶「number 2」，從到場進度條上的順序來。純用語，便宜，但多占頻率。
 6. **蓋台**。design.md 已列為沒做。真實會發生，但對玩家來說是隨機懲罰，排後面。
 7. **風、QNH、ATIS 代號**。真實的落地、起飛許可多半帶風，但沒有風的模型就只是多講幾個字；等做「風向改變換跑道」時一起做。
-8. **用語修正**：「request landing clearance」改成報到式或「confirm cleared to land」（後者沒有出處）；FAA／ICAO 用語要統一成哪套，待使用者決定。
+8. **用語修正**：「request landing clearance」已改成「4 miles final runway 05」（2026-12-05，照雪梨錄音的報位置）。FAA／ICAO 用語要統一成哪套，還沒有東亞進近的逐字稿可以對照，待使用者決定。

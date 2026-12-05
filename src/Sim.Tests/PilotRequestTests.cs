@@ -39,8 +39,8 @@ public class PilotRequestTests
             world.Advance(World.TickSeconds);
         }
 
-        var ask = Assert.Single(Said(world, "request landing clearance"));
-        Assert.Equal("KTR1, 4 miles final, request landing clearance", ask.Text);
+        var ask = Assert.Single(Said(world, "miles final runway"));
+        Assert.Equal("KTR1, 4 miles final runway 05", ask.Text);
         var goAround = world.Events.First(e => e.Kind == SimEventKind.GoAround);
         double warningSec = (goAround.Tick - ask.Tick) * World.TickSeconds;
         Assert.True(warningSec >= 60, $"only {warningSec:F0}s between the request and the go-around");
@@ -76,7 +76,7 @@ public class PilotRequestTests
                 world.Advance(World.TickSeconds);
             }
 
-            Assert.Single(Said(world, "request landing clearance"));
+            Assert.Single(Said(world, "miles final runway"));
             return;
         }
 

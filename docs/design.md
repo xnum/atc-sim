@@ -187,7 +187,7 @@
 | 已對準 localizer、還沒截獲下滑道，照許可高度飛到 3 海浬會太高，給低一點就來得及（2026-12-03） | request lower |
 | 已對準 localizer、離跑道 3 海浬以外，就算給最低引導高度（2000 呎）到 3 海浬還是太高或太快（2026-12-03） | unable to continue the approach, too high, request vectors（或 too fast） |
 | 截獲 localizer（報告，不是要求；2026-12-02 使用者回報「不知道飛機到底有沒有吃到 ILS」後加） | established localizer runway 05 |
-| 已對準、4 海浬內還沒有落地許可，也沒聽到 continue approach（離決斷點還有一分多鐘） | 4 miles final, request landing clearance |
+| 已對準、4 海浬內還沒有落地許可，也沒聽到 continue approach（離決斷點還有一分多鐘） | 4 miles final runway 05（2026-12-05 前是「request landing clearance」，真實逐字稿裡沒有這種說法，改成雪梨錄音的報位置） |
 | 在航點等待超過 8 分鐘 | how much longer do you expect us to hold? |
 
 主動發話的呼號放最前面，複誦的呼號放最後，聽得出是哪一種。

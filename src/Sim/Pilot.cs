@@ -567,7 +567,7 @@ public sealed class Pilot
                 && Landing is not { Phase: ClearancePhase.ReadBack or ClearancePhase.Executing }
                 && Once(PilotRequest.LandingClearance))
             {
-                Say(env, tick, Phraseology.RequestLandingClearance(a, Math.Ceiling(along)));
+                Say(env, tick, Phraseology.FinalReport(a, Math.Ceiling(along), rwy.Id));
             }
 
             if (a.GlideslopeCaptured)

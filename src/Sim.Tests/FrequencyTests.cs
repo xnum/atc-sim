@@ -181,14 +181,14 @@ public class FrequencyTests
     public void A_request_that_comes_up_while_the_frequency_is_busy_is_said_when_it_clears_not_dropped()
     {
         var (quiet, _, _) = FinalAndFiller();
-        FirstTick(quiet, w => w.Radio.Any(m => m.Text.Contains("request landing clearance")));
-        long asked = quiet.Radio.First(m => m.Text.Contains("request landing clearance")).Tick;
+        FirstTick(quiet, w => w.Radio.Any(m => m.Text.Contains("miles final runway")));
+        long asked = quiet.Radio.First(m => m.Text.Contains("miles final runway")).Tick;
 
         var (busy, _, _) = FinalAndFiller();
         long free = KeepBusyFrom(busy, asked - (long)(1 / World.TickSeconds));
         FirstTick(busy, w => w.Tick > free + 40);
 
-        var request = Assert.Single(busy.Radio, m => m.Text.Contains("request landing clearance"));
+        var request = Assert.Single(busy.Radio, m => m.Text.Contains("miles final runway"));
         Assert.True(free > asked, "the frequency was not busy when the pilot wanted to ask");
         Assert.Equal(free, request.Tick);
     }

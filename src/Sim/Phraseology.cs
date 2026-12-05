@@ -237,8 +237,12 @@ internal static class Phraseology
     public static string EstablishedLocalizer(Aircraft aircraft, string runwayId) =>
         $"{aircraft.SpokenCallsign}, established localizer runway {runwayId}";
 
-    public static string RequestLandingClearance(Aircraft aircraft, double finalNm) =>
-        $"{aircraft.SpokenCallsign}, {finalNm.ToString("0", CultureInfo.InvariantCulture)} miles final, request landing clearance";
+    /// <summary>
+    /// 快到短五邊還沒有落地許可：報位置提醒塔台，不說「request landing clearance」（真實逐字稿裡沒有這種說法；
+    /// 雪梨塔台的錄音是「seven miles final」「final runway 34L」）。
+    /// </summary>
+    public static string FinalReport(Aircraft aircraft, double finalNm, string runway) =>
+        $"{aircraft.SpokenCallsign}, {finalNm.ToString("0", CultureInfo.InvariantCulture)} miles final runway {runway}";
 
     public static string HowLongToHold(Aircraft aircraft) => $"{aircraft.SpokenCallsign}, how much longer do you expect us to hold?";
 

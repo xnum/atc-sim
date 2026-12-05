@@ -140,7 +140,7 @@ public class LandingClearanceTests(ITestOutputHelper output)
 
         Assert.Contains(world.Radio, m => m is { Speaker: Speaker.Controller, Text: "KTR1, continue approach" });
         Assert.Contains(world.Radio, m => m is { Speaker: Speaker.Pilot, Text: "Continue approach, KTR1" });
-        Assert.DoesNotContain(world.Radio, m => m.Text.Contains("request landing clearance"));
+        Assert.DoesNotContain(world.Radio, m => m.Text.Contains("miles final runway"));
         var ga = Assert.Single(world.Events, e => e.Kind == SimEventKind.GoAround);
         Assert.Equal("no landing clearance", ga.Detail);
         Assert.DoesNotContain(world.Events, e => e.Kind == SimEventKind.Landed);
