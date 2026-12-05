@@ -315,7 +315,7 @@ public static class Tutorials
                 new WaitStep("等它碰到下滑道、開始下降。可以按上方的 4× 加速。", cs, w => Find(w, cs)?.GlideslopeCaptured == true),
                 new ActionStep("它開始沿下滑道下降了。許可落地：右鍵點 CAL101，選「許可落地」。沒給的話，飛行員到跑道前會自己重飛。",
                     new Expect(cs, Landing: true)),
-                new WaitStep("等它落地。許可落地那句最後的 wind 是跑道上的風：「wind 040 degrees 8 knots」= 從 040 度方向吹來、8 節。" +
+                new WaitStep("等它落地。許可落地那句最後的 wind 是跑道上的風：「wind 040 degrees 8 knots」= 從 040 度方向吹來、8 節；幾乎沒風時說 wind calm。" +
                     "飛行員落地前要知道風，起飛許可也會帶。右上角也有。", cs, w => Landed(w, cs)),
             },
             airport => new[] { Fix(airport, "SENDA").Move(Fix(airport, "SENDA").BearingTo(Fix(airport, "LUMEN")), 6), Fix(airport, "SENDA"), airport.Runways[0].Threshold });

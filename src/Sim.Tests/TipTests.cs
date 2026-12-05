@@ -23,16 +23,20 @@ public class TipTests
     }
 
     /// <summary>和遊戲一樣每一步問一次（提示框開著時遊戲暫停、不問，這裡講完就當玩家按了知道了）。</summary>
-    private static List<TipText> Watch(World world, TipWatcher watcher, double seconds, Action<double>? each = null)
+    private static List<TipText> Watch(World world, TipWatcher watcher, double seconds, Action<double>? each = null) =>
+        WatchWhen(world, watcher, seconds, each).Select(t => t.Tip).ToList();
+
+    /// <summary>同 <see cref="Watch"/>，加上每則講出來的那一步。</summary>
+    private static List<(TipText Tip, long Tick)> WatchWhen(World world, TipWatcher watcher, double seconds, Action<double>? each = null)
     {
-        var tips = new List<TipText>();
+        var tips = new List<(TipText, long)>();
         double end = world.TimeSeconds + seconds;
         while (world.TimeSeconds < end)
         {
             each?.Invoke(world.TimeSeconds);
             if (watcher.Next(world) is { } tip)
             {
-                tips.Add(tip);
+                tips.Add((tip, world.Tick));
             }
 
             world.Advance(World.TickSeconds);
@@ -149,12 +153,23 @@ public class TipTests
     public void Each_tip_is_told_once_about_the_aircraft_it_happened_to_and_nothing_else_interrupts(Tip tip)
     {
         var (world, seconds, each, callsign) = Scenario(tip);
-        var told = Watch(world, new TipWatcher(Array.Empty<Tip>()), seconds, each is null ? null : t => each(world, t));
+        var told = WatchWhen(world, new TipWatcher(Array.Empty<Tip>()), seconds, each is null ? null : t => each(world, t));
 
         // 只講這一則、只講一次：狀態一直成立的（例如 Heavy 一直在畫面上）也不會每一步再跳出來。
-        var only = Assert.Single(told);
+        var (only, at) = Assert.Single(told);
         Assert.Equal((tip, callsign), (only.Tip, only.Callsign));
         Assert.Contains(callsign, only.Text);
+
+        // 先聽到、再解釋：跳出來時頻率上沒人講到一半，那架講的話已經講完。排隊例外：講的是還沒講出去的那句。
+        if (tip != Tip.Queued)
+        {
+            Assert.DoesNotContain(world.Radio, m => m.Tick <= at && m.EndTick > at);
+        }
+
+        if (tip is not (Tip.Queued or Tip.Heavy))
+        {
+            Assert.Contains(world.Radio, m => m.Callsign == callsign && m.EndTick <= at);
+        }
     }
 
     [Theory]
@@ -200,6 +215,35 @@ public class TipTests
         var told = Watch(world, new TipWatcher(Array.Empty<Tip>()), 300);
 
         Assert.Contains(world.Events, e => e is { Kind: SimEventKind.GoAround, Detail: "no landing clearance" });
+        Assert.Empty(told);
+    }
+
+    [Fact]
+    public void Every_kind_of_instruction_read_back_correctly_says_nothing()
+    {
+        // 整局測試的機器人只給航向、高度、速度、重飛；這裡補上直飛、等待、恢復程序、「到 4 海浬」。
+        var world = new World(Airport, Pilot, seed: 1);
+        var senda = Airport.Fixes.First(f => f.Name == "SENDA");
+        var a = new Aircraft("KTR1", B738, senda.Pos.Move(225, 15), 45, 7000, 220,
+            new[] { new RoutePoint("SENDA", senda.Pos, 6000, 210), new RoutePoint("THR", Rwy.Threshold, 2000, null) });
+        world.Add(a);
+        Command[] said =
+        {
+            new Transmit("KTR1", HeadingDeg: 60, AltitudeFt: 6000),
+            new ProceedDirect("KTR1", "SENDA"),
+            new HoldAt("KTR1", "SENDA"),
+            new ResumeOwnNavigation("KTR1"),
+            new Transmit("KTR1", SpeedKt: 180, SpeedUntilNm: 4),
+        };
+        var told = Watch(world, new TipWatcher(Array.Empty<Tip>()), said.Length * 30, t =>
+        {
+            if (t % 30 == 0 && (int)(t / 30) < said.Length)
+            {
+                world.Issue(said[(int)(t / 30)]);
+            }
+        });
+
+        Assert.Equal(said.Length, world.Radio.Count(m => m is { Speaker: Speaker.Pilot, Callsign: "KTR1" }));
         Assert.Empty(told);
     }
 }

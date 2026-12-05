@@ -510,6 +510,9 @@ public sealed class World
         }
     }
 
+    /// <summary>現在頻率上沒人在講、沒人欠著複誦，也沒有排隊等著講的指令：一段通話講完了。</summary>
+    public bool FrequencyIdle => FrequencyFree(Tick) && _waitingToTransmit.Count == 0;
+
     /// <summary>沒人在講，也沒有人欠著複誦。</summary>
     private bool FrequencyFree(long tick) => tick >= _frequencyBusyUntil && !_aircraft.Any(a => a.Pilot.AwaitingReadback);
 

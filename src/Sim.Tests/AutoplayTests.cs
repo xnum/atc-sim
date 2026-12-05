@@ -62,6 +62,34 @@ public class AutoplayTests(ITestOutputHelper output)
         Assert.True(stuck.Count == 0, "stuck: " + string.Join(", ", stuck));
     }
 
+    [Fact]
+    public void Without_pilot_mistakes_a_whole_shift_never_tells_the_player_about_a_wrong_readback_or_say_again()
+    {
+        // 「複誦錯了」「say again」提示是在比對說的和念回來的值：航向、直飛、等待、恢復程序、重飛速度……
+        // 任何一種指令在念回時被改寫（不是飛行員聽錯），都會變成假的提示，教玩家去糾正一個沒錯的複誦。
+        var world = World.WithTraffic(Catalog, "ZKES", TrafficLevel.Medium, 2, Catalog.Pilot.WithMistakes(0));
+        var bot = new Bot(world);
+        var watcher = new TipWatcher(Array.Empty<Tip>());
+        var told = new List<TipText>();
+        while (world.TimeSeconds < 3600)
+        {
+            for (int i = 0; i < 4 / World.TickSeconds; i++)
+            {
+                world.Advance(World.TickSeconds);
+                if (watcher.Next(world) is { } tip)
+                {
+                    told.Add(tip);
+                }
+            }
+
+            bot.Act();
+        }
+
+        output.WriteLine(string.Join(", ", told.Select(t => $"{t.Tip} {t.Callsign}")));
+        Assert.DoesNotContain(told, t => t.Tip is Tip.ReadbackError or Tip.SayAgain);
+        Assert.Contains(told, t => t.Tip == Tip.Queued); // 這一局確實下了很多指令，不是什麼都沒發生
+    }
+
     /// <summary>
     /// 把每架到場飛機引導到 14 海浬的五邊上，30° 切入，許可進場，建立後許可落地。
     /// 離場：五邊 4 海浬內沒有到場、離上一架起飛許可超過兩分鐘（尾流），就許可隊首起飛，之後讓它自己飛 SID。

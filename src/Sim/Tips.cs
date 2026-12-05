@@ -35,15 +35,22 @@ public sealed class TipWatcher(IEnumerable<Tip> seen)
 
     public IReadOnlyCollection<Tip> Seen => _seen;
 
-    /// <summary>下一則該講的提示；回傳的就算講過了。</summary>
+    private TipText? _pending;
+
+    /// <summary>
+    /// 下一則該講的提示；回傳的就算講過了。看到了先記著，等頻率上那段通話講完才拿出來：
+    /// 「MAYDAY」要先聽到飛行員喊，才解釋它喊了什麼。只有「指令在排隊」當下就講，講的正是還沒輪到的那句。
+    /// </summary>
     public TipText? Next(World world)
     {
-        var tip = FromEvents(world) ?? FromRadio(world) ?? FromState(world);
-        if (tip is not null)
+        _pending ??= FromEvents(world) ?? FromRadio(world) ?? FromState(world);
+        if (_pending is not { } tip || (tip.Tip != Tip.Queued && !world.FrequencyIdle))
         {
-            _seen.Add(tip.Tip);
+            return null;
         }
 
+        _pending = null;
+        _seen.Add(tip.Tip);
         return tip;
     }
 
