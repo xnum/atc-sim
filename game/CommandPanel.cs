@@ -25,6 +25,7 @@ public partial class CommandPanel : Node2D
     private const float HalfHeight = TapeHalfHeight + 56f;
     private const double ClosingSeconds = 0.35;
     private const double ArmWindowDeg = 15;
+    private const float ApproachButtonWidth = 132f;
 
     private static readonly Color Back = new(0.03f, 0.06f, 0.1f, 0.86f);
     private static readonly Color Frame = new("3a536e");
@@ -60,6 +61,13 @@ public partial class CommandPanel : Node2D
     public double? DraftAltitude { get; private set; }
     public double? DraftSpeed { get; private set; }
 
+    /// <summary>
+    /// 這句話要不要帶 ILS 進場許可。真實管制員把切入航向、高度和進場許可併成一句講
+    /// （「turn left heading 020, maintain 3000 until established on the localizer, cleared ILS approach runway 05」），
+    /// 少講一句就少排一次頻率。右鍵選單的「許可 ILS 進場」照舊能單獨講。
+    /// </summary>
+    public bool DraftApproach { get; private set; }
+
     public bool IsOpen => Target is not null && _closingSince is null;
 
     private Vector2 C => GetViewportRect().Size / 2;
@@ -73,6 +81,7 @@ public partial class CommandPanel : Node2D
         DraftTurn = null;
         DraftAltitude = null;
         DraftSpeed = null;
+        DraftApproach = false;
         _unwrappedCursor = null;
         _closingSince = null;
     }
@@ -120,7 +129,14 @@ public partial class CommandPanel : Node2D
     private void Click(Vector2 p)
     {
         Vector2 v = p - C;
-        if (v.Length() <= SendRadius)
+        if (ApproachButton.HasPoint(p))
+        {
+            if (ApproachAvailable)
+            {
+                DraftApproach = !DraftApproach;
+            }
+        }
+        else if (v.Length() <= SendRadius)
         {
             Send();
         }
@@ -149,13 +165,24 @@ public partial class CommandPanel : Node2D
 
     private void Send()
     {
-        if (DraftHeading is null && DraftAltitude is null && DraftSpeed is null)
+        bool approach = DraftApproach && ApproachAvailable;
+        if (DraftHeading is null && DraftAltitude is null && DraftSpeed is null && !approach)
         {
             Target = null; // 沒有要改的，等於放開通話鍵
             return;
         }
 
-        World.Issue(new Transmit(Target!.Callsign, DraftHeading, DraftTurn, DraftAltitude, DraftSpeed));
+        // 同一格模擬時間送進去的指令在同一句講出去（World 先收齊再開口）。
+        if (DraftHeading is not null || DraftAltitude is not null || DraftSpeed is not null)
+        {
+            World.Issue(new Transmit(Target!.Callsign, DraftHeading, DraftTurn, DraftAltitude, DraftSpeed));
+        }
+
+        if (approach)
+        {
+            World.Issue(new ClearedApproach(Target!.Callsign, World.ActiveRunway!.Id));
+        }
+
         _closingSince = Now;
     }
 
@@ -234,6 +261,7 @@ public partial class CommandPanel : Node2D
             DrawCentered(((int)Heading.Normalize(wantHeading)).ToString("000"), C + dir * (CompassRadius + 26), 15, accent);
         }
 
+        DrawApproachButton();
         DrawTape(a, -1, SpeedValues, a.IasKt, DraftSpeed, a.Pilot.Speed, "KT", v => $"{v:0}", expect?.SpeedKt, a.Type.AcceptsSpeed);
         DrawTape(a, 1, AltitudeValues, a.AltitudeFt, DraftAltitude, a.Pilot.Altitude, "FT", v => $"{v / 100:000}", expect?.AltitudeFt);
 
@@ -290,8 +318,33 @@ public partial class CommandPanel : Node2D
         DrawLine(C + nose * SendRadius, C + nose * (CompassRadius - 18), Current with { A = 0.7f }, 2f, true);
         DrawAircraftSymbol(a.HeadingDeg);
         DrawArc(C, SendRadius, 0, Mathf.Tau, 48, Current with { A = 0.5f }, 1f, true);
-        bool hasDraft = DraftHeading is not null || DraftAltitude is not null || DraftSpeed is not null;
+        bool hasDraft = DraftHeading is not null || DraftAltitude is not null || DraftSpeed is not null || (DraftApproach && ApproachAvailable);
         DrawCentered(hasDraft ? "點中心飛機送出" : "", C + new Vector2(0, CompassRadius + 44), 13, Draft);
+    }
+
+    /// <summary>標題列中間的「許可 ILS」開關：選了是青色實框（跟其他準備中的值一樣），說不出口時灰掉。</summary>
+    private Rect2 ApproachButton => new(C + new Vector2(-ApproachButtonWidth / 2, -HalfHeight + 10), new Vector2(ApproachButtonWidth, 28));
+
+    private bool ApproachAvailable => Target is { } t && SpecialCommands.IsAvailable(World, t, SpecialCommand.ClearedIlsApproach);
+
+    private void DrawApproachButton()
+    {
+        Rect2 r = ApproachButton;
+        string label = $"許可 ILS {World.ActiveRunway?.Id}";
+        if (!ApproachAvailable)
+        {
+            DrawRect(r, Dim with { A = 0.6f }, filled: false, width: 1f);
+            DrawCentered(label, r.GetCenter(), 14, Dim with { A = 0.6f });
+            return;
+        }
+
+        if (r.HasPoint(_mouse))
+        {
+            DrawRect(r, ScaleColor with { A = 0.12f });
+        }
+
+        DrawRect(r, DraftApproach ? Draft : ScaleColor, filled: false, width: DraftApproach ? 2f : 1f);
+        DrawCentered(label, r.GetCenter(), 14, DraftApproach ? Draft : ScaleColor);
     }
 
     private void DrawHeadingClearance(Clearance<LateralClearance> c)

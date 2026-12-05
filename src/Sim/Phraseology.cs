@@ -54,23 +54,33 @@ internal static class Phraseology
                 break;
         }
 
+        // 和進場許可同一句時，高度講成「保持到截獲 localizer」，速度放在許可後面，
+        // 照真實的順序：航向、高度 until established、cleared ILS、速度（見 docs/transcript-research.md）。
+        string until = approach is not null ? UntilEstablished : "";
         if (altitudeFt is { } alt)
         {
-            parts.Add(alt < aircraft.AltitudeFt - 50 ? $"descend and maintain {Ft(alt)}"
+            parts.Add((alt < aircraft.AltitudeFt - 50 ? $"descend and maintain {Ft(alt)}"
                 : alt > aircraft.AltitudeFt + 50 ? $"climb and maintain {Ft(alt)}"
-                : $"maintain {Ft(alt)}");
+                : $"maintain {Ft(alt)}") + until);
         }
 
-        if (speedKt is { } spd)
-        {
-            parts.Add(spd < aircraft.IasKt - 2 ? $"reduce speed {spd:0} knots"
+        string? speed = speedKt is { } spd
+            ? spd < aircraft.IasKt - 2 ? $"reduce speed {spd:0} knots"
                 : spd > aircraft.IasKt + 2 ? $"increase speed {spd:0} knots"
-                : $"maintain {spd:0} knots");
+                : $"maintain {spd:0} knots"
+            : null;
+        if (speed is not null && approach is null)
+        {
+            parts.Add(speed);
         }
 
         if (approach is not null)
         {
             parts.Add($"cleared ILS approach runway {approach}");
+            if (speed is not null)
+            {
+                parts.Add(speed);
+            }
         }
 
         if (landing is not null)
@@ -125,10 +135,10 @@ internal static class Phraseology
 
         if (altitudeFt is { } alt)
         {
-            parts.Add($"maintain {Ft(alt)}");
+            parts.Add($"maintain {Ft(alt)}" + (approach is not null ? " until established" : ""));
         }
 
-        if (speedKt is { } spd)
+        if (speedKt is { } spd && approach is null)
         {
             parts.Add($"speed {spd:0}");
         }
@@ -136,6 +146,10 @@ internal static class Phraseology
         if (approach is not null)
         {
             parts.Add($"cleared ILS approach runway {approach}");
+            if (speedKt is { } s)
+            {
+                parts.Add($"speed {s:0}");
+            }
         }
 
         if (landing is not null)
@@ -245,6 +259,8 @@ internal static class Phraseology
 
         return words;
     }
+
+    private const string UntilEstablished = " until established on the localizer";
 
     private static string Ft(double ft) => ft.ToString("0", CultureInfo.InvariantCulture);
 }

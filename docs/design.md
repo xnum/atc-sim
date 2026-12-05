@@ -56,6 +56,7 @@
 - 選定但未送出的值以空心游標（bug）標示；航向預覽同時畫在地圖上，從飛機拉出。
 - 轉向預設走最短方向；游標沿羅盤掃過的方向可指定反向大轉。規則：游標先經過機頭方向（±15°），再沿圓環掃超過 180° 才點，就是反向大轉；沒經過機頭、或中途離開圓環，一律走最短方向。這樣游標從任意位置移進羅盤時不會誤觸大轉。（暫定，待試玩）
 - **點中心飛機 = 送出**，所有修改合併成一句通話；**點面板外 = 取消**（還沒開口）。
+- 標題列中間「許可 ILS 05」（2026-12-05，查真實逐字稿後使用者選先做這個，見 [transcript-research.md](transcript-research.md)）：可以跟航向、高度、速度一起送出，講成一句「turn right heading 020, descend and maintain 3000 until established on the localizer, cleared ILS approach runway 05, reduce speed 180 knots」，複誦「…maintain 3000 until established, cleared ILS approach runway 05, speed 180…」。真實管制員給切入航向時幾乎都這樣一句講完；拆成兩句就多排一次頻率。順序照真實的：航向、高度（加 until established on the localizer）、進場許可、速度。只按這個鈕也能單獨送出。說不出口的時候（和右鍵選單同一條件）灰掉。右鍵選單的「許可 ILS 進場」照舊。
 - **面板開著時時間繼續走。** 滾輪仍可縮放地圖。
 - 再點一次已選的值可取消該項；什麼都沒選就點中心，等於放開通話鍵，不送出。
 - 游標顏色：青色空心 = 準備中還沒說；洋紅空心 = 說了等複誦；洋紅實心 = 飛行員複誦的值。

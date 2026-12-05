@@ -96,7 +96,7 @@
 
 每一個字都占頻率時間，只增加通話量、不增加判斷的，排在後面。
 
-1. **航向＋高度＋ILS 許可一句講完**。真實管制員每架到場機都這樣講；遊戲現在要講兩句，頻率忙時多一句就多一次排隊。做法可以是面板上多一個「許可 ILS」的選項，跟航向、高度一起送出，講成「turn left heading 020, maintain 3000 until established on the localizer, cleared ILS approach runway 05」。小，馬上能感覺到差別。
+1. **航向＋高度＋ILS 許可一句講完**（2026-12-05 已做：指令面板標題列的「許可 ILS 05」）。真實管制員每架到場機都這樣講；遊戲現在要講兩句，頻率忙時多一句就多一次排隊。做法可以是面板上多一個「許可 ILS」的選項，跟航向、高度一起送出，講成「turn left heading 020, maintain 3000 until established on the localizer, cleared ILS approach runway 05」。小，馬上能感覺到差別。
 2. **到場機報到，要管制員回**。每一份逐字稿都有。到場機進來時講「Approach, Dynasty 101, descending 11000, SENDA arrival」，玩家對它下的第一個指令就算回應（radar contact 加上指令）；沒回應一段時間再叫一次。頻率會更忙，配合把語速調到每秒 3 字左右，總占用率大概不變，但組成更像真的。
 3. **「立刻起飛」與帶理由的進跑道**。`cleared for immediate takeoff` 讓飛行員反應延遲變短、滑跑更早開始；`line up and wait, traffic X mile final` 只是講法。條件式進跑道（「behind landing traffic, line up and wait behind」）讓等待點上的飛機在到場機落地後自己進跑道，省一次通話，是單跑道混合運轉的實用工具。
 4. **速度講到哪裡為止**。速度帶旁加「到 4 海浬／到 5 海浬」，或右鍵「保持速度到 4 海浬」，講成「160 knots until 4 miles final」。給玩家多一個壓縮五邊間隔的工具。
