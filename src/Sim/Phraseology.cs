@@ -16,11 +16,12 @@ internal static class Phraseology
     /// </summary>
     public sealed record Content(
         LateralClearance? Lateral, double? AltitudeFt, double? SpeedKt, string? Approach, LandingClearance? Landing, GroundClearance? Ground = null,
-        string? RadarContact = null, string? Wind = null, int? Number = null, int? Qnh = null, double? SpeedUntilNm = null);
+        string? RadarContact = null, string? Wind = null, int? Number = null, int? Qnh = null, double? SpeedUntilNm = null,
+        string? Traffic = null);
 
     public static string Instruction(Aircraft aircraft, Content content)
     {
-        var (lateral, altitudeFt, speedKt, approach, landing, ground, radarContact, wind, number, qnh, speedUntilNm) = content;
+        var (lateral, altitudeFt, speedKt, approach, landing, ground, radarContact, wind, number, qnh, speedUntilNm, traffic) = content;
         var parts = new List<string> { aircraft.SpokenCallsign };
         if (radarContact is not null)
         {
@@ -44,6 +45,10 @@ internal static class Phraseology
                 break;
             case GroundClearance.CancelTakeoff:
                 parts.Add("hold position, cancel takeoff clearance");
+                break;
+            case GroundClearance.LineUpBehind:
+                // 條件放前面、句尾再說一次 behind（ICAO PANS-ATM 的條件式許可；蘇黎世「behind Lufthansa line up runway 28 behind」）。
+                parts.Add($"behind landing {traffic}, line up and wait runway {rwy} behind");
                 break;
         }
 
@@ -129,7 +134,7 @@ internal static class Phraseology
 
     public static string Readback(Aircraft aircraft, Content content, double? unableSpeedKt, double? unableAltitudeFt = null)
     {
-        var (lateral, altitudeFt, speedKt, approach, landing, ground, _, _, _, qnh, speedUntilNm) = content;
+        var (lateral, altitudeFt, speedKt, approach, landing, ground, _, _, _, qnh, speedUntilNm, traffic) = content;
         string until = speedUntilNm is { } u ? $" until {u:0} miles" : "";
         var parts = new List<string>();
         string rwy = aircraft.DepartureRunway?.Id ?? "";
@@ -143,6 +148,9 @@ internal static class Phraseology
                 break;
             case GroundClearance.CancelTakeoff:
                 parts.Add("holding position");
+                break;
+            case GroundClearance.LineUpBehind:
+                parts.Add($"behind landing {traffic}, line up and wait runway {rwy} behind"); // 條件式許可一定要連條件一起複誦
                 break;
         }
 

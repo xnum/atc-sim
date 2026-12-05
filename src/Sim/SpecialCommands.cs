@@ -1,3 +1,5 @@
+using AtcSim.Sim.Data;
+
 namespace AtcSim.Sim;
 
 /// <summary>右鍵選單上的特殊指令。順序固定，畫面照這個順序列出，讓位置形成肌肉記憶。</summary>
@@ -13,6 +15,7 @@ public enum SpecialCommand
     LineUpAndWait,
     ClearedForTakeoff,
     CancelTakeoffClearance,
+    LineUpBehind,
 }
 
 public static class SpecialCommands
@@ -36,7 +39,8 @@ public static class SpecialCommands
         bool thresholdFree = !world.Aircraft.Any(o => o != aircraft
             && (o.Phase is FlightPhase.LiningUp or FlightPhase.LinedUp
                 || (o.Phase == FlightPhase.Holding
-                    && (IsPending(o.Pilot.Ground, GroundClearance.LineUpAndWait) || IsPending(o.Pilot.Ground, GroundClearance.Takeoff)))));
+                    && (IsPending(o.Pilot.Ground, GroundClearance.LineUpAndWait) || IsPending(o.Pilot.Ground, GroundClearance.Takeoff)
+                        || o.Pilot.Ground is { Commanded: GroundClearance.LineUpBehind } && Active(o.Pilot.Ground)))));
         bool onGround = aircraft.Phase is FlightPhase.LiningUp or FlightPhase.LinedUp or FlightPhase.TakeoffRoll;
         bool onApproach = Active(aircraft.Pilot.Approach);
         return command switch
@@ -48,7 +52,11 @@ public static class SpecialCommands
             SpecialCommand.ClearedToLand => airborne && onApproach && !Cleared(aircraft.Pilot.Landing) && LandingBlocker(world, aircraft) is null,
             SpecialCommand.ContinueApproach => airborne && onApproach && !Active(aircraft.Pilot.Landing),
             SpecialCommand.GoAround => airborne && onApproach,
-            SpecialCommand.LineUpAndWait => aircraft.Phase == FlightPhase.Holding && thresholdFree && !Active(aircraft.Pilot.Ground),
+            // 條件式進跑道還在等的時候，可以改成馬上進跑道（不等那架了）。
+            SpecialCommand.LineUpAndWait => aircraft.Phase == FlightPhase.Holding && thresholdFree
+                && (!Active(aircraft.Pilot.Ground) || aircraft.Pilot.Ground!.Commanded == GroundClearance.LineUpBehind),
+            SpecialCommand.LineUpBehind => aircraft.Phase == FlightPhase.Holding && thresholdFree && !Active(aircraft.Pilot.Ground)
+                && LandingTraffic(world, aircraft) is not null,
             SpecialCommand.ClearedForTakeoff => !aircraft.TakeoffCleared && !IsPending(aircraft.Pilot.Ground, GroundClearance.Takeoff)
                 && (aircraft.Phase is FlightPhase.LiningUp or FlightPhase.LinedUp
                     || (aircraft.Phase == FlightPhase.Holding && thresholdFree)),
@@ -115,6 +123,19 @@ public static class SpecialCommands
 
         return null;
     }
+
+    /// <summary>
+    /// 條件式進跑道要等的那架：這條跑道五邊上最前面、已對準 localizer 的到場機（等待點上的飛行員看得到、認得出的那架）。
+    /// 選單能不能按、送出時填哪一架、飛行員等到什麼時候，都用這個定義。
+    /// </summary>
+    public static Aircraft? LandingTraffic(World world, Aircraft departure) =>
+        departure.DepartureRunway is not { } rwy ? null
+            : world.Aircraft.Where(o => o != departure && IsLandingTraffic(o, rwy)).MinBy(o => Ils.AlongTrackNm(rwy, o.Position));
+
+    /// <summary>還是五邊上要落在這條跑道的飛機：在空中、已許可這條跑道的進場而且對準了、還沒過跑道頭。</summary>
+    public static bool IsLandingTraffic(Aircraft a, Runway rwy) =>
+        !a.HandedOff && a.Phase == FlightPhase.Airborne && a.ApproachRunway?.Id == rwy.Id && a.LocalizerCaptured
+        && Ils.AlongTrackNm(rwy, a.Position) > 0;
 
     /// <summary>這個許可已經送出（含排隊等頻率）、飛行員還沒執行。</summary>
     private static bool IsPending(Clearance<GroundClearance>? c, GroundClearance value) =>

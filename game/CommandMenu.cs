@@ -24,6 +24,7 @@ public partial class CommandMenu : PopupMenu
         [SpecialCommand.LineUpAndWait] = "進跑道等待",
         [SpecialCommand.ClearedForTakeoff] = "許可起飛",
         [SpecialCommand.CancelTakeoffClearance] = "取消起飛許可",
+        [SpecialCommand.LineUpBehind] = "等落地機過後進跑道",
     };
 
     private readonly PopupMenu _fixes = new();
@@ -107,6 +108,7 @@ public partial class CommandMenu : PopupMenu
                 SpecialCommand.LineUpAndWait => new LineUpAndWait(cs),
                 SpecialCommand.ClearedForTakeoff => new ClearedForTakeoff(cs),
                 SpecialCommand.CancelTakeoffClearance => new CancelTakeoff(cs),
+                SpecialCommand.LineUpBehind when SpecialCommands.LandingTraffic(World, _target) is { } traffic => new LineUpBehind(cs, traffic.Callsign),
                 _ => null,
             };
             if (command is not null)
@@ -155,7 +157,9 @@ public partial class CommandMenu : PopupMenu
             // 跑道沒淨空時寫出是誰擋著，玩家才知道要等什麼。
             string reason = command == SpecialCommand.ClearedToLand && !available
                 && aircraft.Pilot.Approach is { Phase: not (ClearancePhase.Unable or ClearancePhase.SayAgain or ClearancePhase.NoResponse) }
-                && SpecialCommands.LandingBlocker(World, aircraft) is { } blocker ? $"（{blocker}）" : "";
+                && SpecialCommands.LandingBlocker(World, aircraft) is { } blocker ? $"（{blocker}）"
+                : command == SpecialCommand.LineUpBehind && available && SpecialCommands.LandingTraffic(World, aircraft) is { } traffic ? $"（{traffic.Callsign}）"
+                : "";
             string text = (wanted ? "▶ " : "") + Labels[command] + reason;
             if (GetItemText(index) != text)
             {

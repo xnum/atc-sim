@@ -79,7 +79,7 @@ public sealed record LandingClearance(string Runway, bool Cleared);
 public sealed record SpeedClearance(double Kt, double? UntilNm = null);
 
 /// <summary>塔台給離場飛機的跑道許可。</summary>
-public enum GroundClearance { LineUpAndWait, Takeoff, CancelTakeoff }
+public enum GroundClearance { LineUpAndWait, Takeoff, CancelTakeoff, LineUpBehind }
 
 public enum Speaker { Controller, Pilot }
 
@@ -110,7 +110,8 @@ internal sealed record PilotEnvironment(
     Func<long, bool> RoutineCallAllowed,
     string Facility = "",
     Weather? Weather = null,
-    Func<Aircraft, int>? LandingNumber = null);
+    Func<Aircraft, int>? LandingNumber = null,
+    Func<string, Aircraft?>? Find = null);
 
 /// <summary>
 /// 一架飛機的飛行員：收到通話，延遲後複誦，再延遲後操作自動駕駛。
@@ -165,6 +166,11 @@ public sealed class Pilot
 
     /// <summary>離場飛機的跑道許可（進跑道等待、起飛、取消起飛）。離地後清除。</summary>
     public Clearance<GroundClearance>? Ground { get; private set; }
+
+    private string? _lineUpTraffic;
+
+    /// <summary>條件式進跑道等的那架到場機（呼號）；Ground 不是條件式進跑道時為 null。</summary>
+    public string? LineUpTraffic => Ground is { Commanded: GroundClearance.LineUpBehind } ? _lineUpTraffic : null;
 
     /// <summary>飛行員最近一次開口的時間（步數），畫面用來做飛機脈衝。</summary>
     public long? LastTransmissionTick { get; private set; }
@@ -236,6 +242,10 @@ public sealed class Pilot
                 break;
             case LineUpAndWait:
                 Ground = Supersede(Ground, GroundClearance.LineUpAndWait, tick);
+                break;
+            case LineUpBehind c:
+                Ground = Supersede(Ground, GroundClearance.LineUpBehind, tick);
+                _lineUpTraffic = c.Traffic;
                 break;
             case ClearedForTakeoff:
                 Ground = Supersede(Ground, GroundClearance.Takeoff, tick);
@@ -345,6 +355,7 @@ public sealed class Pilot
         {
             Ground = Speak(gnd, tick, id);
             t.Ground = gnd.Commanded;
+            t.Traffic = gnd.Commanded == GroundClearance.LineUpBehind ? Spoken(_lineUpTraffic!, env) : null;
         }
 
         // 對還沒聯絡上的到場機講的第一句，前面加「Kestrel Approach, radar contact」，這句就是對報到的回應。
@@ -356,7 +367,7 @@ public sealed class Pilot
         t.Qnh = t.Contact ? env.Weather?.Atis(now).Qnh : null;
         string text = Phraseology.Instruction(_aircraft,
             new(t.Lateral, t.Altitude, t.Speed, t.Approach, t.Landing, t.Ground, RadarContact: t.Contact ? env.Facility : null,
-                Wind: wind, Number: number, Qnh: t.Qnh, SpeedUntilNm: t.SpeedUntilNm));
+                Wind: wind, Number: number, Qnh: t.Qnh, SpeedUntilNm: t.SpeedUntilNm, Traffic: t.Traffic));
         var message = new RadioMessage(tick, _aircraft.Callsign, Speaker.Controller, text, model.SpeechTicks(text));
         env.Radio(message);
         t.ReadbackTick = message.EndTick + t.ReadbackDelayTicks;
@@ -407,12 +418,43 @@ public sealed class Pilot
         }
 
         MonitorApproach(tick, env);
+        LineUpBehindTraffic(tick, env);
         SayAnnouncements(tick, env);
         if (env.FrequencyFree(tick))
         {
             MakeRequests(tick, env);
         }
     }
+
+    /// <summary>
+    /// 條件式進跑道：複誦後在等待點看著那架到場機。它落地（開始落地滑跑）或已經離開跑道，就自己進跑道等待；
+    /// 它不再是五邊上要落地的飛機（重飛、被叫去別的航向、交接走了），條件不會成立，就留在等待點並說出來，
+    /// 管制員要重新給指令。
+    /// </summary>
+    private void LineUpBehindTraffic(long tick, PilotEnvironment env)
+    {
+        if (Ground is not { ReadBack: GroundClearance.LineUpBehind, Phase: ClearancePhase.Executing }
+            || _aircraft is not { Phase: FlightPhase.Holding, DepartureRunway: { } dep })
+        {
+            return;
+        }
+
+        var traffic = env.Find?.Invoke(_lineUpTraffic!);
+        if (traffic is null || traffic.Phase == FlightPhase.Rollout)
+        {
+            if (!env.ThresholdOccupied(dep, _aircraft))
+            {
+                _aircraft.LineUp();
+            }
+        }
+        else if (!SpecialCommands.IsLandingTraffic(traffic, dep))
+        {
+            Ground = null;
+            Announce(env, tick, $"Holding position, {traffic.SpokenCallsign} is not landing, {_aircraft.SpokenCallsign}");
+        }
+    }
+
+    private static string Spoken(string callsign, PilotEnvironment env) => env.Find?.Invoke(callsign)?.SpokenCallsign ?? callsign;
 
     /// <summary>
     /// 飛行員自己的通報（重飛、看到跑道上有飛機不進去）：動作已經做了，話要等頻率空出來才講。
@@ -789,7 +831,8 @@ public sealed class Pilot
             ? $"Unable to stop, continuing takeoff, {_aircraft.SpokenCallsign}"
             : Phraseology.Readback(_aircraft,
                 new(lateral, altitude, speed, ownsApproach ? t.Approach : null, ownsLanding ? t.Landing : null, ownsGround ? t.Ground : null,
-                    Qnh: t.Contact ? t.Qnh : null, SpeedUntilNm: speed is not null ? t.SpeedUntilNm : null),
+                    Qnh: t.Contact ? t.Qnh : null, SpeedUntilNm: speed is not null ? t.SpeedUntilNm : null,
+                    Traffic: ownsGround ? t.Traffic : null),
                 unableSpeed, unableAltitude));
     }
 
@@ -827,6 +870,8 @@ public sealed class Pilot
                 case GroundClearance.CancelTakeoff:
                     _aircraft.CancelTakeoff();
                     break;
+                case GroundClearance.LineUpBehind:
+                    break; // 先在等待點等那架落地，見 LineUpBehindTraffic
             }
 
             Ground = gnd with { Phase = ClearancePhase.Executing, PhaseTick = tick };
@@ -1022,5 +1067,8 @@ public sealed class Pilot
         public string? Approach { get; set; }
         public LandingClearance? Landing { get; set; }
         public GroundClearance? Ground { get; set; }
+
+        /// <summary>條件式進跑道等的那架（念法）。</summary>
+        public string? Traffic { get; set; }
     }
 }

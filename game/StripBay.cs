@@ -224,7 +224,8 @@ public partial class StripBay : Node2D
         DrawString(_sans, new Vector2(x, line2), PhaseText(a), fontSize: 13, modulate: status);
         if (a.Pilot.Ground is { } ground)
         {
-            ClearanceText.Draw(this, _sans, 13, World.TimeSeconds, new Vector2(x + 140, line2), ground, GroundText, Text);
+            ClearanceText.Draw(this, _sans, 13, World.TimeSeconds, new Vector2(x + 140, line2), ground,
+                g => g == GroundClearance.LineUpBehind ? $"等 {a.Pilot.LineUpTraffic} 落地後進跑道" : GroundText(g), Text);
         }
     }
 
