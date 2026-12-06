@@ -243,6 +243,49 @@ public class PilotRequestTests
         Assert.True(aircraft.DistanceToThresholdNm > 8, $"said at {aircraft.DistanceToThresholdNm:F1}nm");
     }
 
+    /// <summary>
+    /// 邊界上的太快也要講（2026-12-06 使用者：B738 給 220 節守到 5 海浬，飛行員沒講就在 3 海浬重飛；
+    /// 「我想讓它飛快一點，節奏比較適中，它辦不到我就改給 210 節而已」）。誤報的代價只是改慢一點，所以太快寧可早講。
+    /// 照那一局：三邊加速到 220、轉五邊截獲。不理它就重飛；聽到就改 210 節，照樣落地。
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Just_too_fast_is_still_warned_about_and_slowing_a_little_is_enough(bool slowDown)
+    {
+        var (world, aircraft) = Setup(OnApproach(13, rightNm: 2), Rwy.CourseDeg - 30, 3000, 220);
+        world.Issue(new Transmit(aircraft.Callsign, SpeedKt: 220));
+        world.Issue(new ClearedApproach(aircraft.Callsign, "05"));
+        world.Issue(new ClearedToLand(aircraft.Callsign, "05"));
+
+        RadioMessage? unable = null;
+        while (world.TimeSeconds < 600 && world.Aircraft.Contains(aircraft)
+            && !world.Events.Any(e => e.Kind is SimEventKind.GoAround or SimEventKind.Landed))
+        {
+            world.Advance(World.TickSeconds);
+            if (unable is null && Said(world, "unable").FirstOrDefault() is { } said)
+            {
+                unable = said;
+                Assert.Equal("KTR1, unable to continue the approach, too fast, request vectors", said.Text);
+                Assert.True(aircraft.DistanceToThresholdNm > 8, $"said at {aircraft.DistanceToThresholdNm:F1}nm");
+                if (slowDown)
+                {
+                    world.Issue(new Transmit(aircraft.Callsign, SpeedKt: 210));
+                }
+            }
+        }
+
+        Assert.NotNull(unable);
+        if (slowDown)
+        {
+            Assert.Contains(world.Events, e => e.Kind == SimEventKind.Landed);
+        }
+        else
+        {
+            Assert.Equal("unstable approach, too fast", Assert.Single(world.Events, e => e.Kind == SimEventKind.GoAround).Detail);
+        }
+    }
+
     [Theory]
     [InlineData("B738", 10, 900)]
     [InlineData("A333", 12, 1200)] // 剛好在邊界上：寧可不講

@@ -920,7 +920,8 @@ public sealed class Aircraft
     /// 飛行員心算（已對準 localizer 時）：從現在起全力下降追下滑道、追上後照常減速，到穩定檢查點（3 海浬）時
     /// 會是 "too high"、"too fast"，還是來得及（null）。指定速度照樣守到 5 海浬（說了 until 4 miles 就是 4）。
     /// 下滑道上方的飛機最低只降到 <paramref name="floorFt"/>：許可高度（現在的許可夠不夠），或管制員能給的最低高度（怎樣都辦不到嗎）。
-    /// 用和實際飛行同一套能量公式，每步 0.05 海浬；判斷留一點餘裕，寧可晚講也不要講錯。
+    /// 用和實際飛行同一套能量公式，每步 0.05 海浬。太高留餘裕、寧可晚講（誤報會讓玩家把能落地的飛機帶出去重來）；
+    /// 太快反過來寧可早講（誤報的代價只是玩家把速度改慢一點，2026-12-06 使用者）。
     /// </summary>
     internal string? PredictUnstableAtGate(double floorFt)
     {
@@ -971,7 +972,7 @@ public sealed class Aircraft
         }
 
         return !onGlideslope && alt > Ils.GlidepathFt(rwy, Ils.StabilizationGateNm) + UnstableMarginFt ? "too high"
-            : ias > Type.ApproachSpeedKt + 20 + UnstableMarginKt ? "too fast"
+            : ias > Type.ApproachSpeedKt + 20 - UnstableMarginKt ? "too fast"
             : null;
     }
 
