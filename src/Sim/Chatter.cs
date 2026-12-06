@@ -58,14 +58,14 @@ public static class Chatter
         {
             "callsign" => a.SpokenCallsign,
             "facility" => env.Facility,
-            "runway" => (a.ApproachRunway ?? a.DepartureRunway ?? env.Runway(null))?.Id ?? "",
+            "runway" => env.RunwayOf(a)?.Id ?? "",
             "altitude" => (Math.Round(a.AltitudeFt / 100) * 100).ToString("0", CultureInfo.InvariantCulture) + " feet",
             "qnh" => atis?.Qnh.ToString(CultureInfo.InvariantCulture) ?? "",
             "qnhWrong" => atis is null ? "" : (atis.Qnh - 1).ToString(CultureInfo.InvariantCulture), // 還用著上一份 ATIS 的數字
             "wind" => env.Weather?.WindNow(now).Spoken ?? "wind calm",
             "atis" => atis is null ? "" : Phonetic.Of(atis.Letter),
             "number" => (env.LandingNumber?.Invoke(a) ?? 1).ToString(CultureInfo.InvariantCulture),
-            "miles" => (a.ApproachRunway ?? env.Runway(null)) is { } rwy
+            "miles" => env.RunwayOf(a) is { } rwy
                 ? Math.Round(Vec2.Distance(a.Position, rwy.Threshold)).ToString("0", CultureInfo.InvariantCulture)
                 : "",
             var other => throw new InvalidOperationException($"Unknown chatter placeholder {{{other}}}"),

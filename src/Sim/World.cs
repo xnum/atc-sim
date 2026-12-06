@@ -49,7 +49,8 @@ public sealed class World
     private readonly List<string> _waitingToTransmit = new();
     private long _frequencyBusyUntil;
     private double _accumulator;
-    private (long Tick, Aircraft Aircraft)? _lastTakeoff;
+    /// <summary>每條跑道上一架開始起飛滑跑的飛機。平行跑道相距 760 公尺以上，起飛尾流各算各的（ICAO Doc 4444 5.8.3）。</summary>
+    private readonly Dictionary<string, (long Tick, Aircraft Aircraft)> _lastTakeoff = new();
 
     // 正在緊急的飛機，各自帶著宣告當下已對準或在跑道上的到場機（它們比緊急機先落地不算插隊）。
     // 隨機的緊急同時最多一架；油量不足是管制員造成的，可以和別的同時發生。
@@ -73,9 +74,8 @@ public sealed class World
         _spawns = new Queue<ScheduledSpawn>(spawns.OrderBy(s => s.Tick));
         _pilotEnv = new PilotEnvironment(pilot, _rng, FixPosition, FindRunway, IsRunwayOccupied, IsThresholdOccupied, OnRadio, _events.Add,
             tick => tick >= _frequencyBusyUntil, FrequencyFree, RoutineCallAllowed, airport?.Name ?? "", Weather,
-            a => ArrivalOrder() is var order && order.Contains(a) ? order.ToList().IndexOf(a) + 1 : 1,
-            cs => _aircraft.FirstOrDefault(a => a.Callsign == cs), ApproachRoute, ChatterAllowed,
-            (tick, a, chatter) => _chatter.Add(new ChatterRecord(tick, a.Callsign, chatter.Id)));
+            LandingNumber, cs => _aircraft.FirstOrDefault(a => a.Callsign == cs), ApproachRoute, ChatterAllowed,
+            (tick, a, chatter) => _chatter.Add(new ChatterRecord(tick, a.Callsign, chatter.Id)), ExpectedRunway);
     }
 
     public AirportData? Airport { get; }
@@ -131,12 +131,13 @@ public sealed class World
     /// Heavy 開始起飛滑跑後，Medium / Light 還要等幾秒才能開始滑跑（<see cref="DepartureWakeSec"/>）；不用等為 0。
     /// 從 Heavy 開始滑跑算到下一架開始滑跑，和記尾流間隔不足用的是同一個時間。離場進度條的碼錶就是這個。
     /// </summary>
-    public double DepartureWakeWaitSec => _lastTakeoff is var (tick, leader) && leader.Type.Wake == WakeCategory.Heavy
-        ? Math.Max(0, DepartureWakeSec - (Tick - tick) * TickSeconds)
-        : 0;
+    public double DepartureWakeWaitSec(Runway runway) =>
+        _lastTakeoff.TryGetValue(runway.Id, out var last) && last.Aircraft.Type.Wake == WakeCategory.Heavy
+            ? Math.Max(0, DepartureWakeSec - (Tick - last.Tick) * TickSeconds)
+            : 0;
 
     /// <summary>
-    /// 五邊間隔標記：每架已截獲 LOC 的到場機後方，下一架（到場進度條上的下一架，玩家排過就照玩家的）最近能到哪裡。
+    /// 五邊間隔標記：每架已截獲 LOC 的到場機後方，下一架（到場進度條上同一條跑道的下一架，玩家排過就照玩家的）最近能到哪裡。
     /// 間隔取 3 海浬雷達隔離和尾流間隔較大的那個，標在延長線上；後機超過這條線就是太近了。
     /// 真實雷達也有類似的工具（例如希斯洛的時間尾流間隔標記）。只畫位置，不判斷夠不夠。
     /// </summary>
@@ -146,8 +147,9 @@ public sealed class World
         var markers = new List<FinalSpacingMarker>();
         for (int i = 0; i + 1 < order.Count; i++)
         {
-            var (leader, follower) = (order[i], order[i + 1]);
-            if (!leader.LocalizerCaptured || leader.ApproachRunway is not { } rwy)
+            var leader = order[i];
+            if (!leader.LocalizerCaptured || leader.ApproachRunway is not { } rwy
+                || order.Skip(i + 1).FirstOrDefault(a => ExpectedRunway(a)?.Id == rwy.Id) is not { } follower)
             {
                 continue;
             }
@@ -163,6 +165,7 @@ public sealed class World
 
     /// <summary>
     /// 到場進度條的順序，最上面是下一架落地的。
+    /// 多跑道時各跑道混在同一張表上，依各自要落的跑道（<see cref="ExpectedRunway"/>）量距離；「下一架」看同一條跑道的。
     /// 自動排序：跑道上和已對準 localizer 的排前面，依離跑道頭的距離；其他依直線距離。
     /// 直線距離不是還要飛的距離（三邊上的飛機離跑道近、卻還要飛很久），所以已對準的一律排在還沒對準的前面。
     /// 玩家在進度條上拖過順序（<see cref="SetArrivalSequence"/>）就照玩家排的：排過的照順序，
@@ -172,11 +175,10 @@ public sealed class World
     /// </summary>
     public IReadOnlyList<Aircraft> ArrivalOrder()
     {
-        var rwy = ActiveRunway;
         var auto = _aircraft
             .Where(a => !a.IsDeparture)
             .OrderBy(a => a.OnRunway is null && !a.LocalizerCaptured)
-            .ThenBy(a => rwy is null ? a.Position.Length : Vec2.Distance(a.Position, rwy.Threshold))
+            .ThenBy(a => ExpectedRunway(a) is { } rwy ? Vec2.Distance(a.Position, rwy.Threshold) : a.Position.Length)
             .ToList();
         if (_arrivalSequence is null)
         {
@@ -213,8 +215,27 @@ public sealed class World
     /// <summary>目前分數，由事件算出。</summary>
     public int Score => Scoring.Total(_events);
 
-    /// <summary>使用中的跑道。目前只有一條。</summary>
+    /// <summary>機場的第一條跑道。單跑道機場就是那一條；多跑道時看每架自己的 <see cref="ExpectedRunway"/>。</summary>
     public Runway? ActiveRunway => Airport?.Runways.FirstOrDefault();
+
+    /// <summary>
+    /// 這架用、或預計用哪條跑道：離場機是起飛的跑道；到場機是許可了（或剛說了）哪條 ILS，
+    /// 中斷進場、重飛後還是最後許可的那條，沒許可過就照到場程序的跑道。
+    /// </summary>
+    public Runway? ExpectedRunway(Aircraft a) =>
+        a.DepartureRunway ?? a.ApproachRunway
+        ?? (a.Pilot.Approach?.Commanded is { } said ? FindRunway(said) : null)
+        ?? a.LastApproachRunway
+        ?? (Airport?.Stars.FirstOrDefault(s => s.Name == a.Procedure) is { } star ? Airport.RunwayOf(star) : null)
+        ?? ActiveRunway;
+
+    /// <summary>到場進度條上，同一條跑道的到場機裡排第幾（1 起算）。</summary>
+    private int LandingNumber(Aircraft a)
+    {
+        var rwy = ExpectedRunway(a);
+        var order = ArrivalOrder().Where(o => ExpectedRunway(o)?.Id == rwy?.Id).ToList();
+        return order.Contains(a) ? order.IndexOf(a) + 1 : 1;
+    }
 
     /// <summary>跑道上有沒有別的飛機（落地滑跑、進跑道、起飛滑跑中）。</summary>
     public bool IsRunwayOccupied(Runway runway, Aircraft? except = null) =>
@@ -445,7 +466,8 @@ public sealed class World
         // 重飛那一刻還在跑道上的（剛離地的離場機、還在滑跑的）：之後和重飛的那架貼在一起，是同一件事。
         foreach (var e in _events.Skip(eventsBefore).Where(e => e.Kind == SimEventKind.GoAround).ToList())
         {
-            foreach (var onRunway in _aircraft.Where(a => a.OnRunway is not null && a.Callsign != e.Callsign))
+            var rwy = _aircraft.FirstOrDefault(a => a.Callsign == e.Callsign) is { } goAround ? ExpectedRunway(goAround) : null;
+            foreach (var onRunway in _aircraft.Where(a => a.OnRunway is not null && a.OnRunway.Id == rwy?.Id && a.Callsign != e.Callsign))
             {
                 Separation.GoAroundOver(Tick, e.Callsign, onRunway.Callsign);
             }
@@ -517,7 +539,7 @@ public sealed class World
                 aircraft.PlannedEmergency = null;
                 if (canDeclare && _emergencies.Count == 0)
                 {
-                    Declare(aircraft, reason, rwy);
+                    Declare(aircraft, reason, ExpectedRunway(aircraft) ?? rwy);
                     continue;
                 }
             }
@@ -526,7 +548,7 @@ public sealed class World
             {
                 if (Tick >= maydayTick)
                 {
-                    Declare(aircraft, EmergencyReason.Fuel, rwy);
+                    Declare(aircraft, EmergencyReason.Fuel, ExpectedRunway(aircraft) ?? rwy);
                 }
                 else if (Tick >= minimumFuelTick && !aircraft.MinimumFuel)
                 {
@@ -546,14 +568,15 @@ public sealed class World
     /// <summary>開始起飛滑跑時，前一架起飛的是 Heavy、這架是 Medium / Light，且不到兩分鐘，就是尾流間隔不足。</summary>
     private void CheckDepartureWake(Aircraft aircraft)
     {
-        if (_lastTakeoff is var (tick, leader) && leader != aircraft
+        string runway = aircraft.DepartureRunway!.Id;
+        if (_lastTakeoff.TryGetValue(runway, out var last) && last.Aircraft is var leader && leader != aircraft
             && leader.Type.Wake == WakeCategory.Heavy && aircraft.Type.Wake != WakeCategory.Heavy
-            && (Tick - tick) * TickSeconds < DepartureWakeSec)
+            && (Tick - last.Tick) * TickSeconds < DepartureWakeSec)
         {
             _events.Add(new SimEvent(Tick, SimEventKind.WakeViolation, aircraft.Callsign, leader.Callsign, "2min"));
         }
 
-        _lastTakeoff = (Tick, aircraft);
+        _lastTakeoff[runway] = (Tick, aircraft);
     }
 
     private void Apply(Command command)
@@ -636,9 +659,9 @@ public sealed class World
 
     private Vec2? FixPosition(string name) => Airport?.Fixes.FirstOrDefault(f => f.Name == name)?.Pos;
 
-    /// <summary>這條到場程序接的公告進場路線：從哪個航點接、接下來飛哪些點。</summary>
-    private (string From, IReadOnlyList<RoutePoint> Points)? ApproachRoute(string star) =>
-        Airport?.Stars.FirstOrDefault(s => s.Name == star) is { Approach: { Count: > 0 } approach } s
+    /// <summary>這條到場程序接到這條跑道的公告進場路線：從哪個航點接、接下來飛哪些點。程序落的是別條跑道就沒有。</summary>
+    private (string From, IReadOnlyList<RoutePoint> Points)? ApproachRoute(string star, string runway) =>
+        Airport?.Stars.FirstOrDefault(s => s.Name == star) is { Approach: { Count: > 0 } approach } s && Airport.RunwayOf(s)?.Id == runway
             ? (s.Fixes[^1].Fix, approach.Select(f => new RoutePoint(f.Fix, FixPosition(f.Fix)!.Value, f.AltFt, f.SpeedKt)).ToList())
             : null;
 
@@ -657,7 +680,7 @@ public sealed record IssuedCommand(long Tick, Command Command);
 /// <summary>排定要來、還沒出現的到場飛機：從 <paramref name="EntryFix"/>（<paramref name="Star"/> 的第一個點）進入，預計 <paramref name="DueSec"/> 出現。</summary>
 public sealed record ExpectedArrival(string Callsign, AircraftType Type, string Star, string EntryFix, double DueSec);
 
-public sealed record ExpectedDeparture(string Callsign, AircraftType Type, string Sid, double DueSec);
+public sealed record ExpectedDeparture(string Callsign, AircraftType Type, string Sid, double DueSec, string Runway);
 
 /// <summary>五邊間隔標記：<paramref name="AlongNm"/> 是延長線上離跑道頭的海浬；<paramref name="Wake"/> 表示是尾流間隔（比 3 海浬大）。</summary>
 public sealed record FinalSpacingMarker(string Leader, string Follower, Runway Runway, double AlongNm, double MinimumNm, bool Wake);

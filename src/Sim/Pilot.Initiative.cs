@@ -190,7 +190,7 @@ public sealed partial class Pilot
             return;
         }
 
-        if ((a.ApproachRunway ?? env.Runway(null)) is not { } rwy)
+        if (env.RunwayOf(a) is not { } rwy)
         {
             return;
         }
@@ -278,7 +278,7 @@ public sealed partial class Pilot
         if (a.PlannedChatter is not var (chatter, due) || tick < due
             || _pending.Count > 0 || _announcements.Count > 0 || LastTransmissionTick == tick || _call is not null
             || CheckIn != CheckInState.InContact
-            || !Chatter.InPhase(chatter.Phase, a, a.ApproachRunway ?? a.DepartureRunway ?? env.Runway(null))
+            || !Chatter.InPhase(chatter.Phase, a, env.RunwayOf(a))
             || env.ChatterAllowed?.Invoke(tick) != true)
         {
             return;
@@ -306,7 +306,7 @@ public sealed partial class Pilot
         }
 
         var a = _aircraft;
-        bool passed = a.HandedOff || !Chatter.InPhase(call.Event.Phase, a, a.ApproachRunway ?? a.DepartureRunway ?? env.Runway(null));
+        bool passed = a.HandedOff || !Chatter.InPhase(call.Event.Phase, a, env.RunwayOf(a));
         if (passed || (!_ackQueued && (tick - call.Tick) * World.TickSeconds >= Chatter.AnswerWaitSec))
         {
             _call = null;
@@ -324,7 +324,7 @@ public sealed partial class Pilot
     private string? Shortcut(PilotEnvironment env)
     {
         var a = _aircraft;
-        if (a.Procedure is not { } procedure || env.ApproachRoute?.Invoke(procedure) is not var (from, points) || points.Count < 2
+        if (a.Procedure is not { } procedure || env.RunwayOf(a) is not { } runway || env.ApproachRoute?.Invoke(procedure, runway.Id) is not var (from, points) || points.Count < 2
             || a.NextFix is not { } next || a.IsOrbiting || a.LocalizerCaptured)
         {
             return null;

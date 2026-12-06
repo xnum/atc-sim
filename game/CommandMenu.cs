@@ -114,11 +114,11 @@ public partial class CommandMenu : PopupMenu
             }
 
             string cs = _target.Callsign;
-            string runway = _target.ApproachRunway?.Id ?? _target.Pilot.Approach?.Commanded ?? World.ActiveRunway!.Id;
+            string runway = World.ExpectedRunway(_target)!.Id;
             Command? command = (SpecialCommand)id switch
             {
                 SpecialCommand.ResumeOwnNavigation => new ResumeOwnNavigation(cs),
-                SpecialCommand.ClearedIlsApproach => new ClearedApproach(cs, World.ActiveRunway!.Id),
+                SpecialCommand.ClearedIlsApproach => new ClearedApproach(cs, runway),
                 SpecialCommand.ClearedToLand => new ClearedToLand(cs, runway),
                 SpecialCommand.ContinueApproach => new ContinueApproach(cs, runway),
                 SpecialCommand.GoAround => new GoAround(cs),

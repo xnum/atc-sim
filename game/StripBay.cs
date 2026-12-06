@@ -94,7 +94,7 @@ public partial class StripBay : Node2D
     public override void _Draw()
     {
         _hitAreas.Clear();
-        var runway = World.ActiveRunway;
+        var runway = World.Airport?.DepartureRunways.FirstOrDefault() ?? World.ActiveRunway;
         if (runway is null)
         {
             return;
@@ -126,9 +126,9 @@ public partial class StripBay : Node2D
         }
 
         // 起飛尾流的碼錶：Heavy 開始滑跑後兩分鐘內，Medium / Light 不能開始滑跑。
-        if (World.DepartureWakeWaitSec > 0)
+        if (World.DepartureWakeWaitSec(runway) > 0)
         {
-            var wait = TimeSpan.FromSeconds(Math.Ceiling(World.DepartureWakeWaitSec));
+            var wait = TimeSpan.FromSeconds(Math.Ceiling(World.DepartureWakeWaitSec(runway)));
             DrawString(_sans, new Vector2(left, y), $"Heavy 尾流：M / L 還要等 {(int)wait.TotalMinutes}:{wait.Seconds:00}",
                 fontSize: 16, modulate: OnRunway);
             y += 22;

@@ -246,8 +246,8 @@ internal sealed class TrafficGenerator
     /// </summary>
     private Aircraft? SpawnDeparture(double timeSec, IReadOnlyList<Aircraft> existing)
     {
-        var runway = _airport.Runways.FirstOrDefault();
-        var sids = runway is null ? new List<Sid>() : _airport.Departures.Where(s => s.Runway == runway.Id).ToList();
+        // 離場跑道跟著離場程序：機場資料只替離場跑道寫程序（平行跑道分開起降時，落地跑道沒有離場程序）。
+        var sids = _airport.Departures;
         if (sids.Count > 0 && timeSec >= _nextDepartureSec - World.DepartureTaxiSec)
         {
             // 等待點加上滑行中的已經排滿：晚點再開始滑行（現實中是地面管制擋在停機坪）。
@@ -260,18 +260,19 @@ internal sealed class TrafficGenerator
                 var sid = sids[_rng.Next(sids.Count)];
                 var route = sid.Fixes.Select(f => new RoutePoint(f.Fix, _airport.Fixes.First(x => x.Name == f.Fix).Pos, f.AltFt, f.SpeedKt)).ToList();
                 var (callsign, type) = NewFlight(_rng);
-                _taxiing.Add((new ExpectedDeparture(callsign, type, sid.Name, Math.Max(_nextDepartureSec, timeSec)), route));
+                _taxiing.Add((new ExpectedDeparture(callsign, type, sid.Name, Math.Max(_nextDepartureSec, timeSec), sid.Runway), route));
                 _nextDepartureSec = Next(_nextDepartureSec, _settings.DepartureIntervalSec, h => h.Departures, _rng);
             }
         }
 
-        if (_taxiing.Count == 0 || _taxiing[0].Flight.DueSec > timeSec || runway is null)
+        if (_taxiing.Count == 0 || _taxiing[0].Flight.DueSec > timeSec)
         {
             return null;
         }
 
         var (flight, sidRoute) = _taxiing[0];
         _taxiing.RemoveAt(0);
+        var runway = _airport.Runways.First(r => r.Id == flight.Runway);
         var departure = Aircraft.Departure(flight.Callsign, flight.Type, runway, sidRoute, flight.Sid, _catalog.SpokenCallsign(flight.Callsign));
         departure.PlannedChatter = PlanChatter(_departureChatter, _departureChatterRng, timeSec);
         return departure;

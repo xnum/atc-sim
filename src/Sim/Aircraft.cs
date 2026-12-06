@@ -207,6 +207,9 @@ public sealed class Aircraft
     /// <summary>許可進場的跑道（LOC 已預位）；沒有許可為 null。</summary>
     public Runway? ApproachRunway { get; private set; }
 
+    /// <summary>最後一次許可進場的跑道，重飛、中斷進場後還記著：重新引導時還是排在那條跑道。</summary>
+    public Runway? LastApproachRunway { get; private set; }
+
     /// <summary>已截獲 localizer，沿延長線飛。管制員看不到這個狀態，只能從雷達上判斷。</summary>
     public bool LocalizerCaptured { get; private set; }
 
@@ -414,6 +417,7 @@ public sealed class Aircraft
     internal bool ClearForApproach(Runway runway, (string From, IReadOnlyList<RoutePoint> Points)? transition = null)
     {
         ApproachRunway = runway;
+        LastApproachRunway = runway;
         LocalizerCaptured = false;
         GlideslopeCaptured = false;
         _previousGlidepathDelta = null;

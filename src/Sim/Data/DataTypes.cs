@@ -65,6 +65,7 @@ public sealed record PilotModel(
 /// 跑道。MissedApproachAltFt 是重飛後爬升到的高度。
 /// InterceptAltFt 是進場圖上對準 localizer 後可以下降到的最低高度（最後進場點的高度，約 6 海浬處接下滑道）：
 /// 已許可進場、對準時還在下滑道上方的飛機往這裡降，從上方穿過下滑道時接上。
+/// Id 是編號加上平行跑道的 L / R / C（05L）。
 /// </summary>
 public sealed record Runway(string Id, Vec2 Threshold, double CourseDeg, double LengthNm, double ElevationFt, double MissedApproachAltFt = 3000,
     double InterceptAltFt = 2000)
@@ -81,8 +82,9 @@ public sealed record StarFix(string Fix, double? AltFt = null, double? SpeedKt =
 /// <summary>
 /// 到場程序。Approach 是接在程序終點後面的公告進場路線（三邊、四邊、切入點），飛到五邊上的切入點：
 /// 照程序飛的飛機收到進場許可，就接著飛這段、照上面的高度下降，不用雷達引導。沒有的（終點已在延長線上）為 null。
+/// Runway 是這條程序落的跑道，進場路線接到它的五邊；不寫是機場的第一條跑道。
 /// </summary>
-public sealed record Star(string Name, IReadOnlyList<StarFix> Fixes, IReadOnlyList<StarFix>? Approach = null);
+public sealed record Star(string Name, IReadOnlyList<StarFix> Fixes, IReadOnlyList<StarFix>? Approach = null, string? Runway = null);
 
 /// <summary>離場程序：從跑道起飛後依序飛過的航點。高度是「爬升到」，最後一點的高度是程序的頂高度。</summary>
 public sealed record Sid(string Name, string Runway, IReadOnlyList<StarFix> Fixes);
@@ -114,6 +116,12 @@ public sealed record AirportData(
     TrafficMix? Traffic = null)
 {
     public IReadOnlyList<Sid> Departures => Sids ?? Array.Empty<Sid>();
+
+    /// <summary>有離場程序的跑道，也就是離場機用的跑道，依資料裡的順序。</summary>
+    public IReadOnlyList<Runway> DepartureRunways => Runways.Where(r => Departures.Any(s => s.Runway == r.Id)).ToList();
+
+    /// <summary>這條到場程序落的跑道（沒寫就是第一條）。</summary>
+    public Runway? RunwayOf(Star star) => star.Runway is { } id ? Runways.FirstOrDefault(r => r.Id == id) : Runways.FirstOrDefault();
 }
 
 public sealed record Spawn(double AtSec, string Callsign, string Type, string Star);

@@ -202,7 +202,7 @@ public partial class CommandPanel : Node2D
 
         if (approach)
         {
-            World.Issue(new ClearedApproach(Target!.Callsign, World.ActiveRunway!.Id));
+            World.Issue(new ClearedApproach(Target!.Callsign, World.ExpectedRunway(Target!)!.Id));
         }
 
         _closingSince = Now;
@@ -362,7 +362,7 @@ public partial class CommandPanel : Node2D
     private void DrawApproachButton()
     {
         Rect2 r = ApproachButton;
-        string label = $"許可 ILS {World.ActiveRunway?.Id}";
+        string label = $"許可 ILS {(Target is { } t ? World.ExpectedRunway(t) : World.ActiveRunway)?.Id}";
         if (!ApproachAvailable)
         {
             DrawRect(r, Dim with { A = 0.6f }, filled: false, width: 1f);

@@ -148,7 +148,7 @@ public static class Orders
 
             if (ils)
             {
-                commands.Add(new ClearedApproach(a.Callsign, world.ActiveRunway!.Id));
+                commands.Add(new ClearedApproach(a.Callsign, world.ExpectedRunway(a)!.Id));
             }
         }
 
@@ -184,7 +184,7 @@ public static class Orders
         }
 
         string cs = a.Callsign;
-        string runway = a.ApproachRunway?.Id ?? a.Pilot.Approach?.Commanded ?? world.ActiveRunway!.Id;
+        string runway = world.ExpectedRunway(a)!.Id;
         switch (special)
         {
             case SpecialCommand.ProceedDirect or SpecialCommand.Hold:
@@ -206,7 +206,7 @@ public static class Orders
             default:
                 Command command = special switch
                 {
-                    SpecialCommand.ClearedIlsApproach => new ClearedApproach(cs, world.ActiveRunway!.Id),
+                    SpecialCommand.ClearedIlsApproach => new ClearedApproach(cs, runway),
                     SpecialCommand.ResumeOwnNavigation => new ResumeOwnNavigation(cs),
                     SpecialCommand.ClearedToLand => new ClearedToLand(cs, runway),
                     SpecialCommand.ContinueApproach => new ContinueApproach(cs, runway),

@@ -84,7 +84,7 @@ public static class SpecialCommands
     /// </summary>
     public static string? LandingBlocker(World world, Aircraft aircraft)
     {
-        if ((aircraft.ApproachRunway ?? world.ActiveRunway) is not { } rwy)
+        if (world.ExpectedRunway(aircraft) is not { } rwy)
         {
             return null;
         }

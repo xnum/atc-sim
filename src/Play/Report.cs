@@ -166,9 +166,12 @@ public static class Report
             sb.AppendLine($"  滑行中 {d.Callsign} {d.Type.Icao}/{Wake(d.Type)} {d.Sid}，約 {Clock(Math.Max(0, d.DueSec - w.TimeSeconds))} 後到等待點");
         }
 
-        if (w.DepartureWakeWaitSec > 0)
+        foreach (var r in w.Airport?.DepartureRunways ?? Array.Empty<Runway>())
         {
-            sb.AppendLine(F($"  Heavy 剛起飛：Medium / Light 還要等 {w.DepartureWakeWaitSec:0} 秒才能開始滑跑"));
+            if (w.DepartureWakeWaitSec(r) > 0)
+            {
+                sb.AppendLine(F($"  Heavy 剛從 {r.Id} 起飛：Medium / Light 還要等 {w.DepartureWakeWaitSec(r):0} 秒才能開始滑跑"));
+            }
         }
 
         if (deps.Count == 0 && w.TaxiingDepartures.Count == 0)

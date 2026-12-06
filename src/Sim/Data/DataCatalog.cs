@@ -213,8 +213,9 @@ public sealed class DataCatalog
 
         foreach (var runway in airport.Runways)
         {
-            // 跑道編號是航向除以 10，例如 05 對應 050°。
-            if (!int.TryParse(runway.Id, out int number)
+            // 跑道編號是航向除以 10，例如 05 對應 050°；平行跑道後面加 L / R / C。
+            string digits = runway.Id.Length == 3 && runway.Id[2] is 'L' or 'R' or 'C' ? runway.Id[..2] : runway.Id;
+            if (digits.Length != 2 || !int.TryParse(digits, out int number)
                 || Math.Abs(Heading.ShortestDelta(number * 10, runway.CourseDeg)) > 10)
             {
                 errors.Add($"{airport.Icao}: runway {runway.Id} does not match course {runway.CourseDeg}");
@@ -252,8 +253,13 @@ public sealed class DataCatalog
                 errors.Add($"{airport.Icao} {star.Name}: unknown fix {fix.Fix}");
             }
 
+            if (star.Runway is { } starRunway && !airport.Runways.Any(r => r.Id == starRunway))
+            {
+                errors.Add($"{airport.Icao} {star.Name}: unknown runway {starRunway}");
+            }
+
             // 進場路線的終點是五邊上的切入點：要在延長線上，高度不高於下滑道，飛機才會從下方接上。
-            if (star.Approach is { Count: > 0 } approach && airport.Runways.FirstOrDefault() is { } rwy
+            if (star.Approach is { Count: > 0 } approach && airport.RunwayOf(star) is { } rwy
                 && airport.Fixes.FirstOrDefault(f => f.Name == approach[^1].Fix) is { } last)
             {
                 if (Math.Abs(Ils.CrossTrackNm(rwy, last.Pos)) > 0.3 || approach[^1].AltFt is not { } alt || alt > Ils.GlidepathFt(rwy, Ils.AlongTrackNm(rwy, last.Pos)))

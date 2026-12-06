@@ -34,9 +34,14 @@ internal sealed record PilotEnvironment(
     Weather? Weather = null,
     Func<Aircraft, int>? LandingNumber = null,
     Func<string, Aircraft?>? Find = null,
-    Func<string, (string From, IReadOnlyList<RoutePoint> Points)?>? ApproachRoute = null,
+    Func<string, string, (string From, IReadOnlyList<RoutePoint> Points)?>? ApproachRoute = null,
     Func<long, bool>? ChatterAllowed = null,
-    Action<long, Aircraft, ChatterEvent>? ChatterSaid = null);
+    Action<long, Aircraft, ChatterEvent>? ChatterSaid = null,
+    Func<Aircraft, Runway?>? ExpectedRunway = null)
+{
+    /// <summary>這架用、或預計用的跑道（見 <see cref="World.ExpectedRunway"/>）；沒有 World 的測試環境用許可的、起飛的或預設跑道。</summary>
+    public Runway? RunwayOf(Aircraft a) => ExpectedRunway?.Invoke(a) ?? a.ApproachRunway ?? a.DepartureRunway ?? Runway(null);
+}
 
 /// <summary>
 /// 一架飛機的飛行員：收到通話，延遲後複誦，再延遲後操作自動駕駛。
@@ -159,7 +164,7 @@ public sealed partial class Pilot
                 Landing = Supersede(Landing, new LandingClearance(c.Runway, Cleared: false), tick);
                 break;
             case GoAround:
-                Lateral = Supersede(Lateral, new GoAroundClearance(_aircraft.ApproachRunway?.Id ?? Approach?.Commanded ?? env.Runway(null)!.Id), tick);
+                Lateral = Supersede(Lateral, new GoAroundClearance(_aircraft.ApproachRunway?.Id ?? Approach?.Commanded ?? env.RunwayOf(_aircraft)!.Id), tick);
                 break;
             case LineUpAndWait:
                 Ground = Supersede(Ground, GroundClearance.LineUpAndWait, tick);
@@ -469,7 +474,7 @@ public sealed partial class Pilot
         if (Approach is { TransmissionId: var pid, Phase: ClearancePhase.ReadBack } app && pid == t.Id
             && env.Runway(app.ReadBack) is { } approachRunway)
         {
-            var transition = _aircraft.Procedure is { } procedure ? env.ApproachRoute?.Invoke(procedure) : null;
+            var transition = _aircraft.Procedure is { } procedure ? env.ApproachRoute?.Invoke(procedure, approachRunway.Id) : null;
             if (_aircraft.ClearForApproach(approachRunway, transition)
                 && Altitude is { Phase: not ClearancePhase.Queued } && Altitude.TransmissionId < t.Id)
             {

@@ -198,20 +198,20 @@ public class DepartureTests
         var medium = Departure("MED1", "B738");
         world.Add(heavy);
         world.Add(medium);
-        Assert.Equal(0, world.DepartureWakeWaitSec);
+        Assert.Equal(0, world.DepartureWakeWaitSec(world.ActiveRunway!));
         world.Issue(new ClearedForTakeoff("HVY1"));
         RunUntil(world, () => heavy.Phase == FlightPhase.TakeoffRoll, 60);
         double rollAt = world.TimeSeconds;
-        Assert.InRange(world.DepartureWakeWaitSec, World.DepartureWakeSec - 1, World.DepartureWakeSec);
+        Assert.InRange(world.DepartureWakeWaitSec(world.ActiveRunway!), World.DepartureWakeSec - 1, World.DepartureWakeSec);
         world.Issue(new LineUpAndWait("MED1"));
-        RunUntil(world, () => world.DepartureWakeWaitSec == 0, 300);
+        RunUntil(world, () => world.DepartureWakeWaitSec(world.ActiveRunway!) == 0, 300);
         Assert.InRange(world.TimeSeconds - rollAt, World.DepartureWakeSec - 1, World.DepartureWakeSec + 1);
 
         world.Issue(new ClearedForTakeoff("MED1"));
         RunUntil(world, () => medium.Phase == FlightPhase.Airborne, 300);
         Assert.Equal(FlightPhase.Airborne, medium.Phase);
         Assert.DoesNotContain(world.Events, e => e.Kind == SimEventKind.WakeViolation);
-        Assert.Equal(0, world.DepartureWakeWaitSec); // 後面是 Medium，不用再等
+        Assert.Equal(0, world.DepartureWakeWaitSec(world.ActiveRunway!)); // 後面是 Medium，不用再等
     }
 
     [Fact]
