@@ -99,7 +99,7 @@ public sealed class SeparationMonitor
                 // 「拉開」要拉開而且不會自己再擠回去：水平的要 STCA 不預測會再靠近；垂直的要兩架的許可高度也差 1000 呎、上下順序不變。
                 // 剛離地的離場機在重飛那架下面一千多呎，但許可高度在它上面、一路爬穿它的高度，那不算拉開
                 // （2026-12-06 試玩：這樣在重飛後 88 秒就被扣了）。
-                if ((horizontal >= LateralNm && !PredictsConflict(a, b)) || (vertical >= VerticalFt && StayApartVertically(a, b)))
+                if (_goAround.ContainsKey(pair) && ((horizontal >= LateralNm && !PredictsConflict(a, b)) || (vertical >= VerticalFt && StayApartVertically(a, b))))
                 {
                     _goAround.Remove(pair);
                 }
