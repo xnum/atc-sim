@@ -17,6 +17,12 @@ public static class RadioVoicePlan
     /// <summary>決定倍數到聲音出來的時間（照倍數第二次合成，一句約 0.1 秒）。第一次合成的時間已經算在「晚了多久」裡。</summary>
     public const double LatencySec = 0.15;
 
+    /// <summary>
+    /// 照倍數合成出來的長度，比自然長度乘上倍數還長這麼多（2026-12-06 遊戲裡 19 句實測中位數 1.09，0.89–1.17）：
+    /// 句中的停頓不跟著壓。算倍數時先除掉，念完才對得上占用時間。
+    /// </summary>
+    public const double ScaledOvershoot = 1.1;
+
     /// <summary>最快只能壓到自然長度的這個倍數，再快就含糊不清。</summary>
     public const double MinLengthScale = 0.6;
 
@@ -27,9 +33,8 @@ public static class RadioVoicePlan
     /// 一句最多比它占頻率的時間晚這麼多秒念完；再晚就不念，免得聲音越拖越落後字幕。
     /// 一句不會被下一句打斷（2026-12-06 使用者回報：到場機報到念到一半，就變成管制員對另一架講話）：
     /// 念得比占用時間長，下一句等它念完再開始，並壓快一點追回來。
-    /// 量過（Piper 自然語速約是占用時間的 1.1 倍，最慢 1.66 倍；規則機器人一小時的通話）：
-    /// 1× 一句都不跳、最多晚 0.2 秒；2× 跳約兩成、常常晚 2–3 秒；4× 跳六成。
-    /// 原本最多准超時 50%、下一句一來就打斷：1× 每小時約一句被切斷，2× 六成的句子念到一半被切斷。
+    /// 實測（2026-12-06，遊戲 1×，報到一開始就排一句給另一架）：改之前 4 次報到 4 次被切，改之後沒有，念完最晚超過占用時間 0.32 秒。
+    /// 離線推算（規則機器人一小時的通話，Piper 自然語速約是占用時間的 1.1 倍）：2× 跳約兩成、常晚 2–3 秒；4× 跳六成。
     /// </summary>
     public const double MaxLagSec = 3;
 
@@ -40,12 +45,12 @@ public static class RadioVoicePlan
     /// </summary>
     public static double? LengthScale(double naturalSec, double targetSec, double elapsedSec = 0)
     {
-        if (naturalSec <= 0 || targetSec <= 0 || elapsedSec + LatencySec + naturalSec * MinLengthScale > targetSec + MaxLagSec)
+        if (naturalSec <= 0 || targetSec <= 0 || elapsedSec + LatencySec + naturalSec * ScaledOvershoot * MinLengthScale > targetSec + MaxLagSec)
         {
             return null;
         }
 
-        return Math.Clamp((targetSec * Fill - elapsedSec - LatencySec) / naturalSec, MinLengthScale, MaxLengthScale);
+        return Math.Clamp((targetSec * Fill - elapsedSec - LatencySec) / (naturalSec * ScaledOvershoot), MinLengthScale, MaxLengthScale);
     }
 
     /// <summary>

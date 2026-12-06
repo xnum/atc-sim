@@ -64,7 +64,8 @@ public class RadioVoicePlanTests
     public void A_line_is_stretched_to_its_frequency_time_but_never_rushed_into_mumble()
     {
         // 平常：念的長度跟著占用時間（留 5%，扣掉合成延遲）。
-        Assert.Equal((4.4 * RadioVoicePlan.Fill - RadioVoicePlan.LatencySec) / 4, RadioVoicePlan.LengthScale(4, 4.4)!.Value, 6);
+        // 合成出來的會比倍數算的長一成（句中停頓不跟著壓），先除掉。
+        Assert.Equal((4.4 * RadioVoicePlan.Fill - RadioVoicePlan.LatencySec) / (4 * RadioVoicePlan.ScaledOvershoot), RadioVoicePlan.LengthScale(4, 4.4)!.Value, 6);
 
         // 倍速高、占用時間短：最多壓到 0.6 倍，寧可晚一點念完也不念含糊的。
         Assert.Equal(RadioVoicePlan.MinLengthScale, RadioVoicePlan.LengthScale(4, 2.4));
@@ -80,7 +81,7 @@ public class RadioVoicePlanTests
         // 下一句不再打斷它，而是等它念完：等了多久，這句就壓快多少，盡量還是在自己的占用時間內念完。
         double onTime = RadioVoicePlan.LengthScale(6, 6)!.Value;
         double afterWaiting = RadioVoicePlan.LengthScale(6, 6, elapsedSec: 1.5)!.Value;
-        Assert.Equal(onTime - 1.5 / 6, afterWaiting, 6);
+        Assert.Equal(onTime - 1.5 / (6 * RadioVoicePlan.ScaledOvershoot), afterWaiting, 6);
 
         // 量到最慢的一句（自然語速是占用時間的 1.66 倍），1× 時一樣念，只是晚一點念完。
         Assert.NotNull(RadioVoicePlan.LengthScale(6 * 1.66, 6));
@@ -91,7 +92,7 @@ public class RadioVoicePlanTests
     {
         // 4× 之類念不過來時，聲音越拖越落後字幕：晚超過 MaxLagSec 才念完的就不念。
         double natural = 4, target = 2;
-        double limit = target + RadioVoicePlan.MaxLagSec - RadioVoicePlan.LatencySec - natural * RadioVoicePlan.MinLengthScale;
+        double limit = target + RadioVoicePlan.MaxLagSec - RadioVoicePlan.LatencySec - natural * RadioVoicePlan.ScaledOvershoot * RadioVoicePlan.MinLengthScale;
         Assert.NotNull(RadioVoicePlan.LengthScale(natural, target, limit - 0.01));
         Assert.Null(RadioVoicePlan.LengthScale(natural, target, limit + 0.01));
     }
