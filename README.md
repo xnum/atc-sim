@@ -44,6 +44,17 @@ dotnet build game/AtcSim.csproj && /Applications/Godot_mono.app/Contents/MacOS/G
 /Applications/Godot_mono.app/Contents/MacOS/Godot --path game -- --tutorial=3 --sim-speed=8 "--clicks=r3:tut;r5:tut" --screenshots=r2,r6 --screenshot-dir=/tmp
 ```
 
+## 文字試玩
+
+不開 Godot，用文字指令玩一局正式遊戲（給模型試玩、或自己快速試規則）。每次執行從存檔接著玩，最後印出現在的局面；存檔和遊戲的 `save.json` 同一種格式，旁邊的 `.log` 記下每次的輸入和輸出。
+
+```bash
+tools/play.sh --session /tmp/g.json "new light 1"           # 開新的一局：交通量、種子
+tools/play.sh --session /tmp/g.json map                      # 空域圖
+tools/play.sh --session /tmp/g.json "CAL101 A030 S180 ILS" "wait 30"
+tools/play.sh help                                           # 全部指令（src/Play/manual.md）
+```
+
 遊戲資料（機型、機場、情境）在 `data/`，以內嵌資源打包進 Sim，載入時會驗證引用關係。
 
 ## 授權

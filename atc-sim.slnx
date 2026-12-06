@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="src/Sim/Sim.csproj" />
   <Project Path="src/Sim.Tests/Sim.Tests.csproj" />
+  <Project Path="src/Play/Play.csproj" />
   <Project Path="game/AtcSim.csproj" />
 </Solution>

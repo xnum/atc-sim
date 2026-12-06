@@ -18,7 +18,8 @@
 - `SpecialCommands.cs`：右鍵選單每一項什麼時候能用。`Commands.cs`：指令 record。
 - `Tutorial.cs`：教學課程。`Tips.cs`：正式遊戲裡第一次碰到某件事時的說明。
 - `data/`：機型、航空公司、機場、情境、閒聊 JSON，內嵌進 Sim，載入時驗證。
+- `src/Play`：文字試玩（不開 Godot 玩一局，給模型試玩）。`Orders.cs` 把文字變成遊戲同樣能下的指令，`Report.cs` 把畫面上的東西寫成文字，`manual.md` 是給玩家的說明。
 
 ## 加一個無線電指令或欄位時要改的地方
 
-`Commands.cs` → `Clearance.cs` 加型別 → `Pilot` 的 `Queue`／`Transmit`／`ReadBack`／`Execute`→ `Phraseology.Instruction`／`Readback` → 念法特殊時改 `RadioSpeech` → 面板 `game/CommandPanel.cs` 或右鍵 `SpecialCommands` 加 `game/CommandMenu.cs` → 標籤與進度條 `game/ClearanceText.cs` → 測試 → `docs/design.md` 對應小節 → 在遊戲裡教（教學步驟或 Tip），不要加到 `game/HelpText.cs`。
+`Commands.cs` → `Clearance.cs` 加型別 → `Pilot` 的 `Queue`／`Transmit`／`ReadBack`／`Execute`→ `Phraseology.Instruction`／`Readback` → 念法特殊時改 `RadioSpeech` → 面板 `game/CommandPanel.cs` 或右鍵 `SpecialCommands` 加 `game/CommandMenu.cs` → 標籤與進度條 `game/ClearanceText.cs` → 文字試玩 `src/Play/Orders.cs` 的文字指令、`Report.cs` 的顯示、`manual.md` → 測試 → `docs/design.md` 對應小節 → 在遊戲裡教（教學步驟或 Tip），不要加到 `game/HelpText.cs`。

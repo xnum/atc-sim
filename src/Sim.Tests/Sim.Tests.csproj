@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Sim\Sim.csproj" />
+    <ProjectReference Include="..\Play\Play.csproj" />
   </ItemGroup>
 
 </Project>
