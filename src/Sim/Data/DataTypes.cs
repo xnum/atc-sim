@@ -95,7 +95,13 @@ public sealed record TypeShare(string Type, double Weight);
 /// 中型機場 737 為主、ATR 飛國內線、A330 偶爾來，大型樞紐以廣體客機的國際線為主。
 /// Airlines 是有飛這座機場的航空公司；每架飛機先依比重抽機型，再從其中有這個機型的航空公司抽一家。
 /// </summary>
-public sealed record TrafficMix(IReadOnlyList<TypeShare> Types, IReadOnlyList<string> Airlines);
+public sealed record TrafficMix(IReadOnlyList<TypeShare> Types, IReadOnlyList<string> Airlines, IReadOnlyList<HourlyFlights>? Schedule = null);
+
+/// <summary>
+/// 一天裡某個鐘點（當地時間 Hour:00–Hour:59）排定的到場、離場班次數，照真實機場的班表數的（見 design.md「交通與計分」）。
+/// 中、重交通照這份班表的起伏產生交通，再加快播放（<see cref="TrafficSettings"/>）。
+/// </summary>
+public sealed record HourlyFlights(int Hour, int Arrivals, int Departures);
 
 public sealed record AirportData(
     string Icao,

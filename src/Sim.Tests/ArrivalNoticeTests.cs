@@ -16,7 +16,8 @@ public class ArrivalNoticeTests
     public void Every_arrival_is_announced_three_minutes_ahead_as_exactly_what_shows_up()
     {
         // 沒人管制：到場飛機照程序飛，同一條程序的下一架常會碰到入口有人，要等。
-        var world = World.WithTraffic(Catalog, "ZKES", TrafficLevel.Heavy, seed: 7);
+        // 種子 9：三小時裡有兩架碰到入口有人（照班表後很少見，多數種子一次都沒有）。
+        var world = World.WithTraffic(Catalog, "ZKES", TrafficLevel.Heavy, seed: 9);
         var announced = new Dictionary<string, (ExpectedArrival Info, double FirstSeen)>();
         var arrived = new HashSet<string>();
         int held = 0;
@@ -52,7 +53,7 @@ public class ArrivalNoticeTests
             }
         }
 
-        Assert.True(arrived.Count > 50, $"only {arrived.Count} arrivals");
+        Assert.True(arrived.Count > 40, $"only {arrived.Count} arrivals"); // 重交通照班表三小時：尖峰之後緩下來
         Assert.True(held > 0, "no arrival was ever held at a busy entry, so holding went untested");
     }
 

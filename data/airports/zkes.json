@@ -107,7 +107,33 @@
       { "type": "AT72", "weight": 0.35 },
       { "type": "A333", "weight": 0.10 }
     ],
-    "airlines": ["UIA", "MDA", "CAL", "EVA", "CPA", "JAL", "ANA", "KAL", "JJA", "TWB"]
+    "airlines": ["UIA", "MDA", "CAL", "EVA", "CPA", "JAL", "ANA", "KAL", "JJA", "TWB"],
+    "schedule": [
+      { "hour": 0, "arrivals": 0, "departures": 0 },
+      { "hour": 1, "arrivals": 0, "departures": 0 },
+      { "hour": 2, "arrivals": 0, "departures": 0 },
+      { "hour": 3, "arrivals": 0, "departures": 0 },
+      { "hour": 4, "arrivals": 0, "departures": 0 },
+      { "hour": 5, "arrivals": 0, "departures": 0 },
+      { "hour": 6, "arrivals": 0, "departures": 3 },
+      { "hour": 7, "arrivals": 3, "departures": 12 },
+      { "hour": 8, "arrivals": 0, "departures": 10 },
+      { "hour": 9, "arrivals": 4, "departures": 5 },
+      { "hour": 10, "arrivals": 5, "departures": 5 },
+      { "hour": 11, "arrivals": 7, "departures": 5 },
+      { "hour": 12, "arrivals": 5, "departures": 5 },
+      { "hour": 13, "arrivals": 11, "departures": 7 },
+      { "hour": 14, "arrivals": 8, "departures": 10 },
+      { "hour": 15, "arrivals": 5, "departures": 7 },
+      { "hour": 16, "arrivals": 8, "departures": 4 },
+      { "hour": 17, "arrivals": 5, "departures": 8 },
+      { "hour": 18, "arrivals": 4, "departures": 6 },
+      { "hour": 19, "arrivals": 3, "departures": 2 },
+      { "hour": 20, "arrivals": 7, "departures": 1 },
+      { "hour": 21, "arrivals": 5, "departures": 1 },
+      { "hour": 22, "arrivals": 10, "departures": 0 },
+      { "hour": 23, "arrivals": 2, "departures": 0 }
+    ]
   },
   "coastline": [
     { "x": 8, "y": 45 },

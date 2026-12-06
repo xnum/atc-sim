@@ -32,9 +32,10 @@ public class AirlineTests
     public void A_medium_airport_sees_mostly_737s_regional_turboprops_and_only_a_few_heavies()
     {
         // ZKES 只有一條 3000 公尺跑道，規模像高雄、台中：A330 是少數，Heavy 一多尾流間隔就不像中型機場了。
-        var world = World.WithTraffic(Catalog, "ZKES", TrafficLevel.Heavy, seed: 5);
+        // 輕交通量固定不變（中、重照真實班表，晚上停飛）。沒人放行，離場機排滿就不再來，所以幾乎都是到場機。
+        var world = World.WithTraffic(Catalog, "ZKES", TrafficLevel.Light, seed: 5);
         var seen = new HashSet<Aircraft>();
-        for (int minute = 0; minute < 8 * 60; minute++)
+        for (int minute = 0; minute < 14 * 60; minute++)
         {
             world.Advance(60);
             seen.UnionWith(world.Aircraft);

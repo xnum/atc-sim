@@ -186,6 +186,25 @@ public sealed class DataCatalog
         {
             errors.Add($"{icao} traffic: {airline.Icao} flies none of the listed types");
         }
+
+        if (traffic.Schedule is { } schedule)
+        {
+            // 每個鐘點剛好一筆，照時間排：班表在一天結束後從頭接，缺一個鐘點會讓那段時間對不上。
+            if (!schedule.Select(h => h.Hour).SequenceEqual(Enumerable.Range(0, 24)))
+            {
+                errors.Add($"{icao} traffic: schedule must list hours 0 to 23 in order, once each");
+            }
+
+            if (schedule.Any(h => h.Arrivals < 0 || h.Departures < 0))
+            {
+                errors.Add($"{icao} traffic: schedule counts must not be negative");
+            }
+
+            if (schedule.Sum(h => h.Arrivals) == 0 || schedule.Sum(h => h.Departures) == 0)
+            {
+                errors.Add($"{icao} traffic: schedule needs at least one arrival and one departure");
+            }
+        }
     }
 
     private static void ValidateAirport(AirportData airport, List<string> errors)

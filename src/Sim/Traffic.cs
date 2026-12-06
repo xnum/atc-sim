@@ -5,11 +5,19 @@ namespace AtcSim.Sim;
 public enum TrafficLevel { Light, Medium, Heavy }
 
 /// <summary>
-/// 交通量：平均多久來一架到場、一架離場。實際間隔在平均值的 60%–140% 之間取亂數。
-/// 數值是暫定，待試玩調整。單跑道混合運轉實際上限約每小時 40 架次：輕 27、中 37、重 52，重量級刻意超過上限。
+/// 交通量。輕：固定平均多久來一架到場、一架離場（<see cref="ArrivalIntervalSec"/>、<see cref="DepartureIntervalSec"/>），給熟悉操作用。
+/// 中、重：照機場資料裡真實的每小時班表（<see cref="HourlyFlights"/>）從 <see cref="ScheduleStartHour"/> 點開始，
+/// 加快 <see cref="ScheduleSpeedup"/> 倍播放：有尖峰、有空檔，到場和離場的高峰錯開。
+/// 兩種都是一架接一架，間隔在平均值的 60%–140% 之間取亂數。數值暫定，見 design.md「交通與計分」。
 /// </summary>
-public sealed record TrafficSettings(double ArrivalIntervalSec, double DepartureIntervalSec)
+public sealed record TrafficSettings(
+    double ArrivalIntervalSec = 0,
+    double DepartureIntervalSec = 0,
+    double ScheduleStartHour = 0,
+    double ScheduleSpeedup = 0)
 {
+    public bool FollowsSchedule => ScheduleSpeedup > 0;
+
     /// <summary>等待點最多排幾架；滿了就晚點再來（現實中是地面管制擋在停機坪）。</summary>
     public const int MaxDepartureQueue = 5;
 
@@ -52,9 +60,9 @@ public sealed record TrafficSettings(double ArrivalIntervalSec, double Departure
 
     public static TrafficSettings For(TrafficLevel level) => level switch
     {
-        TrafficLevel.Light => new(240, 300),
-        TrafficLevel.Medium => new(170, 220),
-        _ => new(120, 160),
+        TrafficLevel.Light => new(ArrivalIntervalSec: 240, DepartureIntervalSec: 300),
+        TrafficLevel.Medium => new(ScheduleStartHour: 13, ScheduleSpeedup: 1.8),
+        _ => new(ScheduleStartHour: 13, ScheduleSpeedup: 2.2),
     };
 }
 
@@ -99,6 +107,11 @@ internal sealed class TrafficGenerator
         _airport = airport;
         _settings = settings;
         _mix = airport.Traffic ?? throw new InvalidOperationException($"{airport.Icao} has no traffic mix in its airport data");
+        if (settings.FollowsSchedule && _mix.Schedule is null)
+        {
+            throw new InvalidOperationException($"{airport.Icao} has no hourly schedule in its airport data");
+        }
+
         _rng = new Random(unchecked(seed * 7919 + 17));
         _arrivalRng = new Random(unchecked(seed * 104729 + 31));
         _emergencyRng = new Random(unchecked(seed * 15485863 + 43));
@@ -164,8 +177,38 @@ internal sealed class TrafficGenerator
             var (callsign, type) = NewFlight(_arrivalRng);
             _planned.Add((new ExpectedArrival(callsign, type, star.Name, route[0].Name, _nextArrivalSec), route, PlanEmergency(), PlanFuel(), PlanGoAround(),
                 _directRng.NextDouble() < TrafficSettings.DirectRequestChance));
-            _nextArrivalSec += _settings.ArrivalIntervalSec * (0.6 + 0.8 * _arrivalRng.NextDouble());
+            _nextArrivalSec = Next(_nextArrivalSec, _settings.ArrivalIntervalSec, h => h.Arrivals, _arrivalRng);
         }
+    }
+
+    /// <summary>
+    /// 下一架的時間：平均間隔乘上 60%–140%。照班表時「平均間隔」隨鐘點變：從 fromSec 往後累積班表的班次（每小時班次 × 加快倍數），
+    /// 累積到抽到的 0.6–1.4 架就是下一架，所以跨過尖峰和空檔的交界也照比例。兩種都只抽一次亂數。
+    /// </summary>
+    private double Next(double fromSec, double intervalSec, Func<HourlyFlights, int> count, Random rng)
+    {
+        double share = 0.6 + 0.8 * rng.NextDouble();
+        if (!_settings.FollowsSchedule)
+        {
+            return fromSec + intervalSec * share;
+        }
+
+        // 驗證保證一天裡至少有一班，所以最多累積一整天就停。
+        const double StepSec = 1;
+        double t = fromSec;
+        for (double flights = 0; flights < share; t += StepSec)
+        {
+            flights += count(ScheduleHour(t)) * _settings.ScheduleSpeedup * StepSec / 3600;
+        }
+
+        return t;
+    }
+
+    /// <summary>遊戲時間 timeSec 對到班表上的哪個鐘點：從開始的鐘點起加快播放，過了午夜接回 0 點。</summary>
+    private HourlyFlights ScheduleHour(double timeSec)
+    {
+        double clock = _settings.ScheduleStartHour + timeSec * _settings.ScheduleSpeedup / 3600;
+        return _mix.Schedule![(int)Math.Floor(clock) % 24];
     }
 
     /// <summary>每架都抽同樣多次，這一架有沒有緊急不影響後面幾架的抽法。</summary>
@@ -218,7 +261,7 @@ internal sealed class TrafficGenerator
                 var route = sid.Fixes.Select(f => new RoutePoint(f.Fix, _airport.Fixes.First(x => x.Name == f.Fix).Pos, f.AltFt, f.SpeedKt)).ToList();
                 var (callsign, type) = NewFlight(_rng);
                 _taxiing.Add((new ExpectedDeparture(callsign, type, sid.Name, Math.Max(_nextDepartureSec, timeSec)), route));
-                _nextDepartureSec += _settings.DepartureIntervalSec * (0.6 + 0.8 * _rng.NextDouble());
+                _nextDepartureSec = Next(_nextDepartureSec, _settings.DepartureIntervalSec, h => h.Departures, _rng);
             }
         }
 

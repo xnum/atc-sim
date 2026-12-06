@@ -26,7 +26,7 @@ public class PlayTests
             var continuous = Session.New(Catalog, TrafficLevel.Medium, 4);
             var split = Session.New(Catalog, TrafficLevel.Medium, 4);
             split.SaveTo(path);
-            for (int turn = 0; turn < 300 && continuous.World.TimeSeconds < 20 * 60; turn++)
+            for (int turn = 0; turn < 300 && continuous.World.TimeSeconds < 25 * 60; turn++)
             {
                 Turn(continuous);
 
@@ -35,7 +35,7 @@ public class PlayTests
                 split.SaveTo(path);
             }
 
-            Assert.True(continuous.World.TimeSeconds >= 20 * 60, $"only reached {continuous.World.TimeSeconds}s");
+            Assert.True(continuous.World.TimeSeconds >= 25 * 60, $"only reached {continuous.World.TimeSeconds}s");
             Assert.Contains(continuous.World.Events, e => e.Kind == SimEventKind.Landed);
             Assert.Equal(continuous.World.Fingerprint(), split.World.Fingerprint());
             Assert.Equal(continuous.World.Radio.Select(m => m.Text), split.World.Radio.Select(m => m.Text));
