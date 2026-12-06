@@ -23,7 +23,7 @@ public static class RadioVoicePlan
     /// </summary>
     public const double ScaledOvershoot = 1.1;
 
-    /// <summary>最快只能壓到自然長度的這個倍數，再快就含糊不清。</summary>
+    /// <summary>最快只能壓到自然長度的這個倍數。再往下調幾乎沒用：Piper 實際長度在約 0.58 倍就到底（docs/design.md「語音」），而且 <see cref="ScaledOvershoot"/> 只在這以上成立。</summary>
     public const double MinLengthScale = 0.6;
 
     /// <summary>最慢拉到自然長度的這個倍數，再慢就拖腔；短句念完頻率還占著沒關係。</summary>
@@ -34,7 +34,7 @@ public static class RadioVoicePlan
     /// 一句不會被下一句打斷（2026-12-06 使用者回報：到場機報到念到一半，就變成管制員對另一架講話）：
     /// 念得比占用時間長，下一句等它念完再開始，並壓快一點追回來。
     /// 實測（2026-12-06，遊戲 1×，報到一開始就排一句給另一架）：改之前 4 次報到 4 次被切，改之後沒有，念完最晚超過占用時間 0.32 秒。
-    /// 離線推算（規則機器人一小時的通話，Piper 自然語速約是占用時間的 1.1 倍）：2× 跳約兩成、常晚 2–3 秒；4× 跳六成。
+    /// 2× 實測跳約四分之一（遊戲，重交通量）；4× 整個不念（game/RadioVoice.cs）。
     /// </summary>
     public const double MaxLagSec = 3;
 

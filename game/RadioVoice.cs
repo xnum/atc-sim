@@ -16,8 +16,9 @@ namespace AtcSim.Game;
 /// <item>管制員固定一個聲音；飛行員依呼號穩定挑一個聲音（系統語音另加音高），不同飛機聽起來不同。</item>
 /// <item>語速對上這句話占頻率的時間（已乘上模擬倍速）。</item>
 /// <item>一句念完才念下一句，不打斷：頻率上換下一句時，上一句還沒念完就讓下一句等（2026-12-06 使用者回報報到念到一半被切掉）。</item>
-/// <item>念不過來就不念這句，例如 4× 時：系統語音是最快也超過占用時間 <see cref="Overrun"/> 倍，或已經有一句在等；
+/// <item>念不過來就不念這句：系統語音是最快也超過占用時間 <see cref="Overrun"/> 倍，或已經有一句在等；
 /// 神經網路語音是晚太多才念得完（<see cref="RadioVoicePlan.MaxLagSec"/>）。</item>
+/// <item>倍速超過 <see cref="MaxVoicedScale"/>（4×）整個不念：怎麼壓都念不完，跳著念聽起來像壞掉（2026-12-06 使用者決定）。</item>
 /// <item>暫停時語音跟著暫停，恢復後接著念。</item>
 /// </list>
 /// 沒有語音功能的環境（--headless、沒有模型也沒有英文系統語音）整個節點不動作。
@@ -45,6 +46,13 @@ public partial class RadioVoice : Node
     private const double Overrun = 1.25;
 
     /// <summary>
+    /// 倍速超過這個就不念（2026-12-06 使用者：「四倍就乾脆全都不講 不然顯得很 buggy」）。
+    /// 4× 要把每句壓到自然語速的約四分之一，Piper 最快只壓到約六成，原本六成的句子被跳過。
+    /// 切到 4× 時正在念的那句念完（不切斷），排著的不念。
+    /// </summary>
+    private const double MaxVoicedScale = 2;
+
+    /// <summary>
     /// 語音 callback 是全域的，只有一個節點能接。教學重來時舊節點在幀尾才離開，那時新節點已經註冊好了，
     /// 舊節點不能把新節點的 callback 清掉。
     /// </summary>
@@ -58,6 +66,7 @@ public partial class RadioVoice : Node
     private RadioMessage? _last;
     private bool _paused;
     private bool _enabled;
+    private bool _tooFast;
     private long _nextId = 1;
 
     public World World { get; init; } = null!;
@@ -165,6 +174,16 @@ public partial class RadioVoice : Node
             }
         }
 
+        bool tooFast = Clock.Scale > MaxVoicedScale;
+        if (tooFast != _tooFast)
+        {
+            _tooFast = tooFast;
+            if (tooFast)
+            {
+                DropQueuedNeural();
+            }
+        }
+
         ProcessNeural();
         var message = World.OnFrequency;
         if (paused || message is null || ReferenceEquals(message, _last))
@@ -173,7 +192,7 @@ public partial class RadioVoice : Node
         }
 
         _last = message;
-        if (!enabled)
+        if (!enabled || tooFast)
         {
             return;
         }

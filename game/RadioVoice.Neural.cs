@@ -112,6 +112,9 @@ public partial class RadioVoice
         ProcessNeural(); // 排著的下一句馬上接上，不等下一幀
     }
 
+    /// <summary>排著還沒念的不念了；正在念的那句念完。</summary>
+    private void DropQueuedNeural() => _lines.Clear();
+
     /// <summary>關掉語音、離開畫面：念到一半的停掉，排著的不念了（背景還在合成的結果沒人拿，丟掉就好）。</summary>
     private void StopNeural()
     {
