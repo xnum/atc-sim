@@ -190,6 +190,7 @@ public partial class SettingsScreen : Node2D
         if (Neural is not { } neural)
         {
             DrawString(_font, new Vector2(left, y + 20), "載入語音模型中…", fontSize: 15, modulate: Text);
+            Redraw.Request(); // 載好時沒有別的事會叫重畫
             return;
         }
 
