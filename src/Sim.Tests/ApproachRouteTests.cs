@@ -51,7 +51,7 @@ public class ApproachRouteTests(ITestOutputHelper output)
         var data = new TheoryData<string, string>();
         foreach (var star in Airport.Stars)
         {
-            foreach (string type in new[] { "B738", "AT72", "A333" })
+            foreach (string type in Catalog.AircraftTypes.Keys)
             {
                 data.Add(star.Name, type);
             }
@@ -99,13 +99,20 @@ public class ApproachRouteTests(ITestOutputHelper output)
         }
     }
 
+    public static TheoryData<string, double> TypesAndDistances()
+    {
+        var data = new TheoryData<string, double>();
+        foreach (string type in Catalog.AircraftTypes.Keys)
+        {
+            data.Add(type, 6);
+            data.Add(type, 0.5);
+        }
+
+        return data;
+    }
+
     [Theory]
-    [InlineData("B738", 6)]
-    [InlineData("B738", 0.5)]
-    [InlineData("AT72", 6)]
-    [InlineData("AT72", 0.5)]
-    [InlineData("A333", 6)]
-    [InlineData("A333", 0.5)]
+    [MemberData(nameof(TypesAndDistances))]
     public void Straight_in_from_SENDA_well_above_the_glideslope_it_descends_on_the_chart_and_lands(string type, double nmBeforeSenda)
     {
         // SENDA 在延長線 15 海浬、6000 呎，比下滑道高約 1200 呎。以前要管制員記得叫它下降，晚了就重飛；

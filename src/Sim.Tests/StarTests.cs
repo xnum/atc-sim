@@ -18,7 +18,7 @@ public class StarTests(ITestOutputHelper output)
         var data = new TheoryData<string, string>();
         foreach (var star in Airport.Stars)
         {
-            foreach (string type in new[] { "B738", "AT72", "A333" })
+            foreach (string type in Catalog.AircraftTypes.Keys)
             {
                 data.Add(star.Name, type);
             }

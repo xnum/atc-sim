@@ -29,9 +29,10 @@ public class AirlineTests
     }
 
     [Fact]
-    public void A_medium_airport_sees_mostly_737s_regional_turboprops_and_only_a_few_heavies()
+    public void A_medium_airport_sees_mostly_narrowbody_jets_regional_turboprops_and_only_a_few_heavies()
     {
-        // ZKES 只有一條 3000 公尺跑道，規模像高雄、台中：A330 是少數，Heavy 一多尾流間隔就不像中型機場了。
+        // ZKES 只有一條 3000 公尺跑道，規模像高雄、台中：737、A320 系列為主，ATR 飛國內線，廣體機是少數，
+        // Heavy 一多尾流間隔就不像中型機場了。
         // 輕交通量固定不變（中、重照真實班表，晚上停飛）。沒人放行，離場機排滿就不再來，所以幾乎都是到場機。
         var world = World.WithTraffic(Catalog, "ZKES", TrafficLevel.Light, seed: 5);
         var seen = new HashSet<Aircraft>();
@@ -41,11 +42,11 @@ public class AirlineTests
             seen.UnionWith(world.Aircraft);
         }
 
-        double Share(string type) => seen.Count(a => a.Type.Icao == type) / (double)seen.Count;
+        double Share(Func<Aircraft, bool> which) => seen.Count(which) / (double)seen.Count;
         Assert.True(seen.Count > 200, $"only {seen.Count} aircraft");
-        Assert.InRange(Share("A333"), 0.05, 0.16);
-        Assert.InRange(Share("AT72"), 0.27, 0.43);
-        Assert.InRange(Share("B738"), 0.45, 0.65);
+        Assert.InRange(Share(a => a.Type.Wake == WakeCategory.Heavy), 0.05, 0.16);
+        Assert.InRange(Share(a => a.Type.Icao == "AT76"), 0.22, 0.38);
+        Assert.InRange(Share(a => a.Type.Wake == WakeCategory.Medium && a.Type.Icao != "AT76"), 0.5, 0.7);
     }
 
     [Fact]

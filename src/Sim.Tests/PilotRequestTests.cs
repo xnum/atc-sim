@@ -289,7 +289,7 @@ public class PilotRequestTests
     [Theory]
     [InlineData("B738", 10, 900)]
     [InlineData("A333", 12, 1200)] // 剛好在邊界上：寧可不講
-    [InlineData("AT72", 10, 300)]
+    [InlineData("AT76", 10, 300)]
     [InlineData("B738", 12, 600)]
     public void A_pilot_who_will_make_it_never_cries_wolf(string type, double alongNm, double aboveFt)
     {
@@ -313,7 +313,7 @@ public class PilotRequestTests
     {
         // 下到 2000 呎時剛好在下滑道下方 30 呎內：實際會截獲並落地。預測若要求「完全碰到」才算截獲，就會誤報 too high。
         var world = new World(Airport);
-        var aircraft = new Aircraft("KTR1", Catalog.AircraftTypes["AT72"], OnApproach(13), Rwy.CourseDeg,
+        var aircraft = new Aircraft("KTR1", Catalog.AircraftTypes["AT76"], OnApproach(13), Rwy.CourseDeg,
             Ils.GlidepathFt(Rwy, 13) + 900, 190);
         world.Add(aircraft);
         world.Issue(new ClearedApproach(aircraft.Callsign, "05"));

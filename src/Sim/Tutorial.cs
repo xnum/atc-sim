@@ -387,7 +387,7 @@ public static class Tutorials
                 var sid = airport.Departures.First(s => s.Name == "NORTA1D");
                 var route = sid.Fixes.Select(f => new RoutePoint(f.Fix, Fix(airport, f.Fix), f.AltFt, f.SpeedKt)).ToList();
                 world.Add(Aircraft.Departure(dep, catalog.AircraftTypes["B738"], airport.Runways[0], route, sid.Name, catalog.SpokenCallsign(dep)));
-                world.Add(ArrivalBefore(catalog, "SENDA1A", "SENDA", nmBefore: 10, arr, "AT72", 7000, 210));
+                world.Add(ArrivalBefore(catalog, "SENDA1A", "SENDA", nmBefore: 10, arr, "AT76", 7000, 210));
                 return world;
             },
             new TutorialStep[]

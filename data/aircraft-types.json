@@ -24,7 +24,7 @@
     "rotateSpeedKt": 155
   },
   {
-    "icao": "AT72",
+    "icao": "AT76",
     "wake": "Medium",
     "climbFpm": 1400,
     "descentFpm": 1500,
@@ -34,5 +34,65 @@
     "maxSpeedKt": 250,
     "approachSpeedKt": 110,
     "rotateSpeedKt": 110
+  },
+  {
+    "icao": "A320",
+    "wake": "Medium",
+    "climbFpm": 2100,
+    "descentFpm": 2000,
+    "accelKtPerSec": 1.5,
+    "decelKtPerSec": 1.0,
+    "minSpeedKt": 160,
+    "maxSpeedKt": 340,
+    "approachSpeedKt": 135,
+    "rotateSpeedKt": 145
+  },
+  {
+    "icao": "A21N",
+    "wake": "Medium",
+    "climbFpm": 1800,
+    "descentFpm": 1800,
+    "accelKtPerSec": 1.3,
+    "decelKtPerSec": 0.9,
+    "minSpeedKt": 160,
+    "maxSpeedKt": 340,
+    "approachSpeedKt": 140,
+    "rotateSpeedKt": 150
+  },
+  {
+    "icao": "A339",
+    "wake": "Heavy",
+    "climbFpm": 1700,
+    "descentFpm": 1800,
+    "accelKtPerSec": 1.2,
+    "decelKtPerSec": 0.8,
+    "minSpeedKt": 160,
+    "maxSpeedKt": 330,
+    "approachSpeedKt": 140,
+    "rotateSpeedKt": 155
+  },
+  {
+    "icao": "A359",
+    "wake": "Heavy",
+    "climbFpm": 2100,
+    "descentFpm": 1800,
+    "accelKtPerSec": 1.3,
+    "decelKtPerSec": 0.8,
+    "minSpeedKt": 160,
+    "maxSpeedKt": 340,
+    "approachSpeedKt": 140,
+    "rotateSpeedKt": 155
+  },
+  {
+    "icao": "B789",
+    "wake": "Heavy",
+    "climbFpm": 1900,
+    "descentFpm": 1800,
+    "accelKtPerSec": 1.3,
+    "decelKtPerSec": 0.8,
+    "minSpeedKt": 160,
+    "maxSpeedKt": 340,
+    "approachSpeedKt": 150,
+    "rotateSpeedKt": 165
   }
 ]

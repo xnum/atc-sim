@@ -127,7 +127,7 @@ public class PlayTests
     [InlineData("CAL1", "要寫呼號再加指令")]
     public void What_the_screen_does_not_offer_is_refused(string line, string reason)
     {
-        var world = Setup(Arrival("CAL1"), Arrival("ATR1", "AT72"), Departure("KTR1"));
+        var world = Setup(Arrival("CAL1"), Arrival("ATR1", "AT76"), Departure("KTR1"));
         var parsed = Orders.Parse(world, line);
         Assert.Empty(parsed.Commands);
         Assert.Contains(reason, parsed.Error);

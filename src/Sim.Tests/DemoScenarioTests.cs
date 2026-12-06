@@ -25,9 +25,9 @@ public class DemoScenarioTests
             }
         }
 
-        Assert.All(entry.Values.Where(e => e.Type == "AT72"), e => Assert.Equal(230, e.Speed, 1));
+        Assert.All(entry.Values.Where(e => e.Type == "AT76"), e => Assert.Equal(230, e.Speed, 1));
         Assert.All(entry.Values.Where(e => e.Type == "B738"), e => Assert.Equal(250, e.Speed, 1));
-        Assert.Contains(entry.Values, e => e.Type == "AT72");
+        Assert.Contains(entry.Values, e => e.Type == "AT76");
     }
 
     [Fact]

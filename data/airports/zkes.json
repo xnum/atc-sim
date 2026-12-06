@@ -103,11 +103,18 @@
   ],
   "traffic": {
     "types": [
-      { "type": "B738", "weight": 0.55 },
-      { "type": "AT72", "weight": 0.35 },
-      { "type": "A333", "weight": 0.10 }
+      { "type": "B738", "weight": 0.22 },
+      { "type": "A320", "weight": 0.22 },
+      { "type": "A21N", "weight": 0.16 },
+      { "type": "AT76", "weight": 0.30 },
+      { "type": "A333", "weight": 0.04 },
+      { "type": "A359", "weight": 0.03 },
+      { "type": "B789", "weight": 0.02 },
+      { "type": "A339", "weight": 0.01 }
     ],
-    "airlines": ["UIA", "MDA", "CAL", "EVA", "CPA", "JAL", "ANA", "KAL", "JJA", "TWB"],
+    "airlines": ["UIA", "MDA", "CAL", "EVA", "CPA", "JAL", "ANA", "KAL", "JJA", "TWB",
+      "SJX", "TTW", "HKE", "CRK", "HGB", "AMU", "APJ", "JJP", "TGW", "SIA", "THA", "AXM",
+      "VJC", "HVN", "CEB", "PAL", "JNA", "ABL", "ESR", "MAS", "CXA", "CQH", "CES"],
     "schedule": [
       { "hour": 0, "arrivals": 0, "departures": 0 },
       { "hour": 1, "arrivals": 0, "departures": 0 },

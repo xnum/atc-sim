@@ -84,10 +84,10 @@ public class DirectRequestTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData("B738", false)]
-    [InlineData("AT72", false)]
+    [InlineData("AT76", false)]
     [InlineData("A333", false)]
     [InlineData("B738", true)]
-    [InlineData("AT72", true)]
+    [InlineData("AT76", true)]
     [InlineData("A333", true)]
     public void Approving_the_request_gets_it_down_and_landed_sooner(string type, bool approachFirst)
     {

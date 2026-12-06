@@ -26,6 +26,9 @@ public class SpeedUntilTests
         return (world, a);
     }
 
+    /// <summary>資料檔裡的每一種機型：之後加的機型自動算進來。</summary>
+    public static TheoryData<string> AllTypes() => new(Catalog.AircraftTypes.Keys);
+
     /// <summary>飛到離跑道頭 <paramref name="nm"/> 海浬時的指示空速。</summary>
     private static double IasAt(World world, Aircraft a, double nm)
     {
@@ -38,9 +41,7 @@ public class SpeedUntilTests
     }
 
     [Theory]
-    [InlineData("B738")]
-    [InlineData("A333")]
-    [InlineData("AT72")]
+    [MemberData(nameof(AllTypes))]
     public void Every_type_holds_160_knots_to_4_miles_and_still_lands_stable(string type)
     {
         var (world, a) = OnFinal(type, 160, untilNm: 4);
@@ -100,9 +101,7 @@ public class SpeedUntilTests
     }
 
     [Theory]
-    [InlineData("B738")]
-    [InlineData("A333")]
-    [InlineData("AT72")]
+    [MemberData(nameof(AllTypes))]
     public void Too_fast_until_4_miles_is_warned_about_while_the_controller_can_still_fix_it(string type)
     {
         // 速度給太快、守到 4 海浬會來不及減：飛行員要在 5 海浬之前開口（unable to continue the approach），

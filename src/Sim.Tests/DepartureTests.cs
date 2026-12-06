@@ -244,7 +244,7 @@ public class DepartureTests
     {
         // 2026-12-06 文字試玩：放行得太晚，到場機在決斷高度因跑道上的離場機重飛（−15），同一刻又被判兩架失隔（−50）。
         // 貼在一起是同一件事，已經算在重飛裡；玩家馬上把一架轉開就不再扣。兩分鐘還沒拉開，才算失隔。
-        var (world, departure) = Setup("AT72");
+        var (world, departure) = Setup("AT76");
         var arrivalPos = Rwy.Threshold.Move(Rwy.CourseDeg + 180, 4.5);
         var arrival = new Aircraft("ARR1", Catalog.AircraftTypes["B738"], arrivalPos, Rwy.CourseDeg, Ils.GlidepathFt(Rwy, 4.5), 145);
         world.Add(arrival);
@@ -516,19 +516,34 @@ public class DepartureTests
 
     /// <summary>
     /// 延長線上的「放行」線（2026-12-06，使用者靠腦內排隊和目測，不可能在雷達上心算秒數）：下一架到場機還在線外就放行，
-    /// 最慢的離場機（A333）從等待點起飛也來得及在到場機到決斷點前離開跑道，不管到場機是什麼機型、速度有沒有守到 4 海浬。
+    /// 不管離場機是哪一種（最慢的也要）從等待點起飛，都來得及在到場機到決斷點前離開跑道；到場機是什麼機型、速度有沒有守到 4 海浬都一樣。
+    /// 機型清單取自資料檔：之後加的機型自動算進來。
     /// </summary>
+    public static TheoryData<string, bool> ArrivalCases()
+    {
+        var cases = new TheoryData<string, bool>();
+        foreach (var t in Catalog.AircraftTypes.Values)
+        {
+            cases.Add(t.Icao, false);
+            // 守 180 節到 4 海浬只給噴射機：ATR（進場速度 110 節）這樣飛本來就減不下來、不穩定重飛，和放行無關。
+            if (t.AcceptsSpeed(180) && t.ApproachSpeedKt >= 130)
+            {
+                cases.Add(t.Icao, true);
+            }
+        }
+
+        return cases;
+    }
+
     [Theory]
-    [InlineData("AT72", false)]
-    [InlineData("B738", false)]
-    [InlineData("B738", true)]
-    [InlineData("A333", true)]
+    [MemberData(nameof(ArrivalCases))]
     public void A_departure_released_while_the_next_arrival_is_outside_the_release_mark_is_off_the_runway_in_time(string arrivalType, bool holdsSpeed)
     {
-        foreach (int seed in Enumerable.Range(1, 3))
+        foreach (var departureType in Catalog.AircraftTypes.Keys)
+        foreach (int seed in Enumerable.Range(1, 2))
         {
             var world = new World(Airport, Catalog.Pilot, seed);
-            world.Add(Departure("KTR1", "A333"));
+            world.Add(Departure("KTR1", departureType));
             var type = Catalog.AircraftTypes[arrivalType];
             var arrival = new Aircraft("ARR1", type, Rwy.Threshold.Move(Rwy.CourseDeg + 180, 12), Rwy.CourseDeg, Ils.GlidepathFt(Rwy, 12), holdsSpeed ? 200 : 170);
             world.Add(arrival);
@@ -544,7 +559,7 @@ public class DepartureTests
             world.Issue(new ClearedForTakeoff("KTR1"));
             RunUntil(world, () => world.Aircraft.All(a => a.Callsign != "ARR1"), 300);
 
-            Assert.DoesNotContain(world.Events, e => e.Kind == SimEventKind.GoAround);
+            Assert.True(!world.Events.Any(e => e.Kind == SimEventKind.GoAround), $"{departureType} departure, seed {seed}: arrival went around");
             Assert.Contains(world.Events, e => e.Kind == SimEventKind.Landed && e.Callsign == "ARR1");
         }
     }
