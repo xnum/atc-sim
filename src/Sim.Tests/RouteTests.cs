@@ -170,6 +170,33 @@ public class RouteTests
         Assert.Contains(world.Radio, m => m.Text == "Own navigation direct B, descend via STAR to 6000 feet, TST1");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Once_past_the_fix_it_was_sent_to_the_tag_shows_the_procedure_again(bool resume)
+    {
+        // 2026-12-06 文字試玩：直飛 RUSKO 的飛機早已飛過 RUSKO、照程序往 FINOR 飛，標籤還寫 >RUSKO，
+        // 玩家以為它還在往回飛。飛過那一點之後，標籤要和沒被引導過一樣寫程序上的下一點。
+        var aircraft = OnRoute();
+        var world = WorldWith(aircraft);
+        world.Advance(5);
+        world.Issue(new AssignHeading(aircraft.Callsign, 20));
+        world.Advance(30);
+        world.Issue(resume ? new ResumeOwnNavigation(aircraft.Callsign) : new ProceedDirect(aircraft.Callsign, "B"));
+        world.Advance(30);
+        Assert.Equal("B", aircraft.NextFix?.Name);
+        Assert.Equal(resume ? new OwnNavigationClearance("B") : new DirectClearance("B"), aircraft.Pilot.Lateral?.ReadBack);
+
+        while (aircraft.NextFix?.Name == "B" && world.TimeSeconds < 900)
+        {
+            world.Advance(World.TickSeconds);
+        }
+
+        world.Advance(World.TickSeconds);
+        Assert.Equal("C", aircraft.NextFix?.Name);
+        Assert.Null(aircraft.Pilot.Lateral);
+    }
+
     [Fact]
     public void Resume_is_unavailable_while_already_on_the_procedure()
     {

@@ -376,6 +376,13 @@ public sealed partial class Pilot
             Lateral = Lateral.Previous;
         }
 
+        // 飛過直飛（或恢復程序時接回）的那一點：接著照程序飛的，標籤改回「程序>下一點」；不在程序上的維持航向，標籤不再寫那一點。
+        if (Lateral is { Phase: ClearancePhase.Executing, ReadBack: DirectClearance or OwnNavigationClearance } toFix
+            && a.NextFix?.Name != (toFix.ReadBack is DirectClearance d ? d.Fix : ((OwnNavigationClearance)toFix.ReadBack).Fix))
+        {
+            Lateral = null;
+        }
+
         if (a.Phase != FlightPhase.Airborne || a.ApproachRunway is not { } rwy || !a.LocalizerCaptured)
         {
             return;
