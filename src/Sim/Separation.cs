@@ -25,6 +25,12 @@ public sealed class SeparationMonitor
     private const double StcaStepSec = 5;
     private const double ClearMarginNm = 0.3;
 
+    /// <summary>
+    /// 垂直也要遲滯：回報高度取到百呎，兩架一起升降、差 950 呎上下時會在 900 和 1000 之間跳，
+    /// 沒有餘裕就每跳一次算一次失隔（2026-12-06 試玩 28 秒扣了四次）。
+    /// </summary>
+    private const double ClearMarginFt = 200;
+
     private readonly HashSet<AircraftPair> _conflicts = new();
     private readonly HashSet<AircraftPair> _wake = new();
     private readonly HashSet<AircraftPair> _stca = new();
@@ -98,7 +104,7 @@ public sealed class SeparationMonitor
                 {
                     report(new SimEvent(tick, SimEventKind.LossOfSeparation, pair.A, pair.B));
                 }
-                else if (!lost && (horizontal >= LateralNm + ClearMarginNm || vertical >= VerticalFt))
+                else if (!lost && (horizontal >= LateralNm + ClearMarginNm || vertical >= VerticalFt + ClearMarginFt))
                 {
                     _conflicts.Remove(pair);
                 }

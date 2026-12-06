@@ -30,6 +30,27 @@ public class SeparationTests
     }
 
     [Fact]
+    public void Descending_together_just_under_1000ft_apart_counts_one_loss_not_one_per_altitude_flicker()
+    {
+        // 2026-12-06 試玩：兩架一起下降、高度差在 950 呎上下，回報高度（取到百呎）在 900 和 1000 之間跳，
+        // 每跳回 1000 就算「拉開了」，28 秒內扣了四次 −50。同一次靠近只能算一次。
+        var world = new World();
+        var high = Plane("HIGH1", new Vec2(0, 0), 90, 5950, ias: 220);
+        var low = Plane("LOW22", new Vec2(0, 1), 90, 5000, ias: 220);
+        world.Add(high);
+        world.Add(low);
+        world.Issue(new AssignAltitude(high.Callsign, 3000));
+        world.Issue(new AssignAltitude(low.Callsign, 2000));
+
+        while (world.TimeSeconds < 120)
+        {
+            world.Advance(World.TickSeconds);
+        }
+
+        Assert.Single(world.Events, e => e.Kind == SimEventKind.LossOfSeparation);
+    }
+
+    [Fact]
     public void Levelling_off_1000ft_apart_is_not_an_stca_alert()
     {
         // 一架從 8000 下到 4000，另一架在 3000 平飛、在它正下方：預測要停在許可高度，不能預測穿過去。
