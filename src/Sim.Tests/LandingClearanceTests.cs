@@ -132,8 +132,11 @@ public class LandingClearanceTests(ITestOutputHelper output)
     [Fact]
     public void Continue_approach_stops_the_landing_clearance_request_but_is_not_a_landing_clearance()
     {
+        // 跑道上一直有離場機在等：飛行員看得到跑道沒空，不會再報短五邊。
         var world = new World(Airport, Pilot, seed: 1);
         var arrival = OnFinal(world, "KTR1", 8);
+        world.Add(Departure("DEP1"));
+        world.Issue(new LineUpAndWait("DEP1"));
         world.Advance(20);
         world.Issue(new ContinueApproach("KTR1", Rwy.Id));
         world.Advance(300);
@@ -147,6 +150,39 @@ public class LandingClearanceTests(ITestOutputHelper output)
         Assert.Equal("no landing clearance", ga.Detail);
         Assert.DoesNotContain(world.Events, e => e.Kind == SimEventKind.Landed);
         Assert.False(arrival.LandingCleared);
+    }
+
+    /// <summary>
+    /// 說了 continue approach、離場機起飛走了，管制員卻忘了補落地許可（2026-12-06 使用者：「一個發呆就沒給到了」）。
+    /// 真實的飛行員看到跑道空了還沒拿到許可，會在短五邊再報一次位置；要早到聽到後補許可還來得及落地。
+    /// </summary>
+    [Fact]
+    public void After_continue_approach_a_forgotten_landing_clearance_is_prompted_on_short_final_in_time()
+    {
+        var world = new World(Airport, Pilot, seed: 1);
+        var arrival = OnFinal(world, "KTR1", 8);
+        world.Add(Departure("DEP1"));
+        world.Issue(new LineUpAndWait("DEP1"));
+        world.Advance(20);
+        world.Issue(new ContinueApproach("KTR1", Rwy.Id));
+        while (Ils.AlongTrackNm(Rwy, arrival.Position) > 5)
+        {
+            world.Advance(World.TickSeconds);
+        }
+
+        world.Issue(new ClearedForTakeoff("DEP1"));
+        while (!world.Radio.Any(m => m is { Speaker: Speaker.Pilot } && m.Text.Contains("miles final runway")) && world.TimeSeconds < 600)
+        {
+            world.Advance(World.TickSeconds);
+        }
+
+        Assert.Equal("KTR1, 2 miles final runway 05", Assert.Single(world.Radio, m => m.Text.Contains("miles final runway")).Text);
+        world.Issue(new ClearedToLand("KTR1", Rwy.Id));
+        world.Advance(300);
+
+        Assert.Contains(world.Events, e => e is { Kind: SimEventKind.Landed, Callsign: "KTR1" });
+        Assert.DoesNotContain(world.Events, e => e.Kind == SimEventKind.GoAround);
+        Assert.Single(world.Radio, m => m.Text.Contains("miles final runway"));
     }
 
     [Fact]

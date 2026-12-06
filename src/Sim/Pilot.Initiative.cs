@@ -15,7 +15,7 @@ public sealed partial class Pilot
     private long? _waitingSinceTick;
 
     /// <summary>飛行員主動發話的狀況。每種狀況講過一次就不再講，直到狀況重來（重飛、新的進場許可、離開等待航線）。</summary>
-    private enum PilotRequest { ReadyForDeparture, StillWaiting, FurtherInstructions, Lower, ThroughLocalizer, Established, LandingClearance, HoldTooLong, UnableApproach }
+    private enum PilotRequest { ReadyForDeparture, StillWaiting, FurtherInstructions, Lower, ThroughLocalizer, Established, LandingClearance, ShortFinal, HoldTooLong, UnableApproach }
 
     // 主動發話的門檻（暫定）。
     /// <summary>報到後這麼久沒人回，再叫一次（真實的飛行員大約等半分鐘到一分鐘）。</summary>
@@ -24,6 +24,8 @@ public sealed partial class Pilot
     private const double HoldTooLongSec = 480;
     private const double FurtherInstructionsNm = 3;
     private const double LandingClearanceRequestNm = 4;
+    /// <summary>短五邊 2 海浬：到決斷點還有半分鐘左右，聽到後補落地許可、複誦都來得及。</summary>
+    private const double ShortFinalReportNm = 2;
     private const double TooHighAboveGlidepathFt = 1500;
     private const double TooHighMaxNm = 20;
 
@@ -230,6 +232,14 @@ public sealed partial class Pilot
                 Say(env, tick, Phraseology.FinalReport(a, Math.Ceiling(along), rwy.Id));
             }
 
+            // 聽過 continue approach，跑道已經空了，到短五邊還沒等到落地許可：再報一次位置（2026-12-06，使用者「一個發呆就沒給到了」）。
+            if (along <= ShortFinalReportNm && along > Ils.DecisionDistanceNm
+                && Landing is { Phase: ClearancePhase.Executing } && !a.LandingCleared && !env.RunwayOccupied(rwy, a)
+                && Once(PilotRequest.ShortFinal))
+            {
+                Say(env, tick, Phraseology.FinalReport(a, Math.Ceiling(along), rwy.Id));
+            }
+
             if (a.GlideslopeCaptured)
             {
                 return;
@@ -354,6 +364,7 @@ public sealed partial class Pilot
         _requested.Remove(PilotRequest.ThroughLocalizer);
         _requested.Remove(PilotRequest.Established);
         _requested.Remove(PilotRequest.LandingClearance);
+        _requested.Remove(PilotRequest.ShortFinal);
         _requested.Remove(PilotRequest.UnableApproach);
     }
 
