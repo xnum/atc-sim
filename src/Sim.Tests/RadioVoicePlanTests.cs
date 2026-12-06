@@ -66,11 +66,33 @@ public class RadioVoicePlanTests
         // 平常：念的長度跟著占用時間（留 5%，扣掉合成延遲）。
         Assert.Equal((4.4 * RadioVoicePlan.Fill - RadioVoicePlan.LatencySec) / 4, RadioVoicePlan.LengthScale(4, 4.4)!.Value, 6);
 
-        // 倍速高、占用時間短：最多壓到 0.6 倍；壓到底還超過太多就不念，不念含糊的半句。
+        // 倍速高、占用時間短：最多壓到 0.6 倍，寧可晚一點念完也不念含糊的。
         Assert.Equal(RadioVoicePlan.MinLengthScale, RadioVoicePlan.LengthScale(4, 2.4));
-        Assert.Null(RadioVoicePlan.LengthScale(4, 1.5));
 
         // 短句、占用時間長：最多拉到 1.4 倍，不拖腔。
         Assert.Equal(RadioVoicePlan.MaxLengthScale, RadioVoicePlan.LengthScale(2, 6));
+    }
+
+    [Fact]
+    public void A_line_waiting_for_the_previous_one_to_finish_is_spoken_faster_to_catch_up()
+    {
+        // 2026-12-06 使用者回報：到場機報到念到一半，就變成管制員對另一架講話。聲音念得比占用時間長時，
+        // 下一句不再打斷它，而是等它念完：等了多久，這句就壓快多少，盡量還是在自己的占用時間內念完。
+        double onTime = RadioVoicePlan.LengthScale(6, 6)!.Value;
+        double afterWaiting = RadioVoicePlan.LengthScale(6, 6, elapsedSec: 1.5)!.Value;
+        Assert.Equal(onTime - 1.5 / 6, afterWaiting, 6);
+
+        // 量到最慢的一句（自然語速是占用時間的 1.66 倍），1× 時一樣念，只是晚一點念完。
+        Assert.NotNull(RadioVoicePlan.LengthScale(6 * 1.66, 6));
+    }
+
+    [Fact]
+    public void A_line_is_dropped_only_when_the_voice_has_fallen_too_far_behind()
+    {
+        // 4× 之類念不過來時，聲音越拖越落後字幕：晚超過 MaxLagSec 才念完的就不念。
+        double natural = 4, target = 2;
+        double limit = target + RadioVoicePlan.MaxLagSec - RadioVoicePlan.LatencySec - natural * RadioVoicePlan.MinLengthScale;
+        Assert.NotNull(RadioVoicePlan.LengthScale(natural, target, limit - 0.01));
+        Assert.Null(RadioVoicePlan.LengthScale(natural, target, limit + 0.01));
     }
 }

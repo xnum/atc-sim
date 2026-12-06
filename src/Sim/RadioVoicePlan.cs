@@ -14,8 +14,8 @@ public static class RadioVoicePlan
     /// <summary>念的時間目標是占用時間的這個比例，念完再換下一句。</summary>
     public const double Fill = 0.95;
 
-    /// <summary>頻率上開始講到聲音出來的時間（合成兩次，實測 0.13–0.27 秒）：念的長度要扣掉，才不會拖過占用時間。</summary>
-    public const double LatencySec = 0.25;
+    /// <summary>決定倍數到聲音出來的時間（照倍數第二次合成，一句約 0.1 秒）。第一次合成的時間已經算在「晚了多久」裡。</summary>
+    public const double LatencySec = 0.15;
 
     /// <summary>最快只能壓到自然長度的這個倍數，再快就含糊不清。</summary>
     public const double MinLengthScale = 0.6;
@@ -24,11 +24,29 @@ public static class RadioVoicePlan
     public const double MaxLengthScale = 1.4;
 
     /// <summary>
-    /// 最快的語速念完仍超過占用時間這個倍數，就不念：念到一半一定被下一句打斷，只剩雜音。
-    /// 1.5 讓 2× 時多數句子照樣念（壓到 0.6 倍，很快但聽得懂，和原本系統語音在 2× 一樣），4× 幾乎全不念。
-    /// 超過的部分落在複誦前的延遲裡（2× 時 0.5–1 秒），很少真的被打斷（2026-12-02 實測：1.25 時 2× 八成的句子不念）。
+    /// 一句最多比它占頻率的時間晚這麼多秒念完；再晚就不念，免得聲音越拖越落後字幕。
+    /// 一句不會被下一句打斷（2026-12-06 使用者回報：到場機報到念到一半，就變成管制員對另一架講話）：
+    /// 念得比占用時間長，下一句等它念完再開始，並壓快一點追回來。
+    /// 量過（Piper 自然語速約是占用時間的 1.1 倍，最慢 1.66 倍；規則機器人一小時的通話）：
+    /// 1× 一句都不跳、最多晚 0.2 秒；2× 跳約兩成、常常晚 2–3 秒；4× 跳六成。
+    /// 原本最多准超時 50%、下一句一來就打斷：1× 每小時約一句被切斷，2× 六成的句子念到一半被切斷。
     /// </summary>
-    public const double Overrun = 1.5;
+    public const double MaxLagSec = 3;
+
+    /// <summary>
+    /// 自然語速念完要 naturalSec 秒，這句占頻率 targetSec 秒（已除以模擬倍速），現在離它開始已經 elapsedSec 秒
+    /// （合成的時間，加上等前一句念完的時間）：回傳合成的長度倍數，讓它盡量在占用時間內念完。
+    /// 最快也要晚超過 <see cref="MaxLagSec"/> 才念完，就回 null，這句不念。
+    /// </summary>
+    public static double? LengthScale(double naturalSec, double targetSec, double elapsedSec = 0)
+    {
+        if (naturalSec <= 0 || targetSec <= 0 || elapsedSec + LatencySec + naturalSec * MinLengthScale > targetSec + MaxLagSec)
+        {
+            return null;
+        }
+
+        return Math.Clamp((targetSec * Fill - elapsedSec - LatencySec) / naturalSec, MinLengthScale, MaxLengthScale);
+    }
 
     /// <summary>
     /// 飛行員的聲音：依呼號固定挑一個，同一架每次都一樣，不同飛機多半不同。
@@ -59,21 +77,4 @@ public static class RadioVoicePlan
         int sid = Pick(s => s != controller && !excluded.Contains(s));
         return sid >= 0 ? sid : Pick(s => s != controller);
     }
-
-    /// <summary>
-    /// 自然語速念完要 naturalSec 秒，這句占頻率 targetSec 秒（已除以模擬倍速）：回傳合成的長度倍數。
-    /// 最快也念不完就回 null，這句不念。
-    /// </summary>
-    public static double? LengthScale(double naturalSec, double targetSec)
-    {
-        if (naturalSec <= 0 || targetSec <= 0 || !Fits(naturalSec * MinLengthScale + LatencySec, targetSec))
-        {
-            return null;
-        }
-
-        return Math.Clamp((targetSec * Fill - LatencySec) / naturalSec, MinLengthScale, MaxLengthScale);
-    }
-
-    /// <summary>從頻率上開始講算起，這麼長的聲音還在容許範圍內（合成的長度有隨機性，照倍數算也不一定剛好）。傳入的長度要含延遲。</summary>
-    public static bool Fits(double audioSec, double targetSec) => audioSec <= targetSec * Overrun;
 }

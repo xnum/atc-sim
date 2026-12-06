@@ -15,8 +15,9 @@ namespace AtcSim.Game;
 /// <list type="bullet">
 /// <item>管制員固定一個聲音；飛行員依呼號穩定挑一個聲音（系統語音另加音高），不同飛機聽起來不同。</item>
 /// <item>語速對上這句話占頻率的時間（已乘上模擬倍速）。</item>
-/// <item>同時只念一句：頻率上換下一句時，上一句還沒念完就打斷。</item>
-/// <item>最快也念不完（系統語音超過占用時間 <see cref="Overrun"/> 倍，神經網路語音見 <see cref="RadioVoicePlan.Overrun"/>）就不念這句，例如 4× 時。</item>
+/// <item>一句念完才念下一句，不打斷：頻率上換下一句時，上一句還沒念完就讓下一句等（2026-12-06 使用者回報報到念到一半被切掉）。</item>
+/// <item>念不過來就不念這句，例如 4× 時：系統語音是最快也超過占用時間 <see cref="Overrun"/> 倍，或已經有一句在等；
+/// 神經網路語音是晚太多才念得完（<see cref="RadioVoicePlan.MaxLagSec"/>）。</item>
 /// <item>暫停時語音跟著暫停，恢復後接著念。</item>
 /// </list>
 /// 沒有語音功能的環境（--headless、沒有模型也沒有英文系統語音）整個節點不動作。
@@ -40,7 +41,7 @@ public partial class RadioVoice : Node
     /// </summary>
     private const double FixedSec = 0.6;
 
-    /// <summary>最快的語速念完仍超過占用時間這個倍數，就不念：念到一半一定被下一句打斷，只剩雜音。</summary>
+    /// <summary>最快的語速念完仍超過占用時間這個倍數，就不念：念不完，後面的句子會越拖越晚。</summary>
     private const double Overrun = 1.25;
 
     /// <summary>
@@ -202,15 +203,22 @@ public partial class RadioVoice : Node
         double needed = words == 0 ? 0 : (seconds - FixedSec) / (words * _secPerWord.GetValueOrDefault(voice, DefaultSecPerWord));
         if (needed * Overrun < RateCurve[^1].Time)
         {
-            DisplayServer.TtsStop(); // 上一句也已經講完了，不留著拖到這句的時間
             Log($"skip {message.Callsign}: {seconds:F1}s is too short for {words} words");
+            return;
+        }
+
+        // 一句在念、一句在等，再來的就不念：聲音已經落後字幕一整句。
+        if (_utterances.Count >= 2)
+        {
+            Log($"skip {message.Callsign}: two lines are still being read");
             return;
         }
 
         float rate = RateFor(needed);
         long id = _nextId++;
-        _utterances[id] = new Utterance(voice, words, rate, seconds, Time.GetTicksMsec());
-        DisplayServer.TtsSpeak(text, voice, volume: Math.Min(100, VoiceSettings.Volume), pitch: pitch, rate: rate, utteranceId: id, interrupt: true);
+        // 排在別句後面的，念的時間含等待，不能拿來校準語速（和暫停過的一樣）。
+        _utterances[id] = new Utterance(voice, words, rate, seconds, Time.GetTicksMsec()) { Paused = _utterances.Count > 0 };
+        DisplayServer.TtsSpeak(text, voice, volume: Math.Min(100, VoiceSettings.Volume), pitch: pitch, rate: rate, utteranceId: id, interrupt: false);
         Log($"speak #{id} {message.Callsign} {voice} rate {rate:F2} pitch {pitch:F2} target {seconds:F1}s: {text}");
     }
 
