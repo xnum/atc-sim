@@ -32,6 +32,9 @@ public sealed class SeparationMonitor
     private const double ClearMarginFt = 200;
 
     private readonly HashSet<AircraftPair> _conflicts = new();
+
+    /// <summary>已經扣過分、還沒拉開到有餘裕的飛機對：再擠回去不重複扣。和「目前失隔」分開，拉開到剛好 1000 呎時紅線就消失。</summary>
+    private readonly HashSet<AircraftPair> _charged = new();
     private readonly HashSet<AircraftPair> _wake = new();
     private readonly HashSet<AircraftPair> _stca = new();
     private readonly Dictionary<AircraftPair, long> _goAround = new();
@@ -100,13 +103,21 @@ public sealed class SeparationMonitor
 
                 bool runwayEnvironment = (InRunwayEnvironment(a) && InRunwayEnvironment(b)) || _goAround.ContainsKey(pair);
                 bool lost = !runwayEnvironment && horizontal < LateralNm && vertical < VerticalFt;
-                if (lost && _conflicts.Add(pair))
+                if (lost)
                 {
-                    report(new SimEvent(tick, SimEventKind.LossOfSeparation, pair.A, pair.B));
+                    _conflicts.Add(pair);
+                    if (_charged.Add(pair))
+                    {
+                        report(new SimEvent(tick, SimEventKind.LossOfSeparation, pair.A, pair.B));
+                    }
                 }
-                else if (!lost && (horizontal >= LateralNm + ClearMarginNm || vertical >= VerticalFt + ClearMarginFt))
+                else
                 {
                     _conflicts.Remove(pair);
+                    if (horizontal >= LateralNm + ClearMarginNm || vertical >= VerticalFt + ClearMarginFt)
+                    {
+                        _charged.Remove(pair);
+                    }
                 }
 
                 UpdateWake(tick, a, b, pair, horizontal, report);
@@ -119,6 +130,7 @@ public sealed class SeparationMonitor
         }
 
         _conflicts.RemoveWhere(p => !seen.Contains(p));
+        _charged.RemoveWhere(p => !seen.Contains(p));
         _wake.RemoveWhere(p => !seen.Contains(p));
     }
 

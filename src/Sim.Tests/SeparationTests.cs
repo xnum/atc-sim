@@ -51,6 +51,30 @@ public class SeparationTests
     }
 
     [Fact]
+    public void A_pair_that_levels_off_1000ft_apart_after_a_loss_is_no_longer_shown_as_lost()
+    {
+        // 失隔後叫一架爬 1000 呎是教的解法：剛好 1000 呎就合法，紅線和告警要消失（重複扣分的餘裕只管扣分）。
+        var world = new World();
+        var a = Plane("AAA1", new Vec2(0, 0), 90, 5000, ias: 220);
+        var b = Plane("BBB2", new Vec2(0, 1), 90, 5000, ias: 220);
+        world.Add(a);
+        world.Add(b);
+        world.Advance(1);
+        Assert.NotEmpty(world.Separation.Conflicts);
+
+        world.Issue(new AssignAltitude(a.Callsign, 6000));
+        while (world.TimeSeconds < 120)
+        {
+            world.Advance(World.TickSeconds);
+        }
+
+        Assert.Equal(6000, a.AltitudeFt, 0.5);
+        Assert.Empty(world.Separation.Conflicts);
+        Assert.False(world.Separation.IsAlerting(a.Callsign));
+        Assert.Single(world.Events, e => e.Kind == SimEventKind.LossOfSeparation);
+    }
+
+    [Fact]
     public void Levelling_off_1000ft_apart_is_not_an_stca_alert()
     {
         // 一架從 8000 下到 4000，另一架在 3000 平飛、在它正下方：預測要停在許可高度，不能預測穿過去。
