@@ -21,6 +21,7 @@ public enum Tip
     ApproachRoute,
     ChartDescent,
     DirectRequest,
+    Chatter,
 }
 
 public sealed record TipText(Tip Tip, string Callsign, string Title, string Text);
@@ -37,12 +38,14 @@ public sealed class TipWatcher(IEnumerable<Tip> seen)
     private readonly HashSet<Tip> _seen = new(seen);
     private int _events;
     private int _radio;
+    private int _chatter;
 
     /// <summary>接著載入的存檔看：存檔之前發生的事不再拿出來講，只講載入之後的。</summary>
     public TipWatcher(IEnumerable<Tip> seen, World resumed) : this(seen)
     {
         _events = resumed.Events.Count;
         _radio = resumed.Radio.Count;
+        _chatter = resumed.Chatter.Count;
     }
 
     public IReadOnlyCollection<Tip> Seen => _seen;
@@ -55,7 +58,7 @@ public sealed class TipWatcher(IEnumerable<Tip> seen)
     /// </summary>
     public TipText? Next(World world)
     {
-        _pending ??= FromEvents(world) ?? FromRadio(world) ?? FromState(world);
+        _pending ??= FromEvents(world) ?? FromRadio(world) ?? FromChatter(world) ?? FromState(world);
         if (_pending is not { } tip || (tip.Tip != Tip.Queued && !world.FrequencyIdle))
         {
             return null;
@@ -115,6 +118,21 @@ public sealed class TipWatcher(IEnumerable<Tip> seen)
             if (m.Speaker == Speaker.Pilot && Due(Tip.SayAgain) && m.Text.StartsWith("Say again,", StringComparison.Ordinal))
             {
                 return SayAgain(m.Callsign);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>第一次有飛行員報告、詢問、要求、等你回的時候講：怎麼回、不回會怎樣。不用回的閒聊（道謝、按錯鍵）不講。</summary>
+    private TipText? FromChatter(World world)
+    {
+        while (_chatter < world.Chatter.Count)
+        {
+            var c = world.Chatter[_chatter++];
+            if (Due(Tip.Chatter) && world.Aircraft.FirstOrDefault(a => a.Callsign == c.Callsign)?.Pilot.UnansweredCall is { } call)
+            {
+                return Chatter(c.Callsign, call.ApprovedBy is not null);
             }
         }
 
@@ -190,6 +208,12 @@ public sealed class TipWatcher(IEnumerable<Tip> seen)
     private static TipText DirectRequest(string cs, string fix) => new(Tip.DirectRequest, cs, $"要求直飛 {fix}",
         $"{cs} 在三邊上，想直飛四邊的 {fix}、少飛一段。不擠就批准：右鍵點它，選「直飛航點」再選 {fix}，接著許可 ILS 進場，它從 {fix} 照路線下降、對準跑道，約早兩分鐘落地。" +
         "後面有飛機擋著就不用理它，它繼續照程序飛，不會再問。");
+
+    private static TipText Chatter(string cs, bool request) => new(Tip.Chatter, cs, request ? "飛行員的要求" : "飛行員在等你回",
+        (request
+            ? $"{cs} 在要求一件事。可以就給它要的指令（例如要下降就給高度），那就是批准；不行就點它、什麼都不選直接點中心飛機，就是回「不行」。"
+            : $"{cs} 在跟你報告或問你事情。點它、什麼都不選直接點中心飛機就是回應：報告回 roger，問題會照實回答。") +
+        "不回也不扣分，它等兩分鐘就不等了，只是頻率上少了一句該有的回話。等待點上的離場機從右鍵選單「回應飛行員」回。");
 
     private static TipText WeatherGoAround(string cs, string detail) => new(Tip.WeatherGoAround, cs, "天氣重飛",
         $"{cs} {(detail == "windshear" ? "在短五邊遇到風切" : "到決斷高度還看不到跑道")}，重飛了。這是天氣，不是你的錯，不扣分。" +

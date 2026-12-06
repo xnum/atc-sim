@@ -26,6 +26,7 @@ public partial class CommandMenu : PopupMenu
         [SpecialCommand.CancelTakeoffClearance] = "取消起飛許可",
         [SpecialCommand.LineUpBehind] = "等落地機過後進跑道",
         [SpecialCommand.Orbit] = "原地轉一圈",
+        [SpecialCommand.Answer] = "回應飛行員",
     };
 
     private readonly PopupMenu _fixes = new();
@@ -124,6 +125,7 @@ public partial class CommandMenu : PopupMenu
                 SpecialCommand.LineUpAndWait => new LineUpAndWait(cs),
                 SpecialCommand.ClearedForTakeoff => new ClearedForTakeoff(cs),
                 SpecialCommand.CancelTakeoffClearance => new CancelTakeoff(cs),
+                SpecialCommand.Answer => new AcknowledgeCheckIn(cs),
                 SpecialCommand.LineUpBehind when SpecialCommands.LandingTraffic(World, _target) is { } traffic => new LineUpBehind(cs, traffic.Callsign),
                 _ => null,
             };
@@ -175,6 +177,7 @@ public partial class CommandMenu : PopupMenu
                 && aircraft.Pilot.Approach is { Phase: not (ClearancePhase.Unable or ClearancePhase.SayAgain or ClearancePhase.NoResponse) }
                 && SpecialCommands.LandingBlocker(World, aircraft) is { } blocker ? $"（{blocker}）"
                 : command == SpecialCommand.LineUpBehind && available && SpecialCommands.LandingTraffic(World, aircraft) is { } traffic ? $"（{traffic.Callsign}）"
+                : command == SpecialCommand.Answer && available ? $"（{AnswerText(aircraft.Pilot)}）"
                 : "";
             string text = (wanted ? "▶ " : "") + Labels[command] + reason;
             if (GetItemText(index) != text)
@@ -192,4 +195,11 @@ public partial class CommandMenu : PopupMenu
             }
         }
     }
+
+    /// <summary>「回應」這一下會講什麼：報到回 radar contact；飛行員的要求，回應就是不批准（批准要給它要的指令）。</summary>
+    public static string AnswerText(Pilot pilot) =>
+        pilot.CheckInUnanswered ? "radar contact"
+        : pilot.UnansweredCall?.ApprovedBy is not null ? "不批准；批准就直接給它要的指令"
+        : pilot.UnansweredCall?.Reply is not null || pilot.UnansweredCall?.Answer?.Contains('{') == true ? "回答它"
+        : "roger";
 }

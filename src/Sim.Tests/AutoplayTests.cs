@@ -131,9 +131,18 @@ public class AutoplayTests(ITestOutputHelper output)
             }
         }
 
-        /// <summary>和玩家一樣回應飛行員：要求下降就給最低引導高度；說來不及就叫它重飛，之後重新引導。</summary>
+        /// <summary>
+        /// 和玩家一樣回應飛行員：要求下降就給最低引導高度；說來不及就叫它重飛，之後重新引導；
+        /// 閒聊（報告、詢問、不批准的要求）空送出回它。
+        /// </summary>
         private void Answer()
         {
+            foreach (var a in world.Aircraft.Where(a => a.Pilot.UnansweredCall is not null
+                && SpecialCommands.IsAvailable(world, a, SpecialCommand.Answer)))
+            {
+                world.Issue(new AcknowledgeCheckIn(a.Callsign));
+            }
+
             for (; _heard < world.Radio.Count; _heard++)
             {
                 var m = world.Radio[_heard];

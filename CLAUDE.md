@@ -11,13 +11,13 @@
 ## 分層
 
 - `src/Sim`：無頭模擬核心，所有規則都在這裡，有測試。`game/`：Godot 畫面，只讀 World、送 Command，不放規則。
-- `Pilot.cs`：管制員指令的無線電流程（排隊 → 講出去 → 複誦 → 執行），含複誦錯誤。`Pilot.Initiative.cs`：飛行員自己的判斷與主動發話（報到、要求、緊急通報、進場監控與自行重飛、條件式進跑道）。`Clearance.cs`：指令欄位的型別與階段，畫面也用。
+- `Pilot.cs`：管制員指令的無線電流程（排隊 → 講出去 → 複誦 → 執行），含複誦錯誤。`Pilot.Initiative.cs`：飛行員自己的判斷與主動發話（報到、要求、緊急通報、進場監控與自行重飛、條件式進跑道）。`Clearance.cs`：指令欄位的型別與階段，畫面也用。`Chatter.cs`：生活感的閒聊什麼時候能講、文字怎麼填（文字在 `data/chatter.json`）。
 - `Aircraft.cs`：飛行性能、自動駕駛、ILS 截獲、能量（下降與減速互搶）。
 - `World.cs`：每一步的順序、頻率占用、生成與移除飛機、事件。
 - `Phraseology.cs`：所有英文用語（指令與複誦）。`RadioSpeech.cs`：把字幕改寫成語音念法。
 - `SpecialCommands.cs`：右鍵選單每一項什麼時候能用。`Commands.cs`：指令 record。
 - `Tutorial.cs`：教學課程。`Tips.cs`：正式遊戲裡第一次碰到某件事時的說明。
-- `data/`：機型、航空公司、機場、情境 JSON，內嵌進 Sim，載入時驗證。
+- `data/`：機型、航空公司、機場、情境、閒聊 JSON，內嵌進 Sim，載入時驗證。
 
 ## 加一個無線電指令或欄位時要改的地方
 

@@ -327,6 +327,11 @@ public partial class ArrivalBay : Node2D
             // 報到了還沒回：飛行員過一陣子會再叫，又占一次頻率。點進度條、點中心飛機就是回 radar contact。
             fx += DrawStringWidth(new Vector2(fx, line2), "報到待回", _sans, LateWarning) + 12;
         }
+        else if (pilot.UnansweredCall is { } call)
+        {
+            // 報告、詢問、要求了還沒回：不回也沒關係，飛行員等一陣子就不等了。
+            fx += DrawStringWidth(new Vector2(fx, line2), call.ApprovedBy is not null ? "要求待回" : "待回", _sans, Text) + 12;
+        }
 
         void Field<T>(Clearance<T>? c, Func<T, string> format)
             where T : notnull

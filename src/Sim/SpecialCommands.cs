@@ -19,6 +19,12 @@ public enum SpecialCommand
 
     /// <summary>原地轉一圈（左或右）。放最後，前面的項目位置不變。</summary>
     Orbit,
+
+    /// <summary>
+    /// 回應飛行員：報到回 radar contact，報告回 roger，詢問照實回答，要求就是不批准（<see cref="Chatter"/>）。
+    /// 指令面板什麼都不選、點中心飛機也是這個；離場機在等待點時面板打不開，只能從這裡回。
+    /// </summary>
+    Answer,
 }
 
 public static class SpecialCommands
@@ -65,6 +71,7 @@ public static class SpecialCommands
                     || (aircraft.Phase == FlightPhase.Holding && thresholdFree)),
             SpecialCommand.Orbit => airborne && !aircraft.LocalizerCaptured && !aircraft.IsHolding && !aircraft.IsOrbiting,
             SpecialCommand.CancelTakeoffClearance => onGround && (aircraft.TakeoffCleared || IsPending(aircraft.Pilot.Ground, GroundClearance.Takeoff)),
+            SpecialCommand.Answer => aircraft.Pilot.AwaitingAnswer && !aircraft.Pilot.HasQueued,
             _ => false,
         };
     }

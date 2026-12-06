@@ -24,8 +24,10 @@ public sealed class DataCatalog
         IReadOnlyDictionary<string, AirportData> airports,
         IReadOnlyDictionary<string, Scenario> scenarios,
         PilotModel pilot,
-        IReadOnlyDictionary<string, Airline> airlines)
+        IReadOnlyDictionary<string, Airline> airlines,
+        IReadOnlyList<ChatterEvent> chatter)
     {
+        Chatter = chatter;
         AircraftTypes = aircraftTypes;
         Airlines = airlines;
         Airports = airports;
@@ -38,6 +40,9 @@ public sealed class DataCatalog
     public IReadOnlyDictionary<string, Scenario> Scenarios { get; }
     public PilotModel Pilot { get; }
     public IReadOnlyDictionary<string, Airline> Airlines { get; }
+
+    /// <summary>隨機的非例行通話（data/chatter.json）。</summary>
+    public IReadOnlyList<ChatterEvent> Chatter { get; }
 
     /// <summary>
     /// 無線電上怎麼唸這個呼號：已知航空公司唸通話代號加航班號（CAL101 → Dynasty 101），
@@ -65,7 +70,7 @@ public sealed class DataCatalog
             .Select(Read);
 
         return Load(Read(ResourcePrefix + "aircraft-types.json"), ReadAll("airports"), ReadAll("scenarios"),
-            Read(ResourcePrefix + "pilot.json"), Read(ResourcePrefix + "airlines.json"));
+            Read(ResourcePrefix + "pilot.json"), Read(ResourcePrefix + "airlines.json"), Read(ResourcePrefix + "chatter.json"));
     }
 
     /// <summary>沒給飛行員參數時用 <see cref="PilotModel.Instant"/>。</summary>
@@ -74,13 +79,15 @@ public sealed class DataCatalog
         IEnumerable<string> airportJsons,
         IEnumerable<string> scenarioJsons,
         string? pilotJson = null,
-        string? airlinesJson = null)
+        string? airlinesJson = null,
+        string? chatterJson = null)
     {
         var types = Deserialize<List<AircraftType>>(aircraftTypesJson).ToDictionary(t => t.Icao);
         var airports = airportJsons.Select(Deserialize<AirportData>).ToDictionary(a => a.Icao);
         var scenarios = scenarioJsons.Select(Deserialize<Scenario>).ToDictionary(s => s.Name);
         var pilot = pilotJson is null ? PilotModel.Instant : Deserialize<PilotModel>(pilotJson);
         var airlines = airlinesJson is null ? new Dictionary<string, Airline>() : Deserialize<List<Airline>>(airlinesJson).ToDictionary(a => a.Icao);
+        var chatter = chatterJson is null ? new List<ChatterEvent>() : Deserialize<List<ChatterEvent>>(chatterJson);
 
         var errors = new List<string>();
         foreach (var type in types.Values.Where(t => t.MinSpeedKt >= t.MaxSpeedKt))
@@ -131,12 +138,14 @@ public sealed class DataCatalog
             ValidateScenario(scenario, types, airports, errors);
         }
 
+        ValidateChatter(chatter, errors);
+
         if (errors.Count > 0)
         {
             throw new InvalidDataException("Invalid game data:\n" + string.Join("\n", errors));
         }
 
-        return new DataCatalog(types, airports, scenarios, pilot, airlines);
+        return new DataCatalog(types, airports, scenarios, pilot, airlines, chatter);
     }
 
     private static T Deserialize<T>(string json) =>
@@ -271,6 +280,50 @@ public sealed class DataCatalog
         foreach (var dup in scenario.Spawns.GroupBy(s => s.Callsign).Where(g => g.Count() > 1))
         {
             errors.Add($"Scenario {scenario.Name}: duplicate callsign {dup.Key}");
+        }
+    }
+
+    private static void ValidateChatter(IReadOnlyList<ChatterEvent> chatter, List<string> errors)
+    {
+        foreach (var id in chatter.GroupBy(c => c.Id).Where(g => g.Count() > 1).Select(g => g.Key))
+        {
+            errors.Add($"Chatter {id}: duplicate id");
+        }
+
+        foreach (var c in chatter)
+        {
+            if (c.Weight is < 1 or > 3)
+            {
+                errors.Add($"Chatter {c.Id}: weight must be 1 (rare), 2 (weekly) or 3 (daily)");
+            }
+
+            if (c.ApprovedBy is not null && c.Answer is null)
+            {
+                errors.Add($"Chatter {c.Id}: a request needs an answer for when the controller does not approve it");
+            }
+
+            if (c.Reply is not null && c.Answer is null)
+            {
+                errors.Add($"Chatter {c.Id}: a reply needs an answer to reply to");
+            }
+
+            foreach (var text in new[] { c.Say, c.Answer, c.Reply }.OfType<string>())
+            {
+                foreach (var unknown in Sim.Chatter.Placeholders(text).Where(p => !Sim.Chatter.Known(p, c.Phase)))
+                {
+                    errors.Add($"Chatter {c.Id}: {{{unknown}}} is unknown or not available in {c.Phase}");
+                }
+            }
+
+            if (!c.Say.Contains("{callsign}", StringComparison.Ordinal) || (c.Reply is { } reply && !reply.Contains("{callsign}", StringComparison.Ordinal)))
+            {
+                errors.Add($"Chatter {c.Id}: the pilot must say its callsign");
+            }
+
+            if (c.Answer?.Contains("{callsign}", StringComparison.Ordinal) == true)
+            {
+                errors.Add($"Chatter {c.Id}: the answer goes after the callsign the controller already says");
+            }
         }
     }
 }

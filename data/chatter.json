@@ -1,0 +1,72 @@
+[
+  {
+    "id": "ride-light-chop", "phase": "Descent", "weight": 3,
+    "say": "{callsign}, for your information, light chop passing {altitude}",
+    "answer": "roger, thanks for the report",
+    "source": "AOPA ride reports; ICAO Doc 4444 4.12.3"
+  },
+  {
+    "id": "turbulence-request-lower", "phase": "Descent", "weight": 2, "approvedBy": "Altitude",
+    "say": "{callsign}, moderate turbulence at {altitude}, request lower for a better ride",
+    "answer": "unable lower at the moment, expect lower shortly",
+    "source": "Doc 4444 4.12.3.1 (moderate turbulence must be reported); no ICAO voice phrase for the request, plain language"
+  },
+  {
+    "id": "confirm-qnh", "phase": "Descent", "weight": 3,
+    "say": "{callsign}, confirm QNH {qnhWrong}",
+    "answer": "negative, QNH {qnh}", "reply": "QNH {qnh}, {callsign}",
+    "source": "CAP 413 Table 8 CONFIRM; 2.71 NEGATIVE (correct version)"
+  },
+  {
+    "id": "sequence-number", "phase": "Descent", "weight": 3,
+    "say": "{callsign}, what number are we for landing?",
+    "answer": "you are number {number}",
+    "source": "NTSB AAR-91/04 New York approach: you're number five"
+  },
+  {
+    "id": "laser", "phase": "Descent", "weight": 2,
+    "say": "{callsign}, we were just illuminated by a green laser from the right side, no injuries",
+    "answer": "roger, thanks, we will pass it on",
+    "source": "CNN / AccuWeather, Boston 2025 (LiveATC audio); FAA 7110.65 10-2-14 laser broadcast"
+  },
+  {
+    "id": "orbit-for-checklist", "phase": "Descent", "weight": 2, "approvedBy": "Orbit",
+    "say": "{callsign}, request one orbit to finish a checklist",
+    "answer": "negative, continue as cleared",
+    "source": "ATCO2 LSZB Bern approach: request orbit to the right for spacing; Doc 4444 12.4.1.5"
+  },
+  {
+    "id": "sick-passenger-gate", "phase": "Descent", "weight": 2,
+    "say": "{callsign}, we have a sick passenger, not an emergency, request medical services at the gate",
+    "answer": "roger, medical services will meet you at the gate", "reply": "Thank you, {callsign}",
+    "source": "Fox Business: Frontier crew asked ATC for medics at the gate; CAP 413 8.14 (not PAN PAN MEDICAL)"
+  },
+  {
+    "id": "cabin-pa-on-frequency", "phase": "Descent", "weight": 1,
+    "say": "Ladies and gentlemen, from the flight deck, we have started our descent... sorry, wrong button, {callsign}",
+    "source": "forums.liveatc.net: pilot makes cabin announcement on ground frequency"
+  },
+  {
+    "id": "wind-check", "phase": "Final", "weight": 3,
+    "say": "{callsign}, request wind check",
+    "answer": "{wind}",
+    "source": "ATCO2 LSZB Bern tower: wind check; Doc 4444 12.3.1.8 a"
+  },
+  {
+    "id": "thanks-good-day", "phase": "Rollout", "weight": 3,
+    "say": "Thanks for the help today, good day, {callsign}",
+    "source": "ATCO2 airline stations: good day 3.4%, bye 7.3% of utterances"
+  },
+  {
+    "id": "birds-near-threshold", "phase": "HoldingPoint", "weight": 2,
+    "say": "{callsign}, for your information, a flock of birds near the runway threshold",
+    "answer": "roger, thanks",
+    "source": "CAP 413 4.69 CAUTION LARGE FLOCK OF BIRDS"
+  },
+  {
+    "id": "climb-turbulence", "phase": "Climb", "weight": 2,
+    "say": "{callsign}, moderate turbulence passing {altitude}",
+    "answer": "roger, thanks for the report",
+    "source": "Doc 4444 4.12.3.1"
+  }
+]

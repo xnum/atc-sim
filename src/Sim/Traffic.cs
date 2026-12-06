@@ -40,6 +40,16 @@ public sealed record TrafficSettings(double ArrivalIntervalSec, double Departure
     /// </summary>
     public const double DirectRequestChance = 0.5;
 
+    /// <summary>
+    /// 每架飛機有這個機率在我們的頻率上講一句非例行通話（data/chatter.json，見 <see cref="Chatter"/>）。暫定：
+    /// 真實的頻率上每幾架就有一架多講點什麼（ATCO2 航空公司電台的句子裡約兩成是問候、道別、感謝）。
+    /// </summary>
+    public const double ChatterChance = 0.3;
+
+    /// <summary>空中閒聊（<see cref="ChatterPhase.Descent"/>）在進來後這段時間內隨機挑一刻；其他階段到了就講。</summary>
+    public const double ChatterMinDelaySec = 30;
+    public const double ChatterMaxDelaySec = 480;
+
     public static TrafficSettings For(TrafficLevel level) => level switch
     {
         TrafficLevel.Light => new(240, 300),
@@ -69,6 +79,10 @@ internal sealed class TrafficGenerator
     private readonly Random _fuelRng;
     private readonly Random _goAroundRng;
     private readonly Random _directRng;
+    private readonly Random _arrivalChatterRng;
+    private readonly Random _departureChatterRng;
+    private readonly IReadOnlyList<ChatterEvent> _arrivalChatter;
+    private readonly IReadOnlyList<ChatterEvent> _departureChatter;
     private readonly DataCatalog _catalog;
     private readonly AirportData _airport;
     private readonly TrafficSettings _settings;
@@ -91,6 +105,11 @@ internal sealed class TrafficGenerator
         _fuelRng = new Random(unchecked(seed * 32452843 + 59));
         _goAroundRng = new Random(unchecked(seed * 49979687 + 71));
         _directRng = new Random(unchecked(seed * 67867967 + 83)); // 新的一條：加了它，其他幾條抽到的和以前一樣
+        // 到場、離場各一條：離場機什麼時候滑出來看等待點排多長（玩家放行得快不快），不能牽動到場機抽到的。
+        _arrivalChatterRng = new Random(unchecked(seed * 86028121 + 97));
+        _departureChatterRng = new Random(unchecked(seed * 104395301 + 101));
+        _arrivalChatter = catalog.Chatter.Where(c => !c.IsDeparture).ToList();
+        _departureChatter = catalog.Chatter.Where(c => c.IsDeparture).ToList();
         _nextArrivalSec = 5;
         _nextDepartureSec = 60;
     }
@@ -131,6 +150,7 @@ internal sealed class TrafficGenerator
         arrival.Fuel = (Tick(fuelMin - TrafficSettings.MinimumFuelLeadMin), Tick(fuelMin));
         arrival.PlannedGoAround = goAround;
         arrival.PlannedDirectRequest = requestsDirect;
+        arrival.PlannedChatter = PlanChatter(_arrivalChatter, _arrivalChatterRng, timeSec);
 
         yield return arrival;
     }
@@ -209,7 +229,43 @@ internal sealed class TrafficGenerator
 
         var (flight, sidRoute) = _taxiing[0];
         _taxiing.RemoveAt(0);
-        return Aircraft.Departure(flight.Callsign, flight.Type, runway, sidRoute, flight.Sid, _catalog.SpokenCallsign(flight.Callsign));
+        var departure = Aircraft.Departure(flight.Callsign, flight.Type, runway, sidRoute, flight.Sid, _catalog.SpokenCallsign(flight.Callsign));
+        departure.PlannedChatter = PlanChatter(_departureChatter, _departureChatterRng, timeSec);
+        return departure;
+    }
+
+    /// <summary>
+    /// 這架要不要講一句非例行通話、講哪一句（依 <see cref="ChatterEvent.Weight"/>）、空中閒聊在什麼時候。
+    /// 每架都抽同樣多次，用自己的亂數：加了這個，交通和其他隨機事件抽到的和以前一樣。
+    /// </summary>
+    private static (ChatterEvent Event, long Tick)? PlanChatter(IReadOnlyList<ChatterEvent> events, Random rng, double timeSec)
+    {
+        if (events.Count == 0)
+        {
+            return null; // 一句都沒有就不抽：測試拿空的清單比對，抓得到誤用別條亂數
+        }
+
+        bool chats = rng.NextDouble() < TrafficSettings.ChatterChance;
+        double roll = rng.NextDouble() * events.Sum(c => c.Weight);
+        double delay = TrafficSettings.ChatterMinDelaySec
+            + rng.NextDouble() * (TrafficSettings.ChatterMaxDelaySec - TrafficSettings.ChatterMinDelaySec);
+        if (!chats)
+        {
+            return null;
+        }
+
+        var picked = events[^1];
+        foreach (var c in events)
+        {
+            if ((roll -= c.Weight) < 0)
+            {
+                picked = c;
+                break;
+            }
+        }
+
+        double at = picked.Phase == ChatterPhase.Descent ? timeSec + delay : timeSec;
+        return (picked, (long)Math.Round(at / World.TickSeconds));
     }
 
     private static bool EntryIsClear(RoutePoint entry, IReadOnlyList<Aircraft> existing) =>

@@ -258,6 +258,41 @@ public sealed partial class Pilot
         }
     }
 
+    /// <summary>
+    /// 排好的非例行通話（<see cref="Chatter"/>）：時間到了、在那一段、聯絡上了、頻率安靜、離上一次閒聊夠久才講。
+    /// 比所有該講的要求、報告都晚：<see cref="Step"/> 在 <see cref="MakeRequests"/> 之後才叫它。
+    /// </summary>
+    private void SayChatter(long tick, PilotEnvironment env)
+    {
+        var a = _aircraft;
+        if (a.PlannedChatter is not var (chatter, due) || tick < due
+            || _pending.Count > 0 || _announcements.Count > 0 || LastTransmissionTick == tick || _call is not null
+            || CheckIn != CheckInState.InContact
+            || !Chatter.InPhase(chatter.Phase, a, a.ApproachRunway ?? a.DepartureRunway ?? env.Runway(null))
+            || env.ChatterAllowed?.Invoke(tick) != true)
+        {
+            return;
+        }
+
+        a.PlannedChatter = null;
+        Say(env, tick, Chatter.Fill(chatter.Say, a, env, tick));
+        if (chatter.Answer is not null)
+        {
+            _call = (chatter, tick);
+        }
+
+        env.ChatterSaid?.Invoke(tick, a, chatter);
+    }
+
+    /// <summary>管制員一直沒回，飛行員也就不等了。</summary>
+    private void ForgetUnansweredCall(long tick)
+    {
+        if (_call is { } call && ((tick - call.Tick) * World.TickSeconds >= Chatter.AnswerWaitSec || _aircraft.HandedOff))
+        {
+            _call = null;
+        }
+    }
+
     /// <summary>這種狀況還沒講過就記下來並回 true。</summary>
     private bool Once(PilotRequest request) => _requested.Add(request);
 

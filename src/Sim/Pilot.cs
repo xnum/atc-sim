@@ -16,6 +16,7 @@ public sealed record RadioMessage(long Tick, string Callsign, Speaker Speaker, s
 /// FrequencyFree：沒人在講、也沒人等著複誦（主動發話可以開口）。
 /// RoutineCallAllowed：不急的主動發話（準備好起飛、問還要等多久、要求下降）可以開口：頻率空了一陣子，
 /// 管制員有空檔接著講；也沒有五邊上的飛機在等落地許可。
+/// ChatterAllowed：非例行的閒聊、報告（<see cref="Chatter"/>）可以開口：RoutineCallAllowed，而且離上一次閒聊夠久。
 /// </summary>
 internal sealed record PilotEnvironment(
     PilotModel Model,
@@ -33,7 +34,9 @@ internal sealed record PilotEnvironment(
     Weather? Weather = null,
     Func<Aircraft, int>? LandingNumber = null,
     Func<string, Aircraft?>? Find = null,
-    Func<string, (string From, IReadOnlyList<RoutePoint> Points)?>? ApproachRoute = null);
+    Func<string, (string From, IReadOnlyList<RoutePoint> Points)?>? ApproachRoute = null,
+    Func<long, bool>? ChatterAllowed = null,
+    Action<long, Aircraft, ChatterEvent>? ChatterSaid = null);
 
 /// <summary>
 /// 一架飛機的飛行員：收到通話，延遲後複誦，再延遲後操作自動駕駛。
@@ -83,6 +86,14 @@ public sealed partial class Pilot
 
     /// <summary>報到了，管制員還沒回（radar contact 或任何指令）。進度條上標出來。</summary>
     public bool CheckInUnanswered => CheckIn == CheckInState.Unanswered;
+
+    private (ChatterEvent Event, long Tick)? _call;
+
+    /// <summary>飛行員報告、詢問或要求了，管制員還沒回（<see cref="Chatter"/>）。回應、批准，或等太久飛行員不再等，就變回 null。</summary>
+    public ChatterEvent? UnansweredCall => _call?.Event;
+
+    /// <summary>飛行員在等管制員回話：報到，或一句報告、詢問、要求。什麼都不選直接回應（<see cref="AcknowledgeCheckIn"/>）就是回這個。</summary>
+    public bool AwaitingAnswer => CheckInUnanswered || _call is not null;
 
     /// <summary>飛行員有話要講（MAYDAY、MINIMUM FUEL 這類主動通報），等頻率一空就講。</summary>
     internal bool HasAnnouncements => _announcements.Count > 0;
@@ -275,6 +286,9 @@ public sealed partial class Pilot
 
         // 對還沒聯絡上的到場機講的第一句，前面加「Kestrel Approach, radar contact」，這句就是對報到的回應。
         t.Contact = CheckIn != CheckInState.InContact;
+        // 飛行員報告、詢問、要求了：管制員什麼都不選就送出是回它（roger、回答、不批准）；給了它要的那種指令就是批准。
+        t.Answer = _ackQueued ? _call?.Event : null;
+        t.Approves = _call?.Event.ApprovedBy is { } approval && Chatter.Approves(approval, lateral, altitude);
         _ackQueued = false;
         double now = tick * World.TickSeconds;
         string? wind = landing is not null || ground == GroundClearance.Takeoff ? env.Weather?.WindNow(now).Spoken : null;
@@ -282,7 +296,8 @@ public sealed partial class Pilot
         t.Qnh = t.Contact ? env.Weather?.Atis(now).Qnh : null;
         string text = Phraseology.Instruction(_aircraft,
             new(lateral, altitude, speed?.Kt, approach, landing, ground, RadarContact: t.Contact ? env.Facility : null,
-                Wind: wind, Number: number, Qnh: t.Qnh, SpeedUntilNm: speed?.UntilNm, Traffic: t.Traffic));
+                Wind: wind, Number: number, Qnh: t.Qnh, SpeedUntilNm: speed?.UntilNm, Traffic: t.Traffic,
+                Answer: t.Answer is { Answer: { } answer } && !t.Approves ? Chatter.Fill(answer, _aircraft, env, tick) : null));
         var message = new RadioMessage(tick, _aircraft.Callsign, Speaker.Controller, text, model.SpeechTicks(text));
         env.Radio(message);
         t.ReadbackTick = message.EndTick + t.ReadbackDelayTicks;
@@ -335,9 +350,11 @@ public sealed partial class Pilot
         MonitorApproach(tick, env);
         LineUpBehindTraffic(tick, env);
         SayAnnouncements(tick, env);
+        ForgetUnansweredCall(tick);
         if (env.FrequencyFree(tick))
         {
             MakeRequests(tick, env);
+            SayChatter(tick, env); // 最後才輪到：上面該講的這一步講了，頻率就不空，閒聊等下次
         }
     }
 
@@ -377,7 +394,7 @@ public sealed partial class Pilot
         bool ownsApproach = Approach?.TransmissionId == t.Id;
         bool ownsLanding = Landing?.TransmissionId == t.Id;
         bool ownsGround = Ground?.TransmissionId == t.Id;
-        if (!ownsLateral && !ownsAltitude && !ownsSpeed && !ownsApproach && !ownsLanding && !ownsGround && !t.Contact)
+        if (!ownsLateral && !ownsAltitude && !ownsSpeed && !ownsApproach && !ownsLanding && !ownsGround && !t.Contact && t.Answer is null)
         {
             return; // 整句都被後來的通話取代，飛行員只回最新的那句。
         }
@@ -392,6 +409,14 @@ public sealed partial class Pilot
         if (t.Contact)
         {
             _checkIn = CheckInState.InContact; // 聽到了才算：沒聽到、要你再說一次的，等一下還會再叫
+        }
+
+        // 回應或批准也是聽到了才算。
+        string? reply = null;
+        if ((t.Answer is not null || t.Approves) && _call is { } call)
+        {
+            reply = t.Approves ? null : call.Event.Reply is { } r ? Chatter.Fill(r, _aircraft, env, tick) : null;
+            _call = null;
         }
 
         // 管制員說的值就在還屬於這句的欄位上（Commanded）；複誦錯誤另外記在 t。
@@ -435,7 +460,7 @@ public sealed partial class Pilot
             : Phraseology.Readback(_aircraft,
                 new(lateral, altitude, speed, approach, landing, ground,
                     Qnh: t.Contact ? t.Qnh : null, SpeedUntilNm: speed is not null ? saidSpeed!.UntilNm : null,
-                    Traffic: ownsGround ? t.Traffic : null),
+                    Traffic: ownsGround ? t.Traffic : null, Reply: reply),
                 unableSpeed, unableAltitude));
     }
 
@@ -654,6 +679,12 @@ public sealed partial class Pilot
 
         /// <summary>這句是對報到的回應（前面有 radar contact）。</summary>
         public bool Contact { get; set; }
+
+        /// <summary>這句回應了飛行員的哪一句報告、詢問或要求（管制員什麼都不選就送出）。</summary>
+        public ChatterEvent? Answer { get; set; }
+
+        /// <summary>這句給了飛行員要求的那種指令：批准，不用另外回。</summary>
+        public bool Approves { get; set; }
 
         /// <summary>回應報到時給的 QNH，飛行員要複誦。</summary>
         public int? Qnh { get; set; }

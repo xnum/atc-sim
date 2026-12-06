@@ -197,6 +197,15 @@ public class TipTests
                 return (world, 30, null, "DCT1");
             }
 
+            case Tip.Chatter:
+            {
+                // 一架照程序飛的到場機報告亂流：要等管制員回 roger。
+                var world = new World(Airport, Pilot, seed: 1);
+                world.Add(new Aircraft("CHA1", B738, new Vec2(-20, 20), 90, 9000, 250));
+                world.PlanChatter("CHA1", Catalog.Chatter.Single(c => c.Id == "ride-light-chop"), atSec: 5);
+                return (world, 30, null, "CHA1");
+            }
+
             default:
                 throw new ArgumentOutOfRangeException(nameof(tip));
         }
@@ -234,6 +243,7 @@ public class TipTests
             Tip.ApproachRoute => "Cleared ILS approach",
             Tip.ChartDescent => "established localizer",
             Tip.DirectRequest => "request direct BALDA",
+            Tip.Chatter => "light chop",
             _ => null,
         };
         if (heard is not null)

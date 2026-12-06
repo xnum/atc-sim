@@ -240,6 +240,9 @@ public sealed class Aircraft
     /// <summary>這架有機會會要求直飛四邊點（見 Pilot.Initiative）；講過或被管制員引導過就清掉。</summary>
     internal bool PlannedDirectRequest { get; set; }
 
+    /// <summary>交通產生器排好的一句非例行通話：到了 Tick、又在那種通話講的那一段（<see cref="Chatter.InPhase"/>）才講，錯過就不講。</summary>
+    internal (ChatterEvent Event, long Tick)? PlannedChatter { get; set; }
+
     /// <summary>
     /// 從區管交過來的到場機：進頻率先報到，等管制員回應（radar contact）。
     /// 測試、教學直接放進世界的飛機本來就在頻道上，不報到。

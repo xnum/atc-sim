@@ -13,19 +13,26 @@ internal static class Phraseology
     /// RadarContact 是進近的名字（Kestrel）：這句是對報到的回應，呼號後面加「Kestrel Approach, radar contact」，最後給 Qnh。
     /// Wind 是塔台當下的風，落地、起飛許可和 continue approach 時講；Number 是落地順序，continue approach 時第 2 架以後講。
     /// SpeedUntilNm 是速度要守到五邊幾海浬（「160 knots until 4 miles final」），平常的 5 海浬不講。
+    /// Answer 是管制員回飛行員的報告、詢問（「roger, thanks for the report」「QNH 1016」），放在呼號後面、指令前面。
+    /// Reply 是飛行員聽到回答後回的整句（「QNH 1016, Dynasty 101」）；複誦裡沒有別的東西時才用它。
     /// </summary>
     public sealed record Content(
         LateralClearance? Lateral, double? AltitudeFt, double? SpeedKt, string? Approach, LandingClearance? Landing, GroundClearance? Ground = null,
         string? RadarContact = null, string? Wind = null, int? Number = null, int? Qnh = null, double? SpeedUntilNm = null,
-        string? Traffic = null);
+        string? Traffic = null, string? Answer = null, string? Reply = null);
 
     public static string Instruction(Aircraft aircraft, Content content)
     {
-        var (lateral, altitudeFt, speedKt, approach, landing, ground, radarContact, wind, number, qnh, speedUntilNm, traffic) = content;
+        var (lateral, altitudeFt, speedKt, approach, landing, ground, radarContact, wind, number, qnh, speedUntilNm, traffic, answer, _) = content;
         var parts = new List<string> { aircraft.SpokenCallsign };
         if (radarContact is not null)
         {
             parts.Add($"{radarContact} Approach, radar contact");
+        }
+
+        if (answer is not null)
+        {
+            parts.Add(answer);
         }
 
         string rwy = aircraft.DepartureRunway?.Id ?? "";
@@ -133,7 +140,7 @@ internal static class Phraseology
 
     public static string Readback(Aircraft aircraft, Content content, double? unableSpeedKt, double? unableAltitudeFt = null)
     {
-        var (lateral, altitudeFt, speedKt, approach, landing, ground, _, _, _, qnh, speedUntilNm, traffic) = content;
+        var (lateral, altitudeFt, speedKt, approach, landing, ground, _, _, _, qnh, speedUntilNm, traffic, _, reply) = content;
         string until = speedUntilNm is { } u ? $" until {u:0} miles" : "";
         var parts = new List<string>();
         string rwy = aircraft.DepartureRunway?.Id ?? "";
@@ -217,6 +224,11 @@ internal static class Phraseology
         if (unableAltitudeFt is { } unableAlt)
         {
             parts.Add($"unable {Ft(unableAlt)}, established on the glide path");
+        }
+
+        if (parts.Count == 0 && reply is not null)
+        {
+            return reply; // 只回了報告、詢問：照飛行員的回話講（已含呼號）
         }
 
         parts.Add(aircraft.SpokenCallsign);

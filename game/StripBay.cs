@@ -221,7 +221,8 @@ public partial class StripBay : Node2D
         DrawString(_mono, new Vector2(x + 88, line1), $"{a.Type.Icao} {a.Type.Wake.ToString()[0]}", fontSize: 13, modulate: Text);
         DrawString(_mono, new Vector2(x + 160, line1), a.Procedure ?? "", fontSize: 13, modulate: Text);
 
-        DrawString(_sans, new Vector2(x, line2), PhaseText(a), fontSize: 13, modulate: status);
+        // 報告、詢問了還沒回（等待點上的離場機只能從右鍵選單「回應飛行員」回）。
+        DrawString(_sans, new Vector2(x, line2), PhaseText(a) + (a.Pilot.UnansweredCall is not null ? " 待回" : ""), fontSize: 13, modulate: status);
         if (a.Pilot.Ground is { } ground)
         {
             ClearanceText.Draw(this, _sans, 13, World.TimeSeconds, new Vector2(x + 140, line2), ground,

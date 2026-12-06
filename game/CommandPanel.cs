@@ -183,7 +183,7 @@ public partial class CommandPanel : Node2D
         bool approach = DraftApproach && ApproachAvailable;
         if (DraftHeading is null && DraftAltitude is null && DraftSpeed is null && !approach)
         {
-            if (Target!.Pilot.CheckInUnanswered)
+            if (Target!.Pilot.AwaitingAnswer) // 報告、詢問、要求了還沒回也一樣：回 roger、回答、或不批准
             {
                 // 報到了還沒回：什麼都沒選就送出 = 只回「radar contact」。
                 World.Issue(new AcknowledgeCheckIn(Target.Callsign));
@@ -345,7 +345,9 @@ public partial class CommandPanel : Node2D
         DrawArc(C, SendRadius, 0, Mathf.Tau, 48, Current with { A = 0.5f }, 1f, true);
         bool hasDraft = DraftHeading is not null || DraftAltitude is not null || DraftSpeed is not null || (DraftApproach && ApproachAvailable);
         string hint = hasDraft ? "點中心飛機送出"
-            : a.Pilot.CheckInUnanswered ? "它報到了：點中心飛機回 radar contact，或直接給指令" : "";
+            : a.Pilot.CheckInUnanswered ? "它報到了：點中心飛機回 radar contact，或直接給指令"
+            : a.Pilot.UnansweredCall is { ApprovedBy: not null } ? "它在要求：給它要的指令就是批准，點中心飛機是不批准"
+            : a.Pilot.AwaitingAnswer ? $"它在等你回：點中心飛機回應（{CommandMenu.AnswerText(a.Pilot)}），也可以不理" : "";
         DrawCentered(hint, C + new Vector2(0, CompassRadius + 44), 13, Draft);
     }
 

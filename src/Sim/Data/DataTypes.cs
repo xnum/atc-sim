@@ -113,3 +113,46 @@ public sealed record AirportData(
 public sealed record Spawn(double AtSec, string Callsign, string Type, string Star);
 
 public sealed record Scenario(string Name, string Airport, IReadOnlyList<Spawn> Spawns);
+
+/// <summary>飛行員閒聊、報告、詢問會在哪一段講（見 <see cref="ChatterEvent"/>）。</summary>
+public enum ChatterPhase
+{
+    /// <summary>到場機在空中、已經聯絡上、還沒對準 localizer。</summary>
+    Descent,
+
+    /// <summary>到場機已對準、已拿到落地許可、離跑道 2 海浬以外。</summary>
+    Final,
+
+    /// <summary>到場機落地後在跑道上減速。</summary>
+    Rollout,
+
+    /// <summary>離場機在等待點、已經喊過 ready。</summary>
+    HoldingPoint,
+
+    /// <summary>離場機起飛後爬升中、還沒交給區管。</summary>
+    Climb,
+}
+
+/// <summary>飛行員要求的事，管制員給了哪一種指令就算批准（給了就不用再回）。</summary>
+public enum ChatterApproval { Altitude, Orbit }
+
+/// <summary>
+/// 一種隨機的非例行通話（docs/design.md「生活感的通話」，資料在 data/chatter.json）：飛行員在 <paramref name="Phase"/> 講 <paramref name="Say"/>。
+/// <paramref name="Answer"/> 是管制員「回應」時講的話；null 表示不用回（感謝、按錯鍵的客艙廣播）。
+/// <paramref name="Reply"/> 是飛行員聽到回應後回的話，預設只回呼號。
+/// <paramref name="ApprovedBy"/>：這是要求，給了這一種指令就是批准；回應（Answer）就是不批准。
+/// <paramref name="Weight"/> 是相對的發生頻率：3 天天有、2 每週、1 少見。<paramref name="Source"/> 記出處，不給玩家看。
+/// 文字裡的 {callsign}、{qnh} 之類在講出去時才填（<see cref="Chatter.Fill"/>）。
+/// </summary>
+public sealed record ChatterEvent(
+    string Id,
+    ChatterPhase Phase,
+    int Weight,
+    string Say,
+    string Source,
+    string? Answer = null,
+    string? Reply = null,
+    ChatterApproval? ApprovedBy = null)
+{
+    public bool IsDeparture => Phase is ChatterPhase.HoldingPoint or ChatterPhase.Climb;
+}

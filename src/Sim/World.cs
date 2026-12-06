@@ -42,6 +42,7 @@ public sealed class World
     private readonly Queue<ScheduledSpawn> _spawns;
     private readonly List<RadioMessage> _radio = new();
     private readonly List<SimEvent> _events = new();
+    private readonly List<ChatterRecord> _chatter = new();
     private readonly Random _rng;
     private readonly PilotEnvironment _pilotEnv;
     private readonly TrafficGenerator? _traffic;
@@ -73,7 +74,8 @@ public sealed class World
         _pilotEnv = new PilotEnvironment(pilot, _rng, FixPosition, FindRunway, IsRunwayOccupied, IsThresholdOccupied, OnRadio, _events.Add,
             tick => tick >= _frequencyBusyUntil, FrequencyFree, RoutineCallAllowed, airport?.Name ?? "", Weather,
             a => ArrivalOrder() is var order && order.Contains(a) ? order.ToList().IndexOf(a) + 1 : 1,
-            cs => _aircraft.FirstOrDefault(a => a.Callsign == cs), ApproachRoute);
+            cs => _aircraft.FirstOrDefault(a => a.Callsign == cs), ApproachRoute, ChatterAllowed,
+            (tick, a, chatter) => _chatter.Add(new ChatterRecord(tick, a.Callsign, chatter.Id)));
     }
 
     public AirportData? Airport { get; }
@@ -97,6 +99,9 @@ public sealed class World
 
     /// <summary>管制員按了送出、還在等頻率空出來的飛機，依送出順序。</summary>
     public IReadOnlyList<string> WaitingToTransmit => _waitingToTransmit;
+
+    /// <summary>飛行員講過的非例行通話（<see cref="Sim.Chatter"/>），依時間排列。</summary>
+    public IReadOnlyList<ChatterRecord> Chatter => _chatter;
 
     /// <summary>發生過的事件（落地、重飛、失隔……），依時間排列。</summary>
     public IReadOnlyList<SimEvent> Events => _events;
@@ -355,6 +360,15 @@ public sealed class World
         }
     }
 
+    /// <summary>讓這架在 atSec 之後、到了那一段就講這句非例行通話。交通產生器自己會排；這是給測試和除錯參數用的入口。</summary>
+    public void PlanChatter(string callsign, ChatterEvent chatter, double atSec = 0)
+    {
+        if (_aircraft.Find(a => a.Callsign == callsign) is { } aircraft)
+        {
+            aircraft.PlannedChatter = (chatter, (long)Math.Round(atSec / TickSeconds));
+        }
+    }
+
     /// <summary>讓這架有機會時要求直飛四邊點。交通產生器自己會排；這是給測試用的入口。</summary>
     public void PlanDirectRequest(string callsign)
     {
@@ -600,6 +614,10 @@ public sealed class World
         && !_aircraft.Any(a => a is { IsDeparture: false, Phase: FlightPhase.Airborne, LocalizerCaptured: true, LandingCleared: false, ApproachRunway: { } rwy }
             && Ils.AlongTrackNm(rwy, a.Position) <= QuietFinalNm);
 
+    /// <summary>閒聊和不急的主動發話一樣等頻率安靜，另外離上一次閒聊（不論哪一架）要隔 <see cref="Sim.Chatter.MinGapSec"/>。</summary>
+    private bool ChatterAllowed(long tick) =>
+        RoutineCallAllowed(tick) && (_chatter.Count == 0 || (tick - _chatter[^1].Tick) * TickSeconds >= Sim.Chatter.MinGapSec);
+
     private void OnRadio(RadioMessage message)
     {
         _radio.Add(message);
@@ -619,6 +637,9 @@ public sealed class World
 
     private sealed record ScheduledSpawn(long Tick, string Callsign, string SpokenCallsign, AircraftType Type, string Star, IReadOnlyList<RoutePoint> Route);
 }
+
+/// <summary>第 <paramref name="Tick"/> 步，<paramref name="Callsign"/> 講了 <paramref name="Id"/> 這種非例行通話。</summary>
+public sealed record ChatterRecord(long Tick, string Callsign, string Id);
 
 /// <summary>一個下過的指令與當時的步數。</summary>
 public sealed record IssuedCommand(long Tick, Command Command);
