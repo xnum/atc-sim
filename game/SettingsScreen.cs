@@ -269,7 +269,7 @@ public partial class SettingsScreen : Node2D
         _player!.Stop();
         string spoken = RadioSpeech.Spoken(text);
         _status = "合成中…";
-        _pending = Task.Run(() => neural.Synthesize(spoken, speaker, 1.0));
+        _pending = Task.Run(() => neural.Synthesize(spoken, speaker));
     }
 
     private void Heading(ref float y, float left, string text)

@@ -76,8 +76,8 @@ public sealed class NeuralVoice
         }
     }
 
-    /// <summary>合成一句；lengthScale 大於 1 念得慢。音素轉換失敗回 null。可以從任何執行緒呼叫，同時只合成一句。</summary>
-    public Pcm? Synthesize(string text, int speaker, double lengthScale)
+    /// <summary>用自然語速合成一句（要念快在合成後加速，見 <see cref="SpeechStretch"/>）。音素轉換失敗回 null。可以從任何執行緒呼叫，同時只合成一句。</summary>
+    public Pcm? Synthesize(string text, int speaker)
     {
         lock (_gate)
         {
@@ -94,7 +94,7 @@ public sealed class NeuralVoice
                     .ToArray();
             }
 
-            var config = new OfflineTtsGenerationConfig { Sid = speaker, Speed = (float)(1 / lengthScale), PhonemeCodepoints = phonemes };
+            var config = new OfflineTtsGenerationConfig { Sid = speaker, Speed = 1, PhonemeCodepoints = phonemes };
             var audio = _tts.GenerateWithConfig("", config, null);
             return audio.Samples.Length == 0 ? null : new Pcm(audio.Samples, audio.SampleRate);
         }

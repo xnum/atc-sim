@@ -9,8 +9,8 @@ namespace AtcSim.Game;
 /// <summary>
 /// 神經網路語音：在背景合成，對上占用時間後交給 <see cref="RadioPlayer"/> 經過無線電效果播出。
 /// 聲音照設定頁的選擇（<see cref="VoiceSettings"/>）。
-/// 一句念完才念下一句，不打斷（2026-12-06 使用者回報報到念到一半被切掉）：下一句排著等，輪到時依晚了多久壓快一點追回來，
-/// 晚太多就不念（<see cref="RadioVoicePlan.LengthScale"/>）。
+/// 一句念完才念下一句，不打斷（2026-12-06 使用者回報報到念到一半被切掉）：下一句排著等，輪到時依晚了多久念快一點追回來，
+/// 晚太多就不念（<see cref="RadioVoicePlan.Tempo"/>）。念快是合成後加速、音高不變（<see cref="SpeechStretch"/>），只合成一次。
 /// </summary>
 public partial class RadioVoice
 {
@@ -50,31 +50,31 @@ public partial class RadioVoice
         int speaker = message.Speaker == Speaker.Pilot ? VoiceSettings.PilotSpeaker(message.Callsign) : VoiceSettings.ControllerSpeaker;
         // 先用自然語速合成量出長度（一句約 0.1 秒）；輪到它時才決定倍數，因為要看前一句念到哪裡。
         _lines.Enqueue(new Line($"{message.Callsign} speaker {speaker}", text, speaker,
-            message.DurationTicks * World.TickSeconds / Clock.Scale, VoiceMsec, Task.Run(() => neural.Synthesize(text, speaker, 1.0))));
+            message.DurationTicks * World.TickSeconds / Clock.Scale, VoiceMsec, Task.Run(() => neural.Synthesize(text, speaker))));
     }
 
     private void ProcessNeural()
     {
-        while (_playing is null && Neural is { } neural && _lines.TryPeek(out var line) && line.Natural.IsCompleted)
+        while (_playing is null && Neural is not null && _lines.TryPeek(out var line) && line.Natural.IsCompleted)
         {
             if (line.Scaled is null)
             {
                 double elapsed = (VoiceMsec - line.SaidMsec) / 1000.0;
-                if (Result(line.Natural) is not { } natural || RadioVoicePlan.LengthScale(natural.Seconds, line.Target, elapsed) is not { } scale)
+                if (Result(line.Natural) is not { } natural || RadioVoicePlan.Tempo(natural.Seconds, line.Target, elapsed) is not { } tempo)
                 {
                     _lines.Dequeue();
                     Log($"skip {line.Label}: natural {Result(line.Natural)?.Seconds:F1}s, {elapsed:F1}s late, does not fit {line.Target:F1}s: {line.Text}");
                     continue;
                 }
 
-                line.Scale = scale;
-                line.Scaled = Math.Abs(scale - 1) < 0.03 ? Task.FromResult<NeuralVoice.Pcm?>(natural)
-                    : Task.Run(() => neural.Synthesize(line.Text, line.Speaker, scale));
+                line.Tempo = tempo;
+                line.Scaled = tempo < 1.03 ? Task.FromResult<NeuralVoice.Pcm?>(natural)
+                    : Task.Run(() => (NeuralVoice.Pcm?)new NeuralVoice.Pcm(SpeechStretch.Faster(natural.Samples, natural.Rate, tempo), natural.Rate));
             }
 
             if (!line.Scaled.IsCompleted)
             {
-                return; // 照倍數重合成中，下一幀再看；後面的句子照順序等
+                return; // 加速中，下一幀再看；後面的句子照順序等
             }
 
             _lines.Dequeue();
@@ -86,7 +86,7 @@ public partial class RadioVoice
             _player!.Play(pcm);
             _player.Paused = _paused;
             _playing = new Playing(line.Label, pcm.Seconds, line.Target, Time.GetTicksMsec());
-            Log($"speak {line.Label} scale {line.Scale:F2} natural {Result(line.Natural)!.Seconds:F1}s → {pcm.Seconds:F1}s, target {line.Target:F1}s, "
+            Log($"speak {line.Label} tempo {line.Tempo:F2} natural {Result(line.Natural)!.Seconds:F1}s → {pcm.Seconds:F1}s, target {line.Target:F1}s, "
                 + $"started {(VoiceMsec - line.SaidMsec) / 1000.0:F2}s after it was said: {line.Text}");
         }
 
@@ -157,7 +157,7 @@ public partial class RadioVoice
         public ulong SaidMsec { get; } = saidMsec;
         public Task<NeuralVoice.Pcm?> Natural { get; } = natural;
         public Task<NeuralVoice.Pcm?>? Scaled { get; set; }
-        public double Scale { get; set; }
+        public double Tempo { get; set; }
     }
 
     private sealed class Playing(string label, double audioSec, double target, ulong startedMsec)

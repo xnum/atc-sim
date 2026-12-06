@@ -47,7 +47,7 @@ public partial class RadioVoice : Node
 
     /// <summary>
     /// 倍速超過這個就不念（2026-12-06 使用者：「四倍就乾脆全都不講 不然顯得很 buggy」）。
-    /// 4× 要把每句壓到自然語速的約四分之一，Piper 最快只壓到約六成，原本六成的句子被跳過。
+    /// 4× 每句要念快約 4.4 倍，最快只到 2.22 倍（<see cref="RadioVoicePlan.MaxTempo"/>），會跳掉大半。
     /// 切到 4× 時正在念的那句念完（不切斷），排著的不念。
     /// </summary>
     private const double MaxVoicedScale = 2;
