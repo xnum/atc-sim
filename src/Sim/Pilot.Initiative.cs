@@ -466,12 +466,12 @@ public sealed partial class Pilot
         env.Event(new SimEvent(tick, SimEventKind.GoAround, _aircraft.Callsign, Detail: reason));
     }
 
-    /// <summary>重飛後欄位顯示飛行員實際在飛的值：跑道航向、重飛高度、重飛速度。</summary>
+    /// <summary>重飛後欄位顯示飛行員實際在飛的值：重飛航向、重飛高度、重飛速度。</summary>
     private void ShowMissedApproach(Runway rwy, long tick, int id)
     {
         // 排隊還沒講出去的航向、高度、速度留著，頻率空出來照樣講（例如重飛後要給的航向）。
         // 排隊中的進場、落地許可作廢：這次進場已經結束，重飛後才聽到「cleared to land」是錯的。
-        Lateral = KeepQueued(Lateral, Confirmed<LateralClearance>(new HeadingClearance(rwy.CourseDeg, null), tick, id));
+        Lateral = KeepQueued(Lateral, Confirmed<LateralClearance>(new HeadingClearance(rwy.MissedApproachCourseDeg, null), tick, id));
         Altitude = KeepQueued(Altitude, Confirmed(_aircraft.AssignedAltitudeFt!.Value, tick, id));
         Speed = KeepQueued(Speed, Confirmed(new SpeedClearance(_aircraft.AssignedSpeedKt!.Value), tick, id));
         Approach = null;

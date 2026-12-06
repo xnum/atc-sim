@@ -464,12 +464,20 @@ public sealed class World
         }
 
         // 重飛那一刻還在跑道上的（剛離地的離場機、還在滑跑的）：之後和重飛的那架貼在一起，是同一件事。
+        // 平行跑道上的也是：另一條跑道上的、剛從那裡起飛的、對準那條跑道五邊的，靠的是重飛航向分開 30° 以上（ICAO Doc 4444 6.7.3），
+        // 不是 3 海浬或 1000 呎；一樣在拉開之前、最多兩分鐘不算失隔。
         foreach (var e in _events.Skip(eventsBefore).Where(e => e.Kind == SimEventKind.GoAround).ToList())
         {
             var rwy = _aircraft.FirstOrDefault(a => a.Callsign == e.Callsign) is { } goAround ? ExpectedRunway(goAround) : null;
-            foreach (var onRunway in _aircraft.Where(a => a.OnRunway is not null && a.OnRunway.Id == rwy?.Id && a.Callsign != e.Callsign))
+            foreach (var other in _aircraft.Where(a => a.Callsign != e.Callsign))
             {
-                Separation.GoAroundOver(Tick, e.Callsign, onRunway.Callsign);
+                bool sameRunway = other.OnRunway is not null && other.OnRunway.Id == rwy?.Id;
+                bool parallel = ExpectedRunway(other)?.Id != rwy?.Id
+                    && (other.OnRunway is not null || other.LocalizerCaptured || SeparationMonitor.InRunwayEnvironment(other));
+                if (sameRunway || parallel)
+                {
+                    Separation.GoAroundOver(Tick, e.Callsign, other.Callsign);
+                }
             }
         }
 

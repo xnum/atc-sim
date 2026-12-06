@@ -483,12 +483,12 @@ public sealed class Aircraft
     internal double MaintainAfterGlideslope() =>
         Math.Max(ClearanceGrid.MinAltitudeFt, Math.Ceiling(AltitudeFt / ClearanceGrid.AltitudeStepFt) * ClearanceGrid.AltitudeStepFt);
 
-    /// <summary>重飛：沿跑道航向爬升到重飛高度，程序作廢，等管制員引導。</summary>
+    /// <summary>重飛：沿重飛航向（通常是跑道航向）爬升到重飛高度，程序作廢，等管制員引導。</summary>
     internal void GoAround(Runway runway)
     {
         CancelApproach();
         _orbit = null;
-        AssignedHeadingDeg = runway.CourseDeg;
+        AssignedHeadingDeg = runway.MissedApproachCourseDeg;
         AssignedAltitudeFt = Math.Max(runway.MissedApproachAltFt, Math.Ceiling(AltitudeFt / ClearanceGrid.AltitudeStepFt) * ClearanceGrid.AltitudeStepFt);
         AssignSpeed(GoAroundSpeedKt);
         _forcedTurn = null;

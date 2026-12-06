@@ -66,12 +66,17 @@ public sealed record PilotModel(
 /// InterceptAltFt 是進場圖上對準 localizer 後可以下降到的最低高度（最後進場點的高度，約 6 海浬處接下滑道）：
 /// 已許可進場、對準時還在下滑道上方的飛機往這裡降，從上方穿過下滑道時接上。
 /// Id 是編號加上平行跑道的 L / R / C（05L）。
+/// MissedApproachHeadingDeg 是重飛後飛的航向，不寫就是跑道航向。平行跑道要寫：重飛航線和隔壁跑道的離場、重飛航線分開 30° 以上，
+/// 兩條跑道才能同時用（ICAO Doc 4444 6.7.3）。
 /// </summary>
 public sealed record Runway(string Id, Vec2 Threshold, double CourseDeg, double LengthNm, double ElevationFt, double MissedApproachAltFt = 3000,
-    double InterceptAltFt = 2000)
+    double InterceptAltFt = 2000, double? MissedApproachHeadingDeg = null)
 {
     /// <summary>跑道另一端。</summary>
     public Vec2 End => Threshold.Move(CourseDeg, LengthNm);
+
+    /// <summary>重飛後飛的航向。</summary>
+    public double MissedApproachCourseDeg => MissedApproachHeadingDeg ?? CourseDeg;
 }
 
 public sealed record Fix(string Name, Vec2 Pos);

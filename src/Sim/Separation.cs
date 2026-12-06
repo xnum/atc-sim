@@ -104,8 +104,8 @@ public sealed class SeparationMonitor
                     _goAround.Remove(pair);
                 }
 
-                bool runwayEnvironment = (InRunwayEnvironment(a) && InRunwayEnvironment(b)) || _goAround.ContainsKey(pair);
-                bool lost = !runwayEnvironment && horizontal < LateralNm && vertical < VerticalFt;
+                bool exempt = (InRunwayEnvironment(a) && InRunwayEnvironment(b)) || _goAround.ContainsKey(pair) || OnIndependentParallelFinals(a, b);
+                bool lost = !exempt && horizontal < LateralNm && vertical < VerticalFt;
                 if (lost)
                 {
                     _conflicts.Add(pair);
@@ -125,7 +125,7 @@ public sealed class SeparationMonitor
 
                 UpdateWake(tick, a, b, pair, horizontal, report);
 
-                if (lost || (!runwayEnvironment && PredictsConflict(a, b)))
+                if (lost || (!exempt && PredictsConflict(a, b)))
                 {
                     _stca.Add(pair);
                 }
@@ -168,13 +168,25 @@ public sealed class SeparationMonitor
     public const double DepartureEnvironmentNm = 5;
     public const double DepartureEnvironmentFt = 1500;
 
-    private static bool InRunwayEnvironment(Aircraft a) =>
+    internal static bool InRunwayEnvironment(Aircraft a) =>
         (a.LocalizerCaptured && a.ApproachRunway is { } arr && Ils.AlongTrackNm(arr, a.Position) < FinalEnvironmentNm)
         || (a.IsDeparture && a.DepartureRunway is { } dep
             && a.AltitudeFt < dep.ElevationFt + DepartureEnvironmentFt
             && Vec2.Distance(a.Position, dep.Threshold) < DepartureEnvironmentNm);
 
-    /// <summary>直線外推位置；高度照目前升降率外推，但停在許可高度，不會預測穿過去。</summary>
+    /// <summary>獨立平行進場的最小跑道間距 1035 公尺（ICAO Doc 4444 6.7.3.2，表 6-1）。</summary>
+    public const double IndependentParallelSpacingNm = 1035 / 1852.0;
+
+    /// <summary>
+    /// 獨立平行進場：兩架各自對準不同平行跑道的 localizer，就算彼此有隔離，不用 3 海浬或 1000 呎（ICAO Doc 4444 6.7.3.2.6）。
+    /// 對準之前照一般的雷達隔離，所以要從兩條跑道切進去的兩架，切進去前要差 1000 呎。
+    /// 真實的還要有監視管制員看著兩條五邊中間的不可侵入區（NTZ），這裡飛機對準後不會偏出去，沒有做。
+    /// </summary>
+    private static bool OnIndependentParallelFinals(Aircraft a, Aircraft b) =>
+        a is { LocalizerCaptured: true, ApproachRunway: { } ra } && b is { LocalizerCaptured: true, ApproachRunway: { } rb }
+        && ra.Id != rb.Id && Math.Abs(Heading.ShortestDelta(ra.CourseDeg, rb.CourseDeg)) < 1
+        && Math.Abs(Ils.CrossTrackNm(ra, rb.Threshold)) >= IndependentParallelSpacingNm;
+
     /// <summary>上面那架的許可高度比下面那架的高至少 1000 呎：各自飛到許可高度也不會擠在一起。</summary>
     private static bool StayApartVertically(Aircraft a, Aircraft b)
     {
@@ -182,6 +194,7 @@ public sealed class SeparationMonitor
         return high.ClearedAltitudeFt - low.ClearedAltitudeFt >= VerticalFt;
     }
 
+    /// <summary>直線外推位置；高度照目前升降率外推，但停在許可高度，不會預測穿過去。</summary>
     private static bool PredictsConflict(Aircraft a, Aircraft b)
     {
         for (double t = StcaStepSec; t <= StcaLookaheadSec; t += StcaStepSec)
