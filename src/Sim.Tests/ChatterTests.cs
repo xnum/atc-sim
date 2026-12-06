@@ -95,6 +95,7 @@ public class ChatterTests(ITestOutputHelper output)
         Assert.DoesNotContain("{", line.Text);
         Assert.Contains(world.Aircraft[0].SpokenCallsign, line.Text);
         Assert.DoesNotMatch(@"\d", RadioSpeech.Spoken(line.Text.Replace(world.Aircraft[0].SpokenCallsign, "")));
+        Assert.DoesNotMatch(@"\b[A-HJ-Z]\b", line.Text); // 單一字母（ATIS 代號）要念成 Lima，不是 L
         Assert.True(line.DurationTicks > 0);
     }
 
@@ -124,6 +125,7 @@ public class ChatterTests(ITestOutputHelper output)
         Assert.StartsWith(a.SpokenCallsign + ", ", answer.Text);
         Assert.DoesNotContain("{", answer.Text);
         Assert.DoesNotMatch(@"\d", RadioSpeech.Spoken(answer.Text.Replace(a.SpokenCallsign, "")));
+        Assert.DoesNotMatch(@"\b[A-HJ-Z]\b", answer.Text);
         string fixedPart = chatter.Answer.Split('{')[0];
         Assert.Contains(fixedPart, answer.Text);
 
@@ -151,7 +153,8 @@ public class ChatterTests(ITestOutputHelper output)
     /// <summary>批准這種要求的指令，和一句不相干、不算回答的指令。</summary>
     private static (Command Approve, Command Other, string Said) Approval(ChatterApproval approval) => approval switch
     {
-        ChatterApproval.Altitude => (new Transmit("CHA1", AltitudeFt: 7000), new Transmit("CHA1", HeadingDeg: 120), "descend to 7000 feet"),
+        ChatterApproval.Heading => (new Transmit("CHA1", HeadingDeg: 120), new Orbit("CHA1", TurnDirection.Left), "heading 120"),
+        ChatterApproval.Altitude => (new Transmit("CHA1", AltitudeFt: 7000), new Transmit("CHA1", HeadingDeg: 120), "7000 feet"),
         ChatterApproval.Orbit => (new Orbit("CHA1", TurnDirection.Left), new Transmit("CHA1", HeadingDeg: 120), "orbit"),
         _ => throw new ArgumentOutOfRangeException(nameof(approval), approval, "add the approving instruction for this request"),
     };

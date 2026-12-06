@@ -134,7 +134,7 @@ public enum ChatterPhase
 }
 
 /// <summary>飛行員要求的事，管制員給了哪一種指令就算批准（給了就不用再回）。</summary>
-public enum ChatterApproval { Altitude, Orbit }
+public enum ChatterApproval { Heading, Altitude, Orbit }
 
 /// <summary>
 /// 一種隨機的非例行通話（docs/design.md「生活感的通話」，資料在 data/chatter.json）：飛行員在 <paramref name="Phase"/> 講 <paramref name="Say"/>。

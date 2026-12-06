@@ -12,7 +12,7 @@ public static class Chatter
 {
     private static readonly Regex Placeholder = new(@"\{(\w+)\}", RegexOptions.Compiled);
 
-    /// <summary>沒有落地順序的階段不能用 {number}；其他每段都填得出來。</summary>
+    /// <summary>沒有落地順序的階段不能用 {number}、{miles}；其他每段都填得出來。</summary>
     private static readonly HashSet<string> Everywhere = new(StringComparer.Ordinal)
     {
         "callsign", "facility", "runway", "altitude", "qnh", "qnhWrong", "wind", "atis",
@@ -27,7 +27,7 @@ public static class Chatter
     internal static IEnumerable<string> Placeholders(string text) => Placeholder.Matches(text).Select(m => m.Groups[1].Value);
 
     internal static bool Known(string placeholder, ChatterPhase phase) =>
-        Everywhere.Contains(placeholder) || (placeholder == "number" && phase is ChatterPhase.Descent or ChatterPhase.Final);
+        Everywhere.Contains(placeholder) || (placeholder is "number" or "miles" && phase is ChatterPhase.Descent or ChatterPhase.Final);
 
     /// <summary>這架現在在不在這種通話講的那一段。</summary>
     public static bool InPhase(ChatterPhase phase, Aircraft a, Runway? runway)
@@ -63,8 +63,11 @@ public static class Chatter
             "qnh" => atis?.Qnh.ToString(CultureInfo.InvariantCulture) ?? "",
             "qnhWrong" => atis is null ? "" : (atis.Qnh - 1).ToString(CultureInfo.InvariantCulture), // 還用著上一份 ATIS 的數字
             "wind" => env.Weather?.WindNow(now).Spoken ?? "wind calm",
-            "atis" => atis?.Letter.ToString() ?? "",
+            "atis" => atis is null ? "" : Phonetic.Of(atis.Letter),
             "number" => (env.LandingNumber?.Invoke(a) ?? 1).ToString(CultureInfo.InvariantCulture),
+            "miles" => (a.ApproachRunway ?? env.Runway(null)) is { } rwy
+                ? Math.Round(Vec2.Distance(a.Position, rwy.Threshold)).ToString("0", CultureInfo.InvariantCulture)
+                : "",
             var other => throw new InvalidOperationException($"Unknown chatter placeholder {{{other}}}"),
         });
     }
@@ -72,6 +75,7 @@ public static class Chatter
     /// <summary>這一句指令有沒有批准這個要求：給了要求的那一種指令。</summary>
     internal static bool Approves(ChatterApproval approval, LateralClearance? lateral, double? altitude) => approval switch
     {
+        ChatterApproval.Heading => lateral is HeadingClearance,
         ChatterApproval.Altitude => altitude is not null,
         ChatterApproval.Orbit => lateral is OrbitClearance,
         _ => false,
