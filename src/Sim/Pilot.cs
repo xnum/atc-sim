@@ -350,7 +350,7 @@ public sealed partial class Pilot
         MonitorApproach(tick, env);
         LineUpBehindTraffic(tick, env);
         SayAnnouncements(tick, env);
-        ForgetUnansweredCall(tick);
+        ForgetUnansweredCall(tick, env);
         if (env.FrequencyFree(tick))
         {
             MakeRequests(tick, env);

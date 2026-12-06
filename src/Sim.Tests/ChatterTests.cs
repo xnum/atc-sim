@@ -192,6 +192,32 @@ public class ChatterTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void An_answer_that_waits_for_the_frequency_is_still_said_after_the_wait_runs_out()
+    {
+        // 玩家在第 119 秒按了回應，頻率正被別架占著：講出去時已經過了兩分鐘，還是要講完整的回應，不是只叫一聲呼號。
+        var (world, a) = Said(Event("ride-light-chop"));
+        world.Add(new Aircraft("OTH1", B738, new Vec2(20, 20), 270, 9000, 250));
+        world.Advance(Chatter.AnswerWaitSec - 1 - (world.TimeSeconds - world.Chatter[0].Tick * World.TickSeconds));
+        world.Issue(new Transmit("OTH1", HeadingDeg: 200, AltitudeFt: 5000, SpeedKt: 210));
+        world.Issue(new AcknowledgeCheckIn("CHA1"));
+        RunUntil(world, () => world.Radio.Any(m => m.Speaker == Speaker.Controller && m.Callsign == "CHA1") && world.FrequencyIdle, 60);
+        var answer = Assert.Single(world.Radio, m => m.Speaker == Speaker.Controller && m.Callsign == "CHA1");
+        Assert.True(answer.Tick * World.TickSeconds - world.Chatter[0].Tick * World.TickSeconds > Chatter.AnswerWaitSec, "the answer should go out after the wait ran out");
+        Assert.EndsWith("roger, thanks for the report", answer.Text);
+    }
+
+    [Fact]
+    public void A_question_about_a_moment_that_has_passed_is_dropped()
+    {
+        // 五邊上問「確認可以落地？」，還沒回就重飛了：不再等，也不能再回「affirm, cleared to land」。
+        var (world, a) = Said(Event("confirm-cleared-to-land"));
+        world.Issue(new GoAround("CHA1"));
+        RunUntil(world, () => a.Pilot.UnansweredCall is null, 30);
+        Assert.Null(a.Pilot.UnansweredCall);
+        Assert.False(SpecialCommands.IsAvailable(world, a, SpecialCommand.Answer));
+    }
+
+    [Fact]
     public void It_waits_for_its_check_in_to_be_answered()
     {
         // 報到還沒人回，不講別的。
@@ -272,6 +298,27 @@ public class ChatterTests(ITestOutputHelper output)
         var with = Flights(World.WithTraffic(Catalog, "ZKES", TrafficLevel.Medium, 7));
         var without = Flights(World.WithTraffic(empty, "ZKES", TrafficLevel.Medium, 7));
         Assert.Equal(without, with);
+    }
+
+    [Theory]
+    [InlineData("""{"id":"x","phase":"HoldingPoint","weight":1,"say":"{callsign}, what number are we?","answer":"number {number}","source":"t"}""", "{number}")]
+    [InlineData("""{"id":"x","phase":"Descent","weight":1,"say":"{callsign}, hello","answer":"{callsign}, hello","source":"t"}""", "answer")]
+    [InlineData("""{"id":"x","phase":"Descent","weight":1,"say":"hello","answer":"hello","source":"t"}""", "callsign")]
+    [InlineData("""{"id":"x","phase":"Descent","weight":1,"approvedBy":"Altitude","say":"{callsign}, request lower","source":"t"}""", "answer")]
+    [InlineData("""{"id":"x","phase":"Descent","weight":5,"say":"{callsign}, hello","source":"t"}""", "weight")]
+    public void Chatter_data_that_would_say_something_broken_is_rejected_when_loading(string chatter, string mentions)
+    {
+        // 等待點沒有落地順序可填、回答又講一次呼號（會變成「CHA1, CHA1, hello」）、飛行員沒報呼號、要求沒有不批准的說法、權重超出範圍：
+        // 載入時就擋下來，不要等玩家在遊戲裡聽到怪話。
+        var ex = Assert.Throws<InvalidDataException>(() => DataCatalog.Load(
+            File.ReadAllText(Path.Combine(DataDir, "aircraft-types.json")),
+            Directory.GetFiles(Path.Combine(DataDir, "airports")).Order().Select(File.ReadAllText),
+            Array.Empty<string>(),
+            File.ReadAllText(Path.Combine(DataDir, "pilot.json")),
+            File.ReadAllText(Path.Combine(DataDir, "airlines.json")),
+            "[" + chatter + "]"));
+        output.WriteLine(ex.Message);
+        Assert.Contains(mentions, ex.Message);
     }
 
     private static string DataDir

@@ -284,12 +284,23 @@ public sealed partial class Pilot
         env.ChatterSaid?.Invoke(tick, a, chatter);
     }
 
-    /// <summary>管制員一直沒回，飛行員也就不等了。</summary>
-    private void ForgetUnansweredCall(long tick)
+    /// <summary>
+    /// 管制員一直沒回，飛行員也就不等了；已經過了那一段（重飛了、許可進場了、起飛了）也不用回了。
+    /// 管制員已經按了回應、只是還在等頻率，就不算超時；過了那一段，排著的回應也一起取消，免得講出一句過時的話。
+    /// </summary>
+    private void ForgetUnansweredCall(long tick, PilotEnvironment env)
     {
-        if (_call is { } call && ((tick - call.Tick) * World.TickSeconds >= Chatter.AnswerWaitSec || _aircraft.HandedOff))
+        if (_call is not { } call)
+        {
+            return;
+        }
+
+        var a = _aircraft;
+        bool passed = a.HandedOff || !Chatter.InPhase(call.Event.Phase, a, a.ApproachRunway ?? a.DepartureRunway ?? env.Runway(null));
+        if (passed || (!_ackQueued && (tick - call.Tick) * World.TickSeconds >= Chatter.AnswerWaitSec))
         {
             _call = null;
+            _ackQueued &= CheckInUnanswered;
         }
     }
 
