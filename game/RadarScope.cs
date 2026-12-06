@@ -32,6 +32,7 @@ public partial class RadarScope : Node2D
     private static readonly Color DraftColor = new("5fd4f4");
     internal static readonly Color AlertColor = new("ff4d4d");
     private static readonly Color DecisionColor = new("ffd84d");
+    private static readonly Color ReleaseColor = new("7fd1c7");
     private static readonly Color MeasureColor = new("e8d27a");
     private static readonly Color HandedOffColor = new("5f7690");
     private static readonly Color BandTint = new(0.16f, 0.30f, 0.46f, 0.07f);
@@ -475,6 +476,11 @@ public partial class RadarScope : Node2D
                 double half = nm % 5 == 0 ? 0.6 : 0.25;
                 DrawLine(ToScreen(at.Move(back + 90, half)), ToScreen(at.Move(back - 90, half)), Centerline, 1f, true);
             }
+
+            // 放行線：下一架到場機還在這條線外，才放行離場（見 Ils.ReleaseDistanceNm）。只畫位置，不變色。
+            Vec2 release = rwy.Threshold.Move(back, Ils.ReleaseDistanceNm);
+            DrawLine(ToScreen(release.Move(back + 90, 0.35)), ToScreen(release.Move(back - 90, 0.35)), ReleaseColor, 1.5f, true);
+            DrawString(_font, ToScreen(release.Move(back + 90, 0.35)) + new Vector2(-12, -4), "放行", fontSize: 10, modulate: ReleaseColor);
 
             // 決斷點：到這裡還沒有落地許可，飛行員就重飛。
             Vec2 da = rwy.Threshold.Move(back, Ils.DecisionDistanceNm);

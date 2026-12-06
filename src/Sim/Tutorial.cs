@@ -263,7 +263,7 @@ public sealed class TutorialRun
     {
         null => "你下令重飛了。",
         "no landing clearance" => "飛到決斷高度還沒有落地許可，飛行員只好重飛。它開始沿下滑道下降後，就給「許可落地」。",
-        "runway occupied" => "跑道上還有飛機，飛行員只好重飛。放行離場要趁到場飛機還在 6 海浬外。",
+        "runway occupied" => $"跑道上還有飛機，飛行員只好重飛。放行離場要趁下一架到場飛機還在延長線的「放行」線（{Ils.ReleaseDistanceNm:0.0} 海浬）外。",
         "unstable approach, too high" => "離跑道 3 海浬時還在下滑道上方，太高了。要早點叫它下降到 030，並在離跑道 10 海浬以外切進延長線。",
         "unstable approach, too fast" => "離跑道 3 海浬時還太快。切入時把速度減到 160。",
         "unstable approach, not established" => "離跑道 3 海浬時還沒對準延長線。切入角不要超過 30°，也不要太晚轉。",
@@ -393,7 +393,7 @@ public static class Tutorials
             new TutorialStep[]
             {
                 new InfoStep("右上角是離場進度條：停在跑道頭等待點、等你放行的飛機。地上的飛機只在這裡，雷達上看不到。", dep),
-                new InfoStep("只有一條跑道，起飛和落地輪流用。到場的 UIA302 還在 25 海浬外，現在放行最安全。", arr),
+                new InfoStep($"只有一條跑道，起飛和落地輪流用。延長線上 {Ils.ReleaseDistanceNm:0.0} 海浬有一條「放行」短線：下一架到場機還在線外才放行離場，它來得及在到場機到之前離開跑道。到場的 UIA302 還在 25 海浬外，現在放行最安全。", arr),
                 new ActionStep("放行：點進度條上的 JAL301，選「許可起飛」。", new Expect(dep, Takeoff: true)),
                 new WaitStep("它會自己進跑道、滑跑、離地。", dep, w => Find(w, dep)?.Phase == FlightPhase.Airborne),
                 new InfoStep("離地後它就出現在雷達上，自己沿虛線的離場程序（SID）爬到 7000 呎，出 30 海浬自動交給區管。通常不用管它。", dep),

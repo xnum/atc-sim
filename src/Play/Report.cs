@@ -302,6 +302,7 @@ public static class Report
                 string.Join("，", new[] { 5, 10, 15, 20 }.Select(nm => F($"{nm}nm {Ils.GlidepathFt(r, nm):0}"))));
             sb.AppendLine(F($"  localizer 截獲範圍：延長線上離跑道頭 1 到 {Ils.MaxCaptureRangeNm:0}nm、從跑道另一端看左右 {Ils.LocalizerHalfWidthDeg} 度內；已許可 ILS、朝跑道飛的飛機進到這裡會自己對準"));
             sb.AppendLine(F($"  對準後還在下滑道上方的會降到 {r.InterceptAltFt:0} 呎接下滑道；重飛爬到 {r.MissedApproachAltFt:0} 呎"));
+            sb.AppendLine(F($"  延長線上 {Ils.ReleaseDistanceNm:0.0}nm 有「放行」線：下一架到場機還在線外，才放行等待點上的離場機；決斷點 DA 在 {Ils.DecisionDistanceNm:0.0}nm"));
         }
 
         var thr = w.ActiveRunway!.Threshold;

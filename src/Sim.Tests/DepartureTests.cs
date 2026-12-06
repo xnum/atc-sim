@@ -513,4 +513,39 @@ public class DepartureTests
 
         Assert.True(arrived.Count >= 10, $"only {arrived.Count} departures");
     }
+
+    /// <summary>
+    /// 延長線上的「放行」線（2026-12-06，使用者靠腦內排隊和目測，不可能在雷達上心算秒數）：下一架到場機還在線外就放行，
+    /// 最慢的離場機（A333）從等待點起飛也來得及在到場機到決斷點前離開跑道，不管到場機是什麼機型、速度有沒有守到 4 海浬。
+    /// </summary>
+    [Theory]
+    [InlineData("AT72", false)]
+    [InlineData("B738", false)]
+    [InlineData("B738", true)]
+    [InlineData("A333", true)]
+    public void A_departure_released_while_the_next_arrival_is_outside_the_release_mark_is_off_the_runway_in_time(string arrivalType, bool holdsSpeed)
+    {
+        foreach (int seed in Enumerable.Range(1, 3))
+        {
+            var world = new World(Airport, Catalog.Pilot, seed);
+            world.Add(Departure("KTR1", "A333"));
+            var type = Catalog.AircraftTypes[arrivalType];
+            var arrival = new Aircraft("ARR1", type, Rwy.Threshold.Move(Rwy.CourseDeg + 180, 12), Rwy.CourseDeg, Ils.GlidepathFt(Rwy, 12), holdsSpeed ? 200 : 170);
+            world.Add(arrival);
+            world.Issue(new ClearedApproach("ARR1", "05"));
+            if (holdsSpeed)
+            {
+                world.Issue(new Transmit("ARR1", SpeedKt: 180, SpeedUntilNm: 4));
+            }
+
+            RunUntil(world, () => Ils.AlongTrackNm(Rwy, arrival.Position) <= 6.8, 200);
+            world.Issue(new ClearedToLand("ARR1", "05"));
+            RunUntil(world, () => Ils.AlongTrackNm(Rwy, arrival.Position) <= Ils.ReleaseDistanceNm + 0.05, 200);
+            world.Issue(new ClearedForTakeoff("KTR1"));
+            RunUntil(world, () => world.Aircraft.All(a => a.Callsign != "ARR1"), 300);
+
+            Assert.DoesNotContain(world.Events, e => e.Kind == SimEventKind.GoAround);
+            Assert.Contains(world.Events, e => e.Kind == SimEventKind.Landed && e.Callsign == "ARR1");
+        }
+    }
 }

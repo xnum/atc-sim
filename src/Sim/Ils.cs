@@ -23,6 +23,14 @@ public static class Ils
     /// <summary>決斷高度（約 200 呎）對應的距離：到這裡還沒有落地許可就重飛。</summary>
     public const double DecisionDistanceNm = 0.6;
 
+    /// <summary>
+    /// 五邊的「放行」線：下一架到場機還在這條線外，從等待點放行一架離場（許可起飛），它來得及在到場機到決斷點前離開跑道。
+    /// 實測（2026-12-06，無頻率排隊）：最慢的 A333 離場從許可到離開跑道約 82 秒；到場機最近能放行的距離 AT72 3.0、
+    /// B738 3.8（速度守 180 到 4 海浬時 3.9）、A333 3.7 海浬。多留約半海浬給頻率上排隊的幾秒。只畫位置，不判斷：
+    /// 線外不保證前一架落地的已經滑出，也不管後面第二架。
+    /// </summary>
+    public const double ReleaseDistanceNm = 4.5;
+
     /// <summary>穩定進場檢查點（約 1000 呎）。</summary>
     public const double StabilizationGateNm = 3.0;
 
