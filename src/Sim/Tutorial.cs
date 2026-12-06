@@ -258,7 +258,8 @@ public sealed class TutorialRun
         return null;
     }
 
-    private static string GoAroundReason(string? detail) => detail switch
+    /// <summary>飛行員為什麼重飛、下次怎麼避免；正式遊戲第一次碰到時的提示也用這段。</summary>
+    internal static string GoAroundReason(string? detail) => detail switch
     {
         null => "你下令重飛了。",
         "no landing clearance" => "飛到決斷高度還沒有落地許可，飛行員只好重飛。它開始沿下滑道下降後，就給「許可落地」。",

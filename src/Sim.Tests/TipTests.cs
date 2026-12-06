@@ -153,6 +153,15 @@ public class TipTests
                 }, "WX1");
             }
 
+            case Tip.GoAround:
+            {
+                // 沒給落地許可：到決斷高度自己重飛，要扣分。
+                var world = new World(Airport, Pilot, seed: 1);
+                Arrival(world, "GA1", 6);
+                world.Issue(new ClearedApproach("GA1", Rwy.Id));
+                return (world, 300, null, "GA1");
+            }
+
             case Tip.Orbit:
             {
                 // 兩架同高度對頭飛：一碰到 3 海浬就失隔。
@@ -237,6 +246,7 @@ public class TipTests
             Tip.Emergency => "MAYDAY",
             Tip.MinimumFuel => "MINIMUM FUEL",
             Tip.WeatherGoAround => "Going around",
+            Tip.GoAround => "Going around, no landing clearance",
             Tip.SayAgain => "Say again",
             Tip.Number => "number 2",
             Tip.ReadbackError => "Climb to",
@@ -301,16 +311,20 @@ public class TipTests
     }
 
     [Fact]
-    public void A_go_around_the_controller_caused_is_not_explained_as_weather()
+    public void A_go_around_the_controller_caused_is_explained_as_the_controllers_and_not_as_weather()
     {
-        // 沒給落地許可的重飛要扣分，是玩家的錯；說成「天氣、不扣分」就教錯了。
+        // 沒給落地許可的重飛要扣分，是玩家的錯；說成「天氣、不扣分」就教錯了。要講原因和下次怎麼避免。
+        // 2026-12-06 兩局文字試玩都在到場機很近時放行離場而重飛，事前不知道要趁 6 海浬外放行。
         var world = new World(Airport, Pilot, seed: 1);
         Arrival(world, "KTR1", 6);
         world.Issue(new ClearedApproach("KTR1", Rwy.Id));
-        var told = Watch(world, new TipWatcher(Array.Empty<Tip>()), 300);
+        var told = WatchWhen(world, new TipWatcher(Array.Empty<Tip>()), 300);
 
         Assert.Contains(world.Events, e => e is { Kind: SimEventKind.GoAround, Detail: "no landing clearance" });
-        Assert.Empty(told);
+        var (tip, _) = Assert.Single(told);
+        Assert.Equal(Tip.GoAround, tip.Tip);
+        Assert.Contains("許可落地", tip.Text);
+        Assert.DoesNotContain("不扣分", tip.Text);
     }
 
     [Fact]

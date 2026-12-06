@@ -17,6 +17,7 @@ public enum Tip
     Emergency,
     MinimumFuel,
     WeatherGoAround,
+    GoAround,
     Orbit,
     ApproachRoute,
     ChartDescent,
@@ -81,6 +82,7 @@ public sealed class TipWatcher(IEnumerable<Tip> seen)
                 SimEventKind.Emergency when Due(Tip.Emergency) => Emergency(e.Callsign),
                 SimEventKind.MinimumFuel when Due(Tip.MinimumFuel) => MinimumFuel(e.Callsign),
                 SimEventKind.GoAround when RandomGoAround.IsRandom(e.Detail) && Due(Tip.WeatherGoAround) => WeatherGoAround(e.Callsign, e.Detail!),
+                SimEventKind.GoAround when e.Detail is not null && !RandomGoAround.IsRandom(e.Detail) && Due(Tip.GoAround) => GoAround(e.Callsign, e.Detail),
                 SimEventKind.LossOfSeparation when Due(Tip.Orbit) => Orbit(e.Callsign),
                 _ => null,
             };
@@ -218,4 +220,9 @@ public sealed class TipWatcher(IEnumerable<Tip> seen)
     private static TipText WeatherGoAround(string cs, string detail) => new(Tip.WeatherGoAround, cs, "天氣重飛",
         $"{cs} {(detail == "windshear" ? "在短五邊遇到風切" : "到決斷高度還看不到跑道")}，重飛了。這是天氣，不是你的錯，不扣分。" +
         "它會爬升重來，再把它引導回五邊排進去。");
+
+    private static TipText GoAround(string cs, string detail) => new(Tip.GoAround, cs, "重飛：−15",
+        $"{cs} 重飛了。{TutorialRun.GoAroundReason(detail)}" +
+        "它沿跑道航向爬升；前面有剛起飛的飛機時，馬上把其中一架轉開：兩分鐘內拉開到 3 海浬或高度差 1000 呎就不算失隔，之後再擠在一起就算。" +
+        "再把它引導回五邊排進去。");
 }

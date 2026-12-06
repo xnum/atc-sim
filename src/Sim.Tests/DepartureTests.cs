@@ -233,6 +233,72 @@ public class DepartureTests
         Assert.DoesNotContain(world.Events, e => e.Kind == SimEventKind.LossOfSeparation);
     }
 
+    public enum AfterGoAround { TurnAway, Nothing, ClimbAboveThenLevel }
+
+    [Theory]
+    [InlineData(AfterGoAround.TurnAway)]
+    [InlineData(AfterGoAround.Nothing)]
+    [InlineData(AfterGoAround.ClimbAboveThenLevel)]
+    public void A_go_around_over_a_departure_that_just_lifted_off_costs_a_loss_of_separation_only_if_left_unresolved(AfterGoAround action)
+    {
+        // 2026-12-06 文字試玩：放行得太晚，到場機在決斷高度因跑道上的離場機重飛（−15），同一刻又被判兩架失隔（−50）。
+        // 貼在一起是同一件事，已經算在重飛裡；玩家馬上把一架轉開就不再扣。兩分鐘還沒拉開，才算失隔。
+        var (world, departure) = Setup("AT72");
+        var arrivalPos = Rwy.Threshold.Move(Rwy.CourseDeg + 180, 4.5);
+        var arrival = new Aircraft("ARR1", Catalog.AircraftTypes["B738"], arrivalPos, Rwy.CourseDeg, Ils.GlidepathFt(Rwy, 4.5), 145);
+        world.Add(arrival);
+        world.Issue(new ClearedApproach("ARR1", "05"));
+        world.Issue(new ClearedToLand("ARR1", "05"));
+        RunUntil(world, () => Ils.AlongTrackNm(Rwy, arrival.Position) <= 3.1, 120);
+        world.Issue(new ClearedForTakeoff("KTR1"));
+
+        RunUntil(world, () => world.Events.Any(e => e.Kind == SimEventKind.GoAround), 120);
+        var goAround = Assert.Single(world.Events, e => e.Kind == SimEventKind.GoAround);
+        Assert.Equal(("ARR1", "runway occupied"), (goAround.Callsign, goAround.Detail));
+        Assert.Equal(FlightPhase.Airborne, departure.Phase); // 剛離地、還沒離開跑道：兩架上下前後不到 2 海浬
+        Assert.True(Vec2.Distance(departure.Position, arrival.Position) < SeparationMonitor.LateralNm);
+
+        world.Advance(2);
+        if (action == AfterGoAround.TurnAway)
+        {
+            world.Issue(new Transmit("ARR1", 110, TurnDirection.Right));
+        }
+        else if (action == AfterGoAround.ClimbAboveThenLevel)
+        {
+            world.Issue(new Transmit("ARR1", AltitudeFt: 4000));
+        }
+
+        double? separatedAt = null;
+        while (world.TimeSeconds - goAround.Tick * World.TickSeconds < 150)
+        {
+            world.Advance(World.TickSeconds);
+            if (separatedAt is null && (Vec2.Distance(departure.Position, arrival.Position) >= SeparationMonitor.LateralNm
+                    || Math.Abs(Math.Round(departure.AltitudeFt / 100) - Math.Round(arrival.AltitudeFt / 100)) * 100 >= SeparationMonitor.VerticalFt))
+            {
+                separatedAt = world.TimeSeconds - goAround.Tick * World.TickSeconds;
+            }
+        }
+
+        var losses = world.Events.Where(e => e.Kind == SimEventKind.LossOfSeparation)
+            .Select(e => e.Tick * World.TickSeconds - goAround.Tick * World.TickSeconds).ToList();
+        if (action == AfterGoAround.TurnAway)
+        {
+            Assert.Empty(losses);
+        }
+        else if (action == AfterGoAround.ClimbAboveThenLevel)
+        {
+            // 重飛的爬得快、先拉開 1000 呎，但離場機照 SID 繼續爬、追上 4000 呎那架：拉開過之後再擠在一起，是新的失隔，不等兩分鐘。
+            Assert.NotNull(separatedAt);
+            Assert.InRange(losses.First(), separatedAt!.Value, SeparationMonitor.GoAroundGraceSec - 10);
+        }
+        else
+        {
+            // 兩架一起沿跑道方向爬升，一直不到 3 海浬、1000 呎：兩分鐘沒處理，照常算失隔。
+            Assert.Null(separatedAt);
+            Assert.InRange(losses.First(), SeparationMonitor.GoAroundGraceSec, SeparationMonitor.GoAroundGraceSec + 1);
+        }
+    }
+
     [Fact]
     public void Two_takeoff_clearances_in_a_row_never_put_two_aircraft_on_the_threshold()
     {

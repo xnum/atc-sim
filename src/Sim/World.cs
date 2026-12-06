@@ -429,6 +429,7 @@ public sealed class World
 
         // 頻率一次只能一個人講。空出來時的順序：欠著的複誦（頻率本來就留給它）、
         // 飛行員自己的通報（重飛）、管制員排隊的指令（先送出的先講）、飛行員主動發話。
+        int eventsBefore = _events.Count;
         foreach (var aircraft in _aircraft)
         {
             aircraft.Pilot.SayAnnouncements(Tick, _pilotEnv);
@@ -439,6 +440,15 @@ public sealed class World
         foreach (var aircraft in _aircraft)
         {
             aircraft.Pilot.Step(Tick, _pilotEnv);
+        }
+
+        // 重飛那一刻還在跑道上的（剛離地的離場機、還在滑跑的）：之後和重飛的那架貼在一起，是同一件事。
+        foreach (var e in _events.Skip(eventsBefore).Where(e => e.Kind == SimEventKind.GoAround).ToList())
+        {
+            foreach (var onRunway in _aircraft.Where(a => a.OnRunway is not null && a.Callsign != e.Callsign))
+            {
+                Separation.GoAroundOver(Tick, e.Callsign, onRunway.Callsign);
+            }
         }
 
         foreach (var aircraft in _aircraft)

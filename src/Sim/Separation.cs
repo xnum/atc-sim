@@ -28,6 +28,18 @@ public sealed class SeparationMonitor
     private readonly HashSet<AircraftPair> _conflicts = new();
     private readonly HashSet<AircraftPair> _wake = new();
     private readonly HashSet<AircraftPair> _stca = new();
+    private readonly Dictionary<AircraftPair, long> _goAround = new();
+
+    /// <summary>重飛後給管制員把兩架拉開的時間。</summary>
+    public const double GoAroundGraceSec = 120;
+
+    /// <summary>
+    /// 重飛的飛機和害它重飛、當時在跑道上的那架（例如剛離地的離場機）：兩架貼在一起是同一件事，已經算在重飛裡。
+    /// 第一次拉開（水平 3 海浬或垂直 1000 呎）之前、最多兩分鐘，不算失隔、不亮 STCA；
+    /// 拉開之後照常算，再擠在一起就是新的失隔；兩分鐘還沒拉開，就是放著沒處理，照常算。
+    /// </summary>
+    internal void GoAroundOver(long tick, string goAround, string onRunway) =>
+        _goAround[AircraftPair.Of(goAround, onRunway)] = tick + (long)(GoAroundGraceSec / World.TickSeconds);
 
     /// <summary>目前失去隔離的飛機對。</summary>
     public IReadOnlySet<AircraftPair> Conflicts => _conflicts;
@@ -56,6 +68,10 @@ public sealed class SeparationMonitor
     {
         // 已交給區管的飛機不歸我們管，之後的衝突不算在玩家頭上。
         var airborne = all.Where(a => a.Phase == FlightPhase.Airborne && !a.HandedOff).ToList();
+        foreach (var p in _goAround.Where(g => g.Value < tick).Select(g => g.Key).ToList())
+        {
+            _goAround.Remove(p);
+        }
         var seen = new HashSet<AircraftPair>();
         _stca.Clear();
 
@@ -71,7 +87,12 @@ public sealed class SeparationMonitor
                 double vertical = Math.Abs(Reported(a.AltitudeFt) - Reported(b.AltitudeFt));
 
                 // 兩架都在跑道附近（短五邊、剛起飛）時是塔台的跑道間隔，不用雷達隔離；尾流照算。
-                bool runwayEnvironment = InRunwayEnvironment(a) && InRunwayEnvironment(b);
+                if (horizontal >= LateralNm || vertical >= VerticalFt)
+                {
+                    _goAround.Remove(pair);
+                }
+
+                bool runwayEnvironment = (InRunwayEnvironment(a) && InRunwayEnvironment(b)) || _goAround.ContainsKey(pair);
                 bool lost = !runwayEnvironment && horizontal < LateralNm && vertical < VerticalFt;
                 if (lost && _conflicts.Add(pair))
                 {
