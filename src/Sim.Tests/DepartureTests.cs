@@ -233,12 +233,13 @@ public class DepartureTests
         Assert.DoesNotContain(world.Events, e => e.Kind == SimEventKind.LossOfSeparation);
     }
 
-    public enum AfterGoAround { TurnAway, Nothing, ClimbAboveThenLevel }
+    public enum AfterGoAround { TurnAway, Nothing, SeparateVerticallyThenConverge, DepartureStillLiningUp }
 
     [Theory]
     [InlineData(AfterGoAround.TurnAway)]
     [InlineData(AfterGoAround.Nothing)]
-    [InlineData(AfterGoAround.ClimbAboveThenLevel)]
+    [InlineData(AfterGoAround.SeparateVerticallyThenConverge)]
+    [InlineData(AfterGoAround.DepartureStillLiningUp)]
     public void A_go_around_over_a_departure_that_just_lifted_off_costs_a_loss_of_separation_only_if_left_unresolved(AfterGoAround action)
     {
         // 2026-12-06 文字試玩：放行得太晚，到場機在決斷高度因跑道上的離場機重飛（−15），同一刻又被判兩架失隔（−50）。
@@ -249,23 +250,37 @@ public class DepartureTests
         world.Add(arrival);
         world.Issue(new ClearedApproach("ARR1", "05"));
         world.Issue(new ClearedToLand("ARR1", "05"));
-        RunUntil(world, () => Ils.AlongTrackNm(Rwy, arrival.Position) <= 3.1, 120);
+        bool liningUp = action == AfterGoAround.DepartureStillLiningUp;
+        RunUntil(world, () => Ils.AlongTrackNm(Rwy, arrival.Position) <= (liningUp ? 1.3 : 3.1), 120);
         world.Issue(new ClearedForTakeoff("KTR1"));
 
         RunUntil(world, () => world.Events.Any(e => e.Kind == SimEventKind.GoAround), 120);
         var goAround = Assert.Single(world.Events, e => e.Kind == SimEventKind.GoAround);
         Assert.Equal(("ARR1", "runway occupied"), (goAround.Callsign, goAround.Detail));
-        Assert.Equal(FlightPhase.Airborne, departure.Phase); // 剛離地、還沒離開跑道：兩架上下前後不到 2 海浬
-        Assert.True(Vec2.Distance(departure.Position, arrival.Position) < SeparationMonitor.LateralNm);
+        if (liningUp)
+        {
+            // 還在進跑道：等它離地時，重飛的那架已經在上面一千多呎，但離場機會一路爬穿它的高度。
+            Assert.Equal(FlightPhase.LiningUp, departure.Phase);
+        }
+        else
+        {
+            Assert.Equal(FlightPhase.Airborne, departure.Phase); // 剛離地、還沒離開跑道：兩架上下前後不到 2 海浬
+            Assert.True(Vec2.Distance(departure.Position, arrival.Position) < SeparationMonitor.LateralNm);
+        }
 
         world.Advance(2);
         if (action == AfterGoAround.TurnAway)
         {
             world.Issue(new Transmit("ARR1", 110, TurnDirection.Right));
         }
-        else if (action == AfterGoAround.ClimbAboveThenLevel)
+        else if (action == AfterGoAround.SeparateVerticallyThenConverge)
         {
+            // 重飛的爬 4000、離場機停在 2000：上下差到 1000 呎就真的拉開了。之後又把重飛的叫到 2000，是新的失隔，不等兩分鐘。
             world.Issue(new Transmit("ARR1", AltitudeFt: 4000));
+            world.Issue(new Transmit("KTR1", AltitudeFt: 2000));
+            RunUntil(world, () => Math.Abs(Math.Round(departure.AltitudeFt / 100) - Math.Round(arrival.AltitudeFt / 100)) * 100 >= SeparationMonitor.VerticalFt, 90);
+            world.Advance(1);
+            world.Issue(new Transmit("ARR1", AltitudeFt: 2000));
         }
 
         double? separatedAt = null;
@@ -285,11 +300,15 @@ public class DepartureTests
         {
             Assert.Empty(losses);
         }
-        else if (action == AfterGoAround.ClimbAboveThenLevel)
+        else if (action == AfterGoAround.SeparateVerticallyThenConverge)
         {
-            // 重飛的爬得快、先拉開 1000 呎，但離場機照 SID 繼續爬、追上 4000 呎那架：拉開過之後再擠在一起，是新的失隔，不等兩分鐘。
             Assert.NotNull(separatedAt);
-            Assert.InRange(losses.First(), separatedAt!.Value, SeparationMonitor.GoAroundGraceSec - 10);
+            Assert.InRange(losses.First(), separatedAt!.Value, SeparationMonitor.GoAroundGraceSec - 5);
+        }
+        else if (liningUp)
+        {
+            // 離地那一刻上下差一千多呎不算拉開：沒人處理，到兩分鐘才算。
+            Assert.All(losses, t => Assert.True(t >= SeparationMonitor.GoAroundGraceSec, $"charged {t:0}s after the go-around"));
         }
         else
         {

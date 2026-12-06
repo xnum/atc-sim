@@ -44,7 +44,7 @@ public sealed class SeparationMonitor
 
     /// <summary>
     /// 重飛的飛機和害它重飛、當時在跑道上的那架（例如剛離地的離場機）：兩架貼在一起是同一件事，已經算在重飛裡。
-    /// 第一次拉開（水平 3 海浬或垂直 1000 呎）之前、最多兩分鐘，不算失隔、不亮 STCA；
+    /// 第一次拉開（水平 3 海浬而且 STCA 不預測會再靠近，或垂直 1000 呎而且許可高度也差 1000 呎）之前、最多兩分鐘，不算失隔、不亮 STCA；
     /// 拉開之後照常算，再擠在一起就是新的失隔；兩分鐘還沒拉開，就是放著沒處理，照常算。
     /// </summary>
     internal void GoAroundOver(long tick, string goAround, string onRunway) =>
@@ -96,7 +96,10 @@ public sealed class SeparationMonitor
                 double vertical = Math.Abs(Reported(a.AltitudeFt) - Reported(b.AltitudeFt));
 
                 // 兩架都在跑道附近（短五邊、剛起飛）時是塔台的跑道間隔，不用雷達隔離；尾流照算。
-                if (horizontal >= LateralNm || vertical >= VerticalFt)
+                // 「拉開」要拉開而且不會自己再擠回去：水平的要 STCA 不預測會再靠近；垂直的要兩架的許可高度也差 1000 呎、上下順序不變。
+                // 剛離地的離場機在重飛那架下面一千多呎，但許可高度在它上面、一路爬穿它的高度，那不算拉開
+                // （2026-12-06 試玩：這樣在重飛後 88 秒就被扣了）。
+                if ((horizontal >= LateralNm && !PredictsConflict(a, b)) || (vertical >= VerticalFt && StayApartVertically(a, b)))
                 {
                     _goAround.Remove(pair);
                 }
@@ -172,6 +175,13 @@ public sealed class SeparationMonitor
             && Vec2.Distance(a.Position, dep.Threshold) < DepartureEnvironmentNm);
 
     /// <summary>直線外推位置；高度照目前升降率外推，但停在許可高度，不會預測穿過去。</summary>
+    /// <summary>上面那架的許可高度比下面那架的高至少 1000 呎：各自飛到許可高度也不會擠在一起。</summary>
+    private static bool StayApartVertically(Aircraft a, Aircraft b)
+    {
+        var (high, low) = a.AltitudeFt >= b.AltitudeFt ? (a, b) : (b, a);
+        return high.ClearedAltitudeFt - low.ClearedAltitudeFt >= VerticalFt;
+    }
+
     private static bool PredictsConflict(Aircraft a, Aircraft b)
     {
         for (double t = StcaStepSec; t <= StcaLookaheadSec; t += StcaStepSec)

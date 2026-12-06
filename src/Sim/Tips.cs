@@ -223,6 +223,6 @@ public sealed class TipWatcher(IEnumerable<Tip> seen)
 
     private static TipText GoAround(string cs, string detail) => new(Tip.GoAround, cs, "重飛：−15",
         $"{cs} 重飛了。{TutorialRun.GoAroundReason(detail)}" +
-        "它沿跑道航向爬升；前面有剛起飛的飛機時，馬上把其中一架轉開：兩分鐘內拉開到 3 海浬或高度差 1000 呎就不算失隔，之後再擠在一起就算。" +
+        "它沿跑道航向爬升；前面有剛起飛的飛機時，馬上把其中一架轉開：兩分鐘內拉開到 3 海浬外就不算失隔，之後再擠在一起就算。" +
         "再把它引導回五邊排進去。");
 }
