@@ -48,8 +48,6 @@ public partial class RadioPopups : Node2D
         {
             _firstSeen[World.Radio[_seenCount]] = _activeSeconds;
         }
-
-        QueueRedraw();
     }
 
     public override void _Draw()

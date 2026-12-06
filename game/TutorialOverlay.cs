@@ -43,8 +43,15 @@ public partial class TutorialOverlay : Node2D
     /// <summary>第一個按鈕的中心，給除錯用的注入點擊（--clicks 的 tut 目標）。</summary>
     public Vector2? FirstButtonCenter => _buttons.Count > 0 ? _buttons[0].Button.Rect.GetCenter() : null;
 
-    /// <summary>0..1 的脈動，用真實時間：模擬暫停時標示也要會動。</summary>
-    public static float Pulse => 0.5f + 0.5f * Mathf.Sin(Time.GetTicksMsec() / 1000f * 5f);
+    /// <summary>0..1 的脈動，用真實時間：模擬暫停時標示也要會動。畫了脈動就要一直重畫。</summary>
+    public static float Pulse
+    {
+        get
+        {
+            Redraw.Request();
+            return 0.5f + 0.5f * Mathf.Sin(Time.GetTicksMsec() / 1000f * 5f);
+        }
+    }
 
     public override void _Process(double delta)
     {
@@ -67,8 +74,6 @@ public partial class TutorialOverlay : Node2D
                 Clock.Scale = _resumeScale;
             }
         }
-
-        QueueRedraw();
     }
 
     public override void _UnhandledInput(InputEvent @event)

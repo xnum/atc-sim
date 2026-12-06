@@ -41,12 +41,16 @@ public partial class PenaltyMarks : Node2D
         }
 
         _shown.RemoveAll(p => now - p.ShownAtMs > ShowMs);
-        QueueRedraw();
     }
 
     public override void _Draw()
     {
         ulong now = Time.GetTicksMsec();
+        if (_shown.Count > 0)
+        {
+            Redraw.Request(); // 淡出
+        }
+
         foreach (var (e, shownAt) in _shown)
         {
             // 已經不在雷達上（飛出範圍、落地離開）就只留在右上角的列表。

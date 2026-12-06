@@ -48,8 +48,6 @@ public partial class TipOverlay : Node2D
         {
             _shown = null;
         }
-
-        QueueRedraw();
     }
 
     public override void _UnhandledInput(InputEvent @event)

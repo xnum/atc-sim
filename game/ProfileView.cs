@@ -41,8 +41,6 @@ public partial class ProfileView : Node2D
 
     private bool Shown => (AssistSettings.AltitudeAssist || Tutorial is not null) && World.ActiveRunway is not null;
 
-    public override void _Process(double delta) => QueueRedraw();
-
     public override void _Input(InputEvent @event)
     {
         if (Drag.Track(@event))

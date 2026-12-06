@@ -44,8 +44,6 @@ public partial class StartScreen : Node2D
 
     private UiButton _settings;
 
-    public override void _Process(double delta) => QueueRedraw();
-
     public override void _UnhandledInput(InputEvent @event)
     {
         if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } s && _settings.Rect.HasPoint(s.Position))

@@ -8,6 +8,7 @@ config/name="ATC Sim"
 run/main_scene="res://Main.tscn"
 config/features=PackedStringArray("4.7", "C#")
 run/max_fps=30
+run/low_processor_mode=true
 
 [audio]
 

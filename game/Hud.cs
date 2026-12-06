@@ -48,8 +48,6 @@ public partial class Hud : Node2D
     /// <summary>在按鈕列旁邊顯示一句話一段時間（真實時間），例如「已存檔」。</summary>
     public void Notice(string text, double seconds = 4) => _notice = (text, Time.GetTicksMsec(), (ulong)(seconds * 1000));
 
-    public override void _Process(double delta) => QueueRedraw();
-
     public override void _UnhandledInput(InputEvent @event)
     {
         if (@event is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left or MouseButton.Right } click)
@@ -130,6 +128,7 @@ public partial class Hud : Node2D
         if (_notice is var (notice, shownAt, forMs) && Time.GetTicksMsec() - shownAt < forMs)
         {
             DrawString(_font, new Vector2(300, InfoBaseline), notice, fontSize: 15, modulate: Colors.White);
+            Redraw.Request(); // 時間到要拿掉
         }
 
         DrawFrequency(16);

@@ -99,7 +99,6 @@ public partial class RadarScope : Node2D
         }
 
         Hovered = Arrivals?.Covers(_mouse) == true ? null : _hitAreas.FirstOrDefault(kv => kv.Value.HasPoint(_mouse)).Key;
-        QueueRedraw();
     }
 
     // 用 _Input：游標停在哪裡，不管別的節點有沒有處理這個移動事件。

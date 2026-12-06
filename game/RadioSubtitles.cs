@@ -22,8 +22,6 @@ public partial class RadioSubtitles : Node2D
 
     public World World { get; init; } = null!;
 
-    public override void _Process(double delta) => QueueRedraw();
-
     public override void _Draw()
     {
         var recent = World.Radio

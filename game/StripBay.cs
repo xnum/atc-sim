@@ -59,8 +59,6 @@ public partial class StripBay : Node2D
                 _lastTakeoff = (a.Callsign, a.Type.Icao, a.Type.Wake.ToString()[0], World.TimeSeconds);
             }
         }
-
-        QueueRedraw();
     }
 
     public override void _Input(InputEvent @event)

@@ -43,7 +43,11 @@ public partial class SettingsScreen : Node2D
             _neural = NeuralVoice.Load();
             _player = new RadioPlayer();
             AddChild(_player);
-            _player.Finished += () => _status = "";
+            _player.Finished += () =>
+            {
+                _status = "";
+                Redraw.Request();
+            };
         }
     }
 
@@ -52,6 +56,7 @@ public partial class SettingsScreen : Node2D
         if (_pending is { IsCompleted: true } done)
         {
             _pending = null;
+            Redraw.Request();
             if (done.IsCompletedSuccessfully && done.Result is { } pcm)
             {
                 _player!.Play(pcm);
@@ -62,8 +67,6 @@ public partial class SettingsScreen : Node2D
                 _status = "這句合成失敗";
             }
         }
-
-        QueueRedraw();
     }
 
     public override void _UnhandledInput(InputEvent @event)

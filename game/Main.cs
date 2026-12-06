@@ -72,6 +72,7 @@ public partial class Main : Node2D
         _catalog = DataCatalog.LoadEmbedded();
         _display = new DisplaySettings { UiScaleOverride = Arg("--ui-scale=") };
         AddChild(_display);
+        AddChild(new Redraw { Key = () => (_world, _world?.Tick, _world?.Issued.Count, _clock.Scale) });
 
         _screenshots = new Queue<Trigger>((Arg("--screenshots=") ?? "")
             .Split(',', StringSplitOptions.RemoveEmptyEntries)

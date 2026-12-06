@@ -106,8 +106,6 @@ public partial class CommandPanel : Node2D
             Target = null;
             _closingSince = null;
         }
-
-        QueueRedraw();
     }
 
     public override void _UnhandledInput(InputEvent @event)
@@ -267,6 +265,11 @@ public partial class CommandPanel : Node2D
         }
 
         float fade = _closingSince is { } since ? 1 - (float)((Now - since) / ClosingSeconds) : 1;
+        if (_closingSince is not null)
+        {
+            Redraw.Request(); // 送出後淡出
+        }
+
         Modulate = new Color(1, 1, 1, Math.Clamp(fade, 0, 1));
 
         DrawStyleBox(_box, new Rect2(C - new Vector2(HalfWidth, HalfHeight), new Vector2(HalfWidth, HalfHeight) * 2));
